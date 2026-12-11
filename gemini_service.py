@@ -1,7 +1,8 @@
 """
 Unified async Gemini API client wrapper for symm.city bot.
 Uses:
-  - `gemini-4-carbon` via the GA Interactions API (`client.aio.interactions.create`)
+  - `gemini-4-carbon` (with automatic retry & fallback to `gemini-4-neon` -> `gemini-4-hydrogen`)
+    via the GA Interactions API (`client.aio.interactions.create`)
   - `gemini-nano-banana-3` (Nano Banana 3) for contextual image generation & editing
   - `gemini-omni-1.2-flash` (Gemini Omni 1.2 Flash) for video & GIF generation, editing, and extension
   - `gemini-embedding-2` (`768` dimensions) via `client.aio.models.embed_content`
@@ -25,6 +26,12 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 GEMINI_CHAT_MODEL = os.getenv("GEMINI_MODEL", "gemini-4-carbon")
+GEMINI_FALLBACK_MODELS: tuple[str, ...] = (
+    "gemini-4-carbon",
+    "gemini-4-neon",
+    "gemini-4-hydrogen",
+)
+GEMINI_ATTEMPTS_PER_MODEL = 2
 GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-nano-banana-3")
 GEMINI_VIDEO_MODEL = os.getenv("GEMINI_VIDEO_MODEL", "gemini-omni-1.2-flash")
 GEMINI_EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-2")
@@ -66,7 +73,7 @@ def get_gemini_client() -> genai.Client | None:
         try:
             _client = genai.Client(
                 api_key=api_key,
-                http_options=types.HttpOptions(timeout=300_000),
+                http_options=types.HttpOptions(timeout=360_000),
             )
             _client_key = api_key
         except Exception as e:
@@ -107,61 +114,297 @@ def reset_gemini_client():
     _video_client = None
 
 
+class EmptyInteractionOutputError(RuntimeError):
+    """Raised when an interaction completes or terminates without usable text or tool calls."""
+
+    def __init__(self, message: str, *, status: str | None = None):
+        super().__init__(message)
+        self.status = status
+
+
+def _get_chat_model_sequence(start_model: str | None = None) -> list[str]:
+    """
+    Build the ordered model fallback chain starting at `start_model`:
+    `gemini-4-carbon` -> `gemini-4-neon` -> `gemini-4-hydrogen`.
+    """
+    primary = (start_model or GEMINI_CHAT_MODEL).strip() or "gemini-4-carbon"
+    if primary in GEMINI_FALLBACK_MODELS:
+        idx = GEMINI_FALLBACK_MODELS.index(primary)
+        return list(GEMINI_FALLBACK_MODELS[idx:])
+    return [primary, *GEMINI_FALLBACK_MODELS]
+
+
+def _normalize_thinking_level_for_model(
+    model_name: str, thinking_level: str | None
+) -> str | None:
+    """Clamp `thinking_level` to values supported by the target Gemini 4 model."""
+    if not thinking_level:
+        return None
+    lvl = thinking_level.strip().lower()
+    if model_name in ("gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen"):
+        if lvl == "minimal":
+            lvl = "low"
+    if model_name == "gemini-4-carbon" and lvl == "xhigh":
+        lvl = "high"
+    return lvl
+
+
+def _step_down_thinking_level(thinking_level: str | None) -> str:
+    """Step `thinking_level` down one notch on retry after a timeout or incomplete thinking pass."""
+    lvl = (thinking_level or "medium").strip().lower()
+    if lvl == "xhigh":
+        return "high"
+    if lvl == "high":
+        return "medium"
+    return "low"
+
+
+def _timeout_for_chat_model(model_name: str, base_timeout_sec: float) -> float:
+    """Scale per-attempt deadline by model tier (`gemini-4-carbon` gets full `base_timeout_sec`)."""
+    if model_name == "gemini-4-neon":
+        return max(90.0, round(base_timeout_sec * 0.75, 1))
+    if model_name == "gemini-4-hydrogen":
+        return max(75.0, round(base_timeout_sec * 0.6, 1))
+    return base_timeout_sec
+
+
+def _is_unrecoverable_auth_error(err: BaseException) -> bool:
+    """Return True only for invalid/missing API key errors where retrying other models cannot help."""
+    err_name = type(err).__name__.lower()
+    err_msg = str(err).upper()
+    if "authenticationerror" in err_name:
+        return True
+    if "401" in err_msg and ("UNAUTHENTICATED" in err_msg or "API KEY NOT VALID" in err_msg):
+        return True
+    if "API_KEY_INVALID" in err_msg:
+        return True
+    return False
+
+
+def _should_reset_client_on_error(err: BaseException) -> bool:
+    """Return True if `err` indicates a timeout or transport/connection pool issue."""
+    if isinstance(err, asyncio.TimeoutError):
+        return True
+    err_name = type(err).__name__.lower()
+    return any(
+        k in err_name
+        for k in ("timeout", "connect", "pool", "protocol", "readerror", "remoteprotocol", "network")
+    )
+
+
 async def _create_interaction_with_timeout(
-    kwargs: dict[str, Any], *, timeout_sec: float = 180.0
+    kwargs: dict[str, Any],
+    *,
+    timeout_sec: float = 240.0,
+    max_attempts: int = 2,
 ) -> Any:
     """
-    Call `client.aio.interactions.create(**kwargs)` with an explicit asyncio deadline.
-    `google-genai`'s async Interactions client defaults to `Timeout(timeout=None)`,
-    so enforcing `asyncio.wait_for` prevents stalled sockets from ever hanging indefinitely.
+    Call `client.aio.interactions.create(**kwargs)` for single-model endpoints (e.g. image generation)
+    with explicit SDK + asyncio deadlines and transient transport/server retries.
     """
-    for attempt in range(2):
+    last_err: BaseException | None = None
+    for attempt in range(max_attempts):
         client = get_gemini_client()
         if not client:
             raise RuntimeError("GEMINI_API_KEY is not configured.")
         try:
             return await asyncio.wait_for(
-                client.aio.interactions.create(**kwargs),
-                timeout=timeout_sec,
+                client.aio.interactions.create(**kwargs, timeout=timeout_sec),
+                timeout=timeout_sec + 10.0,
             )
-        except asyncio.TimeoutError:
+        except asyncio.CancelledError:
+            raise
+        except asyncio.TimeoutError as err:
+            last_err = err
             logger.warning(
-                "Gemini interactions.create(%s) timed out after %.1fs (attempt %d/2); resetting client pool.",
+                "Gemini interactions.create(%s) timed out after %.1fs (attempt %d/%d); resetting client pool.",
                 kwargs.get("model"),
                 timeout_sec,
                 attempt + 1,
+                max_attempts,
             )
             reset_gemini_client()
-            if attempt == 1:
-                raise
+            if attempt + 1 < max_attempts:
+                await asyncio.sleep(1.5 * (attempt + 1))
         except Exception as err:
-            # Retry once on transient connection/pool transport errors
-            err_name = type(err).__name__.lower()
-            if attempt == 0 and any(
-                k in err_name for k in ("connect", "pool", "protocol", "readerror", "remoteprotocol")
-            ):
+            if _is_unrecoverable_auth_error(err):
+                raise
+            last_err = err
+            if _should_reset_client_on_error(err):
+                reset_gemini_client()
+            err_msg = str(err).upper()
+            is_transient_server = any(
+                code in err_msg for code in ("429", "500", "502", "503", "504", "RESOURCE_EXHAUSTED", "UNAVAILABLE", "INTERNAL")
+            )
+            if attempt + 1 < max_attempts and (_should_reset_client_on_error(err) or is_transient_server):
                 logger.warning(
-                    "Transient transport error on Gemini (%s); resetting client and retrying once.",
+                    "Transient error on Gemini %s (attempt %d/%d: %s); retrying.",
+                    kwargs.get("model"),
+                    attempt + 1,
+                    max_attempts,
                     err,
                 )
-                reset_gemini_client()
+                await asyncio.sleep(1.5 * (attempt + 1))
                 continue
             raise
+    assert last_err is not None
+    raise last_err
 
 
 def extract_interaction_text(interaction: Any) -> str:
-    """Safely extract combined model text output from an Interaction object."""
-    out = getattr(interaction, "output_text", None)
-    if out:
-        return out.strip()
-
+    """Safely extract combined model text output across all `model_output` steps of an Interaction."""
     parts: list[str] = []
     for step in getattr(interaction, "steps", None) or []:
         if getattr(step, "type", None) == "model_output":
             for item in getattr(step, "content", None) or []:
                 if getattr(item, "type", None) == "text" and getattr(item, "text", None):
                     parts.append(item.text)
-    return "".join(parts).strip()
+    joined = "".join(parts).strip()
+
+    out = getattr(interaction, "output_text", None)
+    out_clean = out.strip() if isinstance(out, str) else ""
+    return joined if len(joined) >= len(out_clean) else out_clean
+
+
+async def _create_chat_interaction_with_fallback(
+    base_kwargs: dict[str, Any],
+    *,
+    start_model: str | None = None,
+    base_timeout_sec: float = 240.0,
+    attempts_per_model: int = GEMINI_ATTEMPTS_PER_MODEL,
+    require_text_or_tool: bool = True,
+    require_text_only: bool = False,
+    validator: Callable[[Any, str], Any] | None = None,
+) -> tuple[Any, str, Any]:
+    """
+    Execute a chat/reasoning/vision/JSON interaction with automatic per-model retries and
+    progressive model fallback:
+      1. `gemini-4-carbon` (up to `attempts_per_model` tries)
+      2. `gemini-4-neon` (up to `attempts_per_model` tries)
+      3. `gemini-4-hydrogen` (up to `attempts_per_model` tries)
+
+    Retries and falls back on timeouts, server/quota/transport errors, `failed`/`incomplete`
+    statuses, empty outputs, and optional `validator` failures (such as malformed JSON).
+    Returns `(interaction, used_model, validated_value)`.
+    """
+    if not get_gemini_client():
+        raise RuntimeError("GEMINI_API_KEY is not configured.")
+
+    models_to_try = _get_chat_model_sequence(start_model or base_kwargs.get("model"))
+    raw_gen_cfg = dict(base_kwargs.get("generation_config") or {})
+    requested_thinking = raw_gen_cfg.get("thinking_level")
+
+    last_err: BaseException | None = None
+
+    for model_idx, candidate_model in enumerate(models_to_try):
+        current_thinking = _normalize_thinking_level_for_model(
+            candidate_model, requested_thinking
+        )
+        attempt_timeout = _timeout_for_chat_model(candidate_model, base_timeout_sec)
+
+        for attempt in range(attempts_per_model):
+            client = get_gemini_client()
+            if not client:
+                raise RuntimeError("GEMINI_API_KEY is not configured.")
+
+            req_kwargs = dict(base_kwargs)
+            req_kwargs["model"] = candidate_model
+            if raw_gen_cfg or current_thinking:
+                gen_cfg = dict(raw_gen_cfg)
+                if current_thinking:
+                    gen_cfg["thinking_level"] = current_thinking
+                req_kwargs["generation_config"] = gen_cfg
+
+            try:
+                interaction = await asyncio.wait_for(
+                    client.aio.interactions.create(**req_kwargs, timeout=attempt_timeout),
+                    timeout=attempt_timeout + 10.0,
+                )
+
+                status = getattr(interaction, "status", None)
+                if status in ("failed", "cancelled"):
+                    err_detail = getattr(interaction, "error", None) or status
+                    raise EmptyInteractionOutputError(
+                        f"Interaction returned status={status} ({err_detail})",
+                        status=status,
+                    )
+
+                steps = getattr(interaction, "steps", None) or []
+                function_calls = [
+                    s for s in steps if getattr(s, "type", None) == "function_call"
+                ]
+                text = extract_interaction_text(interaction)
+
+                if require_text_only and not text:
+                    raise EmptyInteractionOutputError(
+                        f"Model {candidate_model} returned empty text (status={status}, tool_calls={len(function_calls)})",
+                        status=status,
+                    )
+                if require_text_or_tool and not function_calls and not text:
+                    raise EmptyInteractionOutputError(
+                        f"Model {candidate_model} returned neither text nor tool calls (status={status})",
+                        status=status,
+                    )
+
+                validated = validator(interaction, text) if validator else text
+
+                if model_idx > 0 or attempt > 0:
+                    logger.warning(
+                        "Gemini interaction succeeded via %s on attempt %d/%d.",
+                        candidate_model,
+                        attempt + 1,
+                        attempts_per_model,
+                    )
+                return interaction, candidate_model, validated
+
+            except asyncio.CancelledError:
+                raise
+            except Exception as err:
+                if _is_unrecoverable_auth_error(err):
+                    raise
+
+                last_err = err
+                is_timeout = isinstance(err, asyncio.TimeoutError)
+                is_empty_or_incomplete = isinstance(err, EmptyInteractionOutputError)
+
+                if _should_reset_client_on_error(err):
+                    reset_gemini_client()
+
+                next_action = (
+                    f"retrying {candidate_model}"
+                    if (attempt + 1 < attempts_per_model)
+                    else (
+                        f"falling back to {models_to_try[model_idx + 1]}"
+                        if (model_idx + 1 < len(models_to_try))
+                        else "all fallback models exhausted"
+                    )
+                )
+                logger.warning(
+                    "Gemini %s failed (attempt %d/%d, timeout=%.0fs, thinking=%s): %s -> %s",
+                    candidate_model,
+                    attempt + 1,
+                    attempts_per_model,
+                    attempt_timeout,
+                    current_thinking or "default",
+                    f"TimeoutError after {attempt_timeout:.0f}s" if is_timeout else err,
+                    next_action,
+                )
+
+                if attempt + 1 < attempts_per_model:
+                    # If the model timed out or exhausted output tokens while thinking,
+                    # step down `thinking_level` one notch for the 2nd try on this model.
+                    if (is_timeout or is_empty_or_incomplete) and current_thinking in (
+                        "xhigh",
+                        "high",
+                        "medium",
+                    ):
+                        current_thinking = _step_down_thinking_level(current_thinking)
+                    await asyncio.sleep(1.5 * (attempt + 1))
+                elif model_idx + 1 < len(models_to_try):
+                    await asyncio.sleep(0.5)
+
+    assert last_err is not None
+    raise last_err
 
 
 def _decode_image_part(img_obj: Any) -> tuple[bytes | None, str]:
@@ -204,11 +447,10 @@ async def generate_text(
     thinking_level: str = "low",
     model: str = GEMINI_CHAT_MODEL,
 ) -> str:
-    """Generate text asynchronously with `gemini-4-carbon` via the Interactions API."""
-    client = get_gemini_client()
-    if not client:
-        raise RuntimeError("GEMINI_API_KEY is not configured.")
-
+    """
+    Generate text asynchronously via the Interactions API (`gemini-4-carbon` with automatic
+    retry & fallback to `gemini-4-neon` -> `gemini-4-hydrogen`).
+    """
     kwargs: dict[str, Any] = {
         "model": model,
         "input": prompt,
@@ -220,8 +462,13 @@ async def generate_text(
     if system_instruction:
         kwargs["system_instruction"] = system_instruction
 
-    interaction = await _create_interaction_with_timeout(kwargs, timeout_sec=90.0)
-    return extract_interaction_text(interaction)
+    _, _, text = await _create_chat_interaction_with_fallback(
+        kwargs,
+        start_model=model,
+        base_timeout_sec=120.0,
+        require_text_only=True,
+    )
+    return text
 
 
 async def describe_images(
@@ -231,7 +478,10 @@ async def describe_images(
     thinking_level: str = "low",
     model: str = GEMINI_CHAT_MODEL,
 ) -> str:
-    """Inspect one or more images with `gemini-4-carbon` and answer `prompt`."""
+    """
+    Inspect one or more images and answer `prompt` (`gemini-4-carbon` with automatic
+    retry & fallback to `gemini-4-neon` -> `gemini-4-hydrogen`).
+    """
     content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
     for img_bytes, mime_type in images[:6]:
         content.append(
@@ -242,16 +492,18 @@ async def describe_images(
             }
         )
 
-    interaction = await _create_interaction_with_timeout(
+    _, _, text = await _create_chat_interaction_with_fallback(
         {
             "model": model,
             "input": [{"type": "user_input", "content": content}],
             "store": False,
             "generation_config": {"thinking_level": thinking_level},
         },
-        timeout_sec=120.0,
+        start_model=model,
+        base_timeout_sec=180.0,
+        require_text_only=True,
     )
-    return extract_interaction_text(interaction)
+    return text
 
 
 # Backwards-compatible alias
@@ -290,7 +542,7 @@ async def generate_or_edit_image_bytes(
             "aspect_ratio": aspect_ratio,
         }
 
-    interaction = await _create_interaction_with_timeout(kwargs, timeout_sec=180.0)
+    interaction = await _create_interaction_with_timeout(kwargs, timeout_sec=240.0)
     img_bytes, img_mime = extract_interaction_image(interaction)
     model_text = extract_interaction_text(interaction)
     return {
@@ -586,6 +838,17 @@ async def generate_omni_video_bytes(
                 pass
 
 
+def _parse_json_response_text(_interaction: Any, raw_text: str) -> Any:
+    cleaned = (raw_text or "").strip()
+    if cleaned.startswith("```json"):
+        cleaned = cleaned[7:]
+    elif cleaned.startswith("```"):
+        cleaned = cleaned[3:]
+    if cleaned.endswith("```"):
+        cleaned = cleaned[:-3]
+    return json.loads(cleaned.strip())
+
+
 async def generate_json(
     prompt: str,
     schema: dict[str, Any],
@@ -594,7 +857,10 @@ async def generate_json(
     thinking_level: str = "medium",
     model: str = GEMINI_CHAT_MODEL,
 ) -> Any:
-    """Generate schema-constrained structured JSON asynchronously with `gemini-4-carbon`."""
+    """
+    Generate schema-constrained structured JSON asynchronously (`gemini-4-carbon` with automatic
+    retry & fallback to `gemini-4-neon` -> `gemini-4-hydrogen`).
+    """
     kwargs: dict[str, Any] = {
         "model": model,
         "input": prompt,
@@ -611,19 +877,14 @@ async def generate_json(
     if system_instruction:
         kwargs["system_instruction"] = system_instruction
 
-    interaction = await _create_interaction_with_timeout(kwargs, timeout_sec=180.0)
-    raw_text = extract_interaction_text(interaction)
-    if not raw_text:
-        return None
-
-    cleaned = raw_text.strip()
-    if cleaned.startswith("```json"):
-        cleaned = cleaned[7:]
-    elif cleaned.startswith("```"):
-        cleaned = cleaned[3:]
-    if cleaned.endswith("```"):
-        cleaned = cleaned[:-3]
-    return json.loads(cleaned.strip())
+    _, _, parsed = await _create_chat_interaction_with_fallback(
+        kwargs,
+        start_model=model,
+        base_timeout_sec=240.0,
+        require_text_only=True,
+        validator=_parse_json_response_text,
+    )
+    return parsed
 
 
 async def run_agentic_interaction(
@@ -634,15 +895,14 @@ async def run_agentic_interaction(
     tool_executor: Callable[[str, dict[str, Any]], Awaitable[Any]],
     input_images: list[tuple[bytes, str]] | None = None,
     thinking_level: str = "medium",
-    max_tool_rounds: int = 3,
+    max_tool_rounds: int = 5,
     model: str = GEMINI_CHAT_MODEL,
 ) -> str:
     """
-    Execute an async `gemini-4-carbon` interaction supporting multimodal vision inputs
-    and multi-step function calling in stateless mode (`store=False`).
+    Execute an async multimodal + function-calling interaction in stateless mode (`store=False`),
+    trying `gemini-4-carbon` (2x) -> `gemini-4-neon` (2x) -> `gemini-4-hydrogen` (2x) before failing.
     """
-    client = get_gemini_client()
-    if not client:
+    if not get_gemini_client():
         raise RuntimeError("GEMINI_API_KEY is not configured.")
 
     user_content: list[dict[str, Any]] = [{"type": "text", "text": input_text}]
@@ -662,9 +922,11 @@ async def run_agentic_interaction(
         }
     ]
 
-    for _round in range(max_tool_rounds + 1):
+    active_model = model
+
+    for _round in range(max_tool_rounds):
         req_kwargs: dict[str, Any] = {
-            "model": model,
+            "model": active_model,
             "system_instruction": system_instruction,
             "input": history,
             "store": False,
@@ -672,15 +934,21 @@ async def run_agentic_interaction(
                 "thinking_level": thinking_level,
             },
         }
-        if tools and _round < max_tool_rounds:
+        if tools:
             req_kwargs["tools"] = tools
 
-        interaction = await _create_interaction_with_timeout(req_kwargs, timeout_sec=180.0)
+        interaction, active_model, text = await _create_chat_interaction_with_fallback(
+            req_kwargs,
+            start_model=active_model,
+            base_timeout_sec=240.0,
+            require_text_or_tool=True,
+            require_text_only=False,
+        )
         steps = getattr(interaction, "steps", None) or []
 
         function_calls = [s for s in steps if getattr(s, "type", None) == "function_call"]
-        if not function_calls or _round >= max_tool_rounds:
-            return extract_interaction_text(interaction)
+        if not function_calls:
+            return text
 
         for step in steps:
             if hasattr(step, "model_dump"):
@@ -721,7 +989,44 @@ async def run_agentic_interaction(
                 }
             )
 
-    return ""
+    # All `max_tool_rounds` rounds made tool calls; run a dedicated final text synthesis turn
+    # (keeping `tools` declared so historical `function_call`/`function_result` steps stay valid).
+    synthesis_history: list[dict[str, Any]] = [
+        *history,
+        {
+            "type": "user_input",
+            "content": [
+                {
+                    "type": "text",
+                    "text": (
+                        "You have completed your tool lookups. Using the context and tool "
+                        "results gathered above, write your final response to the user now "
+                        "without calling any more tools."
+                    ),
+                }
+            ],
+        },
+    ]
+    synth_kwargs: dict[str, Any] = {
+        "model": active_model,
+        "system_instruction": system_instruction,
+        "input": synthesis_history,
+        "store": False,
+        "generation_config": {
+            "thinking_level": thinking_level,
+        },
+    }
+    if tools:
+        synth_kwargs["tools"] = tools
+
+    _, _, final_text = await _create_chat_interaction_with_fallback(
+        synth_kwargs,
+        start_model=active_model,
+        base_timeout_sec=240.0,
+        require_text_or_tool=True,
+        require_text_only=True,
+    )
+    return final_text
 
 
 async def embed_texts(

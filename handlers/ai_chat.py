@@ -342,7 +342,7 @@ async def _run_ask_flow(
                 on_gif_action=_switch_to_upload_animation,
                 on_video_action=_switch_to_upload_animation,
             ),
-            timeout=420.0,
+            timeout=1500.0,
         )
 
         _stop_action_pulse()

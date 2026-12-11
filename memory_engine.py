@@ -1674,15 +1674,25 @@ OUTPUT FORMATTING RULES (STRICT):
             f"Question / Prompt: {clean_q}"
         )
 
-        raw_answer = await run_agentic_interaction(
-            user_prompt,
-            system_instruction=system_instruction,
-            tools=ASK_TOOLS,
-            tool_executor=_execute_tool,
-            input_images=attached_images,
-            thinking_level="medium",
-            max_tool_rounds=3,
-        )
+        try:
+            raw_answer = await run_agentic_interaction(
+                user_prompt,
+                system_instruction=system_instruction,
+                tools=ASK_TOOLS,
+                tool_executor=_execute_tool,
+                input_images=attached_images,
+                thinking_level="medium",
+                max_tool_rounds=5,
+            )
+        except Exception as err:
+            if generated_media["bytes"]:
+                logger.warning(
+                    "Caption generation failed after media tool succeeded (%s); sending generated media without caption.",
+                    err,
+                )
+                raw_answer = ""
+            else:
+                raise
 
         cleaned_html = sanitize_telegram_html(raw_answer)
         if not cleaned_html and not generated_media["bytes"]:
