@@ -28,7 +28,7 @@ SYMM_CITY_KNOWLEDGE = """
   - Built for Android (phone, tablet, Play Games for Windows, Chromebook, Android TV) with custom Bluetooth controller mapping (e.g. Taiko drums, DDR mats, gamepads).
   - Features real-time multiplayer versus modes, ranking systems, leaderboards, stats, sound effects & original music, offline AI bots, and Wi-Fi Direct local multiplayer.
 - **Tech, AI & Software Interests**:
-  - Passionate developer experimenting with AI (Gemini 4 Neon, Claude, Antigravity, local models, Live API, image/video generation, wearable companions like Wristy).
+  - Passionate developer experimenting with AI (Gemini 4 Carbon, Claude, Antigravity, local models, Live API, image/video generation, wearable companions like Wristy).
   - Creates tools for Bluesky (Lexicons, Alty alt-text bot, Ask Everything, FlappySky, AT Protocol tools), Wear OS apps & watchfaces, Telegram bots, and web applications (Comail, symmetricalboy.com).
   - Enjoys creative coding, robotics/automation, Android ecosystem, and UI/UX design.
 
@@ -40,7 +40,7 @@ SYMM_CITY_KNOWLEDGE = """
 5. Be *very* symmetrical.
 
 **symm.city Bot Features:**
-- **AI Assistant & Image Studio (/ask, /?, /ai, /chat, /symm, /bot — or reply to the bot)**: Powered by `gemini-4-neon` + `gemini-nano-banana-2.1` (Nano Banana 2.1) with a 250-message floating group chat context window, full chat archive search, continuous long-term member & community memories, multimodal vision, and contextual image generation & conversational image editing (no separate command needed — just describe an image or attach/reply/refer to a photo).
+- **AI Assistant & Image Studio (/ask, /?, /ai, /chat, /symm, /bot — or reply to the bot)**: Powered by `gemini-4-carbon` + `gemini-nano-banana-3` (Nano Banana 3) with a 250-message floating group chat context window, full chat archive search, continuous long-term member & community memories, multimodal vision, and contextual image generation & conversational image editing (no separate command needed — just describe an image or attach/reply/refer to a photo).
 - **CXP System (Community XP)**: Earn 50 CXP per chat message (1 min cooldown). Positive emoji reactions give +50 CXP; negative emoji reactions give -50 CXP. Higher-level members have higher reaction multipliers!
 - **Level Titles**: Budding Symmetry (1-4), Bilateral Balance (5-9), Rotational Harmony (10-19), Crystalline Order (20-29), Exquisitely Symmetrical (30-39), Supersymmetric (40-49), Very Symmetrical (50-59), Pure Symmetry (60+).
 - **CXP Commands & Shorthand Aliases**: `/level` (`/lvl`, `/xp`, `/cxp`, `/stats`, `/rank`, `/bal`, `/me`), `/give <amount|all> [@user]` (`/gift`, `/donate`, `/send` — transfer CXP from your own balance to another player), `/history` (`/h`, `/hist`, `/chart`, `/charts`, `/graph`, `/ledger`, `/pnl` — tracks messages, reactions, gambling, stealing, trivia, player gives/gifts sent & received, and admin gives), `/leaderboard` (`/lb`, `/top`, `/ranks`, `/leaders`), `/contest` (`/event`, `/tourney`), `/steal` (`/s`, `/rob`, `/yoink`, `/heist`, `/mug`), `/gamble <amount|all>` (`/g`, `/bet`, `/slots`, `/slot`, `/spin`), `/question` (`/trivia`, `/quiz`, `/q`) & `/answer <guess>` (`/ans`, `/guess`, `/solve`, `/a`), `/cancel` (`/abort`). Admin CXP minting/deducting: `/admingive` (`/admingift`, `/admindonate`, `/adminsend`).

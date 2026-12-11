@@ -15,7 +15,7 @@ async def help_cmd(update: Update, context: CallbackContext):
         "• **Games & Trivia**: Raid CXP with `/steal` (`/s`, `/rob`, `/yoink`), spin the slot machine with `/gamble` (`/g`, `/bet`, `/slots`, `/spin`), or DM `/question` (`/trivia`, `/quiz`, `/q`) to host group trivia (`/answer` / `/ans` / `/guess` / `/a`)!\n"
         "• **Translations**: Quick language codes (`/en`, `/es`, `/ru`, `/fa`, `/el` or `/gr`, `/ja` or `/jp`, `/uk` or `/ua`, etc.) and interactive menu (`/translate` or `/tl`).\n"
         "• **Time Zones**: Check worldwide or member times with `/time` (`/tz`, `/now`) and save yours with `/settime` (`/settz`).\n"
-        "• **AI Assistant, Image, GIF & Video Studio**: Powered by Gemini 4 Neon, Nano Banana 2.1 & Gemini Omni 1.2 Flash — chat, analyze media, generate/edit artwork, create fluid animated GIFs, or generate/edit/extend HD videos with sound contextually (`/ask`, `/?`, `/ai`, `/chat`, or just reply to anything I say!).\n\n"
+        "• **AI Assistant, Image, GIF & Video Studio**: Powered by Gemini 4 Carbon, Nano Banana 3 & Gemini Omni 1.2 Flash — chat, analyze media, generate/edit artwork, create fluid animated GIFs, or generate/edit/extend HD videos with sound contextually (`/ask`, `/?`, `/ai`, `/chat`, or just reply to anything I say!).\n\n"
         "**Earning CXP:**\n"
         "• **Messages**: Earn `50 CXP` for chatting (limit 1 per minute).\n"
         "• **Reactions**: Earn or lose CXP when others react to your messages (`+50 CXP` for positive, `-50 CXP` for negative).\n"

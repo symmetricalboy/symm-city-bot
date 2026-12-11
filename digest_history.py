@@ -10,7 +10,7 @@ Ingests a full Telegram Desktop JSON chat export (`result.json`) into PostgreSQL
   3. Populates comprehensive `user_memory_profiles` and `memory_documents` (+ `memory_keyword_index`)
      distilled across the full 2025–2026 @symmcity history.
   4. Backfills `768`-dim `gemini-embedding-2` `pgvector` embeddings (and optionally runs
-     incremental `gemini-4-neon` LLM batch digestion via `--llm-digest`) when an active
+     incremental `gemini-4-carbon` LLM batch digestion via `--llm-digest`) when an active
      `GEMINI_API_KEY` is configured.
 """
 
@@ -154,7 +154,7 @@ CURATED_MEMBER_PROFILES: list[dict] = [
             "Bluesky / AT Protocol tools (Alty, FlappySky, Lexicons)",
             "Electronic, chiptune, synth & ambient music production",
             "Wear OS watchface design",
-            "Gemini 4 Neon, Google Antigravity, Railway, Python & Android",
+            "Gemini 4 Carbon, Google Antigravity, Railway, Python & Android",
             "Co-op games with his boyfriend & domain name collecting",
         ],
         "notable_facts": [
@@ -1155,7 +1155,7 @@ async def run_digestion(export_path: Path, llm_digest: bool = False):
                 batches = 0
                 while await memory_engine.digest_next_batch(chat_id, batch_size=90):
                     batches += 1
-                    logger.info("Completed Gemini 4 Neon digestion batch #%d", batches)
+                    logger.info("Completed Gemini 4 Carbon digestion batch #%d", batches)
                     await asyncio.sleep(1.5)
 
         async with db.pool.acquire() as conn:
@@ -1189,7 +1189,7 @@ def main():
     parser.add_argument(
         "--llm-digest",
         action="store_true",
-        help="Also run incremental Gemini 4 Neon batch extraction across all undigested slices.",
+        help="Also run incremental Gemini 4 Carbon batch extraction across all undigested slices.",
     )
     args = parser.parse_args()
     asyncio.run(run_digestion(args.export_path, llm_digest=args.llm_digest))

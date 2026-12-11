@@ -2,7 +2,7 @@
 
 [@symmcitybot](https://t.me/symmcitybot) | [symm.city](https://symm.city)
 
-A powerful, modular Telegram bot designed for the **symm.city** community. Built with Python, `python-telegram-bot` (v22+), FastAPI, PostgreSQL (`asyncpg` + `pgvector`), and Google Gemini (`gemini-4-neon`, `gemini-nano-banana-2.1`, & `gemini-embedding-2`).
+A powerful, modular Telegram bot designed for the **symm.city** community. Built with Python, `python-telegram-bot` (v22+), FastAPI, PostgreSQL (`asyncpg` + `pgvector`), and Google Gemini (`gemini-4-carbon`, `gemini-nano-banana-3`, & `gemini-embedding-2`).
 
 ---
 
@@ -30,15 +30,15 @@ A powerful, modular Telegram bot designed for the **symm.city** community. Built
 
 ### 🤖 Continual-Memory AI & Image Studio (`/ask`, `/?`, & Direct Replies)
 - **Seamless Reply Conversations**: Members can use `/ask <prompt>` (or shortcuts `/?`, `/ai`, `/chat`, `/symm`, `/bot`), mention `@symmcitybot`, or simply reply directly to *anything* the bot says (AI answers, generated images, slot spins, `/history` charts, `/lb` podiums, translations) to chat naturally.
-- **Contextual Image Generation & Editing (`gemini-nano-banana-2.1`)**: No separate image commands needed — describe a scene to generate an image, or attach/reply/refer to any photo in chat to edit, restyle, combine, or inspect it across multiple turns.
+- **Contextual Image Generation & Editing (`gemini-nano-banana-3`)**: No separate image commands needed — describe a scene to generate an image, or attach/reply/refer to any photo in chat to edit, restyle, combine, or inspect it across multiple turns.
 - **250-Message Floating Context Window**: Injects the ~250 most recent conversational messages from the group chat so `/ask` understands ongoing threads, jokes, and multi-turn replies.
 - **Continuous Long-Term Memory & Member Profiles**: Continuously digests group chat history into PostgreSQL (`group_chat_messages`, `user_memory_profiles`, `memory_documents`, `memory_keyword_index`, and `768`-dim `pgvector` embeddings via `gemini-embedding-2`), learning about members, projects, gear, and community lore over time.
-- **Agentic Archive Search**: Uses `gemini-4-neon` via the Interactions API with live database tools (`search_chat_history`, `get_member_memories`, `remember_fact`) plus core knowledge of symm's projects and community rules.
+- **Agentic Archive Search**: Uses `gemini-4-carbon` via the Interactions API with live database tools (`search_chat_history`, `get_member_memories`, `remember_fact`) plus core knowledge of symm's projects and community rules.
 
 ### 🌐 Translation & Internationalization
 - **Quick Translation**: Start or reply to a message with a language code command to instantly translate it (e.g. `/en`, `/es`, `/fr`, `/de`, `/it`, `/nl`, `/pt`, `/ru`, `/uk`, `/el`, `/sk`, `/tr`, `/fa`, `/id`, `/hi`, `/da`, `/ja`, `/ar`).
 - **Interactive Menu**: Reply to any message with `/translate` to open an inline button menu with language options.
-- **Smart Formatting**: Powered by `gemini-4-neon`, preserving Telegram HTML tags and original author attribution.
+- **Smart Formatting**: Powered by `gemini-4-carbon`, preserving Telegram HTML tags and original author attribution.
 
 ### ⏰ Time Zone Management
 - **Check Times**: Easily check the exact time for a specific location (`/time London`), symm.city default (`/time`), or another user (`/time @username`).
@@ -60,7 +60,7 @@ A powerful, modular Telegram bot designed for the **symm.city** community. Built
 - **Python 3.14+** & [Poetry](https://python-poetry.org/docs/#installation)
 - **PostgreSQL Database**
 - **Telegram Bot Token** (obtain from [@BotFather](https://t.me/BotFather))
-- **Google Gemini API Key** (for `gemini-4-neon` AI, continuous memory digestion, & translation features)
+- **Google Gemini API Key** (for `gemini-4-carbon` AI, continuous memory digestion, & translation features)
 
 ---
 

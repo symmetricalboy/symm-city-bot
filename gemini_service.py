@@ -1,8 +1,8 @@
 """
 Unified async Gemini API client wrapper for symm.city bot.
 Uses:
-  - `gemini-4-neon` via the GA Interactions API (`client.aio.interactions.create`)
-  - `gemini-nano-banana-2.1` (Nano Banana 2.1) for contextual image generation & editing
+  - `gemini-4-carbon` via the GA Interactions API (`client.aio.interactions.create`)
+  - `gemini-nano-banana-3` (Nano Banana 3) for contextual image generation & editing
   - `gemini-omni-1.2-flash` (Gemini Omni 1.2 Flash) for video & GIF generation, editing, and extension
   - `gemini-embedding-2` (`768` dimensions) via `client.aio.models.embed_content`
 """
@@ -24,8 +24,8 @@ load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-GEMINI_CHAT_MODEL = os.getenv("GEMINI_MODEL", "gemini-4-neon")
-GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-nano-banana-2.1")
+GEMINI_CHAT_MODEL = os.getenv("GEMINI_MODEL", "gemini-4-carbon")
+GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-nano-banana-3")
 GEMINI_VIDEO_MODEL = os.getenv("GEMINI_VIDEO_MODEL", "gemini-omni-1.2-flash")
 GEMINI_EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-2")
 GEMINI_EMBEDDING_DIM = 768
@@ -66,7 +66,7 @@ def get_gemini_client() -> genai.Client | None:
         try:
             _client = genai.Client(
                 api_key=api_key,
-                http_options=types.HttpOptions(timeout=90_000),
+                http_options=types.HttpOptions(timeout=300_000),
             )
             _client_key = api_key
         except Exception as e:
@@ -108,7 +108,7 @@ def reset_gemini_client():
 
 
 async def _create_interaction_with_timeout(
-    kwargs: dict[str, Any], *, timeout_sec: float = 75.0
+    kwargs: dict[str, Any], *, timeout_sec: float = 180.0
 ) -> Any:
     """
     Call `client.aio.interactions.create(**kwargs)` with an explicit asyncio deadline.
@@ -204,7 +204,7 @@ async def generate_text(
     thinking_level: str = "low",
     model: str = GEMINI_CHAT_MODEL,
 ) -> str:
-    """Generate text asynchronously with `gemini-4-neon` via the Interactions API."""
+    """Generate text asynchronously with `gemini-4-carbon` via the Interactions API."""
     client = get_gemini_client()
     if not client:
         raise RuntimeError("GEMINI_API_KEY is not configured.")
@@ -220,18 +220,18 @@ async def generate_text(
     if system_instruction:
         kwargs["system_instruction"] = system_instruction
 
-    interaction = await _create_interaction_with_timeout(kwargs, timeout_sec=45.0)
+    interaction = await _create_interaction_with_timeout(kwargs, timeout_sec=90.0)
     return extract_interaction_text(interaction)
 
 
-async def describe_images_with_neon(
+async def describe_images(
     prompt: str,
     images: list[tuple[bytes, str]],
     *,
     thinking_level: str = "low",
     model: str = GEMINI_CHAT_MODEL,
 ) -> str:
-    """Inspect one or more images with `gemini-4-neon` and answer `prompt`."""
+    """Inspect one or more images with `gemini-4-carbon` and answer `prompt`."""
     content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
     for img_bytes, mime_type in images[:6]:
         content.append(
@@ -249,9 +249,13 @@ async def describe_images_with_neon(
             "store": False,
             "generation_config": {"thinking_level": thinking_level},
         },
-        timeout_sec=60.0,
+        timeout_sec=120.0,
     )
     return extract_interaction_text(interaction)
+
+
+# Backwards-compatible alias
+describe_images_with_neon = describe_images
 
 
 async def generate_or_edit_image_bytes(
@@ -263,7 +267,7 @@ async def generate_or_edit_image_bytes(
 ) -> dict[str, Any]:
     """
     Generate a new image or edit/combine up to 14 reference images using
-    `gemini-nano-banana-2.1` via the GA Interactions API.
+    `gemini-nano-banana-3` via the GA Interactions API.
     """
     content_blocks: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
     for img_bytes, mime_type in (reference_images or [])[:14]:
@@ -286,7 +290,7 @@ async def generate_or_edit_image_bytes(
             "aspect_ratio": aspect_ratio,
         }
 
-    interaction = await _create_interaction_with_timeout(kwargs, timeout_sec=90.0)
+    interaction = await _create_interaction_with_timeout(kwargs, timeout_sec=180.0)
     img_bytes, img_mime = extract_interaction_image(interaction)
     model_text = extract_interaction_text(interaction)
     return {
@@ -590,7 +594,7 @@ async def generate_json(
     thinking_level: str = "medium",
     model: str = GEMINI_CHAT_MODEL,
 ) -> Any:
-    """Generate schema-constrained structured JSON asynchronously with `gemini-4-neon`."""
+    """Generate schema-constrained structured JSON asynchronously with `gemini-4-carbon`."""
     kwargs: dict[str, Any] = {
         "model": model,
         "input": prompt,
@@ -607,7 +611,7 @@ async def generate_json(
     if system_instruction:
         kwargs["system_instruction"] = system_instruction
 
-    interaction = await _create_interaction_with_timeout(kwargs, timeout_sec=75.0)
+    interaction = await _create_interaction_with_timeout(kwargs, timeout_sec=180.0)
     raw_text = extract_interaction_text(interaction)
     if not raw_text:
         return None
@@ -634,7 +638,7 @@ async def run_agentic_interaction(
     model: str = GEMINI_CHAT_MODEL,
 ) -> str:
     """
-    Execute an async `gemini-4-neon` interaction supporting multimodal vision inputs
+    Execute an async `gemini-4-carbon` interaction supporting multimodal vision inputs
     and multi-step function calling in stateless mode (`store=False`).
     """
     client = get_gemini_client()
@@ -671,7 +675,7 @@ async def run_agentic_interaction(
         if tools and _round < max_tool_rounds:
             req_kwargs["tools"] = tools
 
-        interaction = await _create_interaction_with_timeout(req_kwargs, timeout_sec=75.0)
+        interaction = await _create_interaction_with_timeout(req_kwargs, timeout_sec=180.0)
         steps = getattr(interaction, "steps", None) or []
 
         function_calls = [s for s in steps if getattr(s, "type", None) == "function_call"]

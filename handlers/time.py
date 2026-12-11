@@ -61,7 +61,7 @@ def format_time_string(location_name: str, target_name: str, tz_info: ZoneInfo) 
 
 async def resolve_location(location_str: str) -> dict | None:
     """
-    Given a location string, ask Gemini (`gemini-4-neon`) to parse it into an IANA timezone string
+    Given a location string, ask Gemini (`gemini-4-carbon`) to parse it into an IANA timezone string
     and a clean display name.
     Returns {"timezone": "...", "location_name": "..."} or None if invalid.
     """
@@ -96,7 +96,7 @@ async def resolve_location(location_str: str) -> dict | None:
             }
         return None
     except Exception as e:
-        logger.error("Failed to resolve location via Gemini 4 Neon: %s", e)
+        logger.error("Failed to resolve location via Gemini 4 Carbon: %s", e)
         return None
 
 

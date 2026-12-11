@@ -16,7 +16,7 @@ from typing import Any, Awaitable, Callable
 from ai_library import get_relevant_context
 from database import db
 from gemini_service import (
-    describe_images_with_neon,
+    describe_images,
     embed_texts,
     generate_json,
     generate_omni_video_bytes,
@@ -147,7 +147,7 @@ class KeywordIndexer:
 
 
 # ---------------------------------------------------------------------------
-# Structured JSON Schema for Gemini 4 Neon Chat Batch Digestion
+# Structured JSON Schema for Gemini 4 Carbon Chat Batch Digestion
 # ---------------------------------------------------------------------------
 DIGESTION_RESPONSE_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -386,7 +386,7 @@ ASK_TOOLS: list[dict[str, Any]] = [
         "name": "generate_or_edit_image",
         "description": (
             "Contextually generate a brand-new STATIC image from a description OR edit/remix/combine one or more "
-            "existing images using Nano Banana 2.1 (`gemini-nano-banana-2.1`). Call this whenever the user "
+            "existing images using Nano Banana 3 (`gemini-nano-banana-3`). Call this whenever the user "
             "asks to draw, create, render, visualize, meme-ify, edit, modify, restyle, swap, add/remove elements, "
             "or transform an attached, replied-to, or recently posted image into a static picture. "
             "If the user wants an ANIMATED GIF, call `generate_animated_gif`. If they want a VIDEO (with or without sound), "
@@ -432,7 +432,7 @@ ASK_TOOLS: list[dict[str, Any]] = [
         "name": "generate_animated_gif",
         "description": (
             "Generate a fluid, high-framerate ANIMATED GIF by taking an existing attached/replied/recent image "
-            "(or generating a crisp starting image with Nano Banana 2.1 first), animating it into a soundless 24fps "
+            "(or generating a crisp starting image with Nano Banana 3 first), animating it into a soundless 24fps "
             "video with Gemini Omni 1.2 Flash (`gemini-omni-1.2-flash`), and converting it into an inline looping GIF via FFmpeg. "
             "Call this whenever the user asks for a GIF, animated GIF, reaction GIF, looping animation, or asks to "
             "turn an image into a GIF!"
@@ -451,7 +451,7 @@ ASK_TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "description": (
                         "When creating a brand-new GIF from scratch (`use_attached_or_replied_images=false`), describe "
-                        "the rich starting frame image to generate first with Nano Banana 2.1 before animating it."
+                        "the rich starting frame image to generate first with Nano Banana 3 before animating it."
                     ),
                 },
                 "use_attached_or_replied_images": {
@@ -789,7 +789,7 @@ class MemoryEngine:
 
     async def digest_next_batch(self, chat_id: int, batch_size: int = 80) -> bool:
         """
-        Digest the oldest undigested batch of messages in `group_chat_messages` using `gemini-4-neon`,
+        Digest the oldest undigested batch of messages in `group_chat_messages` using `gemini-4-carbon`,
         storing extracted `memory_documents`, `memory_keyword_index`, `pgvector` embeddings, and
         updated `user_memory_profiles`.
         """
@@ -982,8 +982,8 @@ class MemoryEngine:
     ) -> dict[str, Any]:
         """
         Generate a context-rich, memory-grounded answer plus optional generated/edited image,
-        high-fluidity animated GIF, or full HD video with sound using `gemini-4-neon`,
-        `gemini-nano-banana-2.1`, and `gemini-omni-1.2-flash`.
+        high-fluidity animated GIF, or full HD video with sound using `gemini-4-carbon`,
+        `gemini-nano-banana-3`, and `gemini-omni-1.2-flash`.
         """
         # Clean accidental literal "<question>" copied from /help examples
         clean_q = re.sub(r"^\s*<question>\s*[.:,-]?\s*", "", question.strip(), flags=re.IGNORECASE).strip()
@@ -1347,7 +1347,7 @@ class MemoryEngine:
                 else:
                     omni_ar = "16:9"
 
-                # Step 1: Resolve starting keyframe image (use provided image OR generate with Nano Banana 2.1)
+                # Step 1: Resolve starting keyframe image (use provided image OR generate with Nano Banana 3)
                 if ref_imgs:
                     start_frame = ref_imgs[0]
                 else:
@@ -1581,7 +1581,7 @@ class MemoryEngine:
                 if not fetched:
                     return {"error": f"Message #{target_mid} has no downloadable image."}
                 q_vis = (fn_args.get("question") or "Describe this image in detail.").strip()
-                analysis = await describe_images_with_neon(q_vis, [fetched])
+                analysis = await describe_images(q_vis, [fetched])
                 return {"message_id": int(target_mid), "visual_analysis": analysis}
 
             return {"error": f"Unknown tool: {fn_name}"}
@@ -1622,8 +1622,8 @@ PERSONA & VIBE:
 
 IMAGE, ANIMATED GIF, VIDEO (WITH SOUND) & VISION STUDIO:
 - You have native multimodal vision PLUS three generative media tools:
-  1. `generate_or_edit_image` (Nano Banana 2.1): Static images & static photo edits.
-  2. `generate_animated_gif` (Nano Banana 2.1 keyframe -> Gemini Omni 1.2 Flash soundless 24fps video -> FFmpeg GIF): Fluid, looping animated GIFs!
+  1. `generate_or_edit_image` (Nano Banana 3): Static images & static photo edits.
+  2. `generate_animated_gif` (Nano Banana 3 keyframe -> Gemini Omni 1.2 Flash soundless 24fps video -> FFmpeg GIF): Fluid, looping animated GIFs!
   3. `generate_or_edit_video` (Gemini Omni 1.2 Flash): Full HD videos (`3s`–`15s`, `720p`/`1080p`) WITH native synchronized sound effects, music, ambience, and/or spoken dialogue — plus image-to-video, video editing (`mode="edit"`), and video extension (`mode="extend"`)!
 - Contextually choose the right action:
   • If the user asks for a **GIF, animated GIF, reaction GIF, or looping GIF** (from scratch OR from an attached/replied/recent image) -> call `generate_animated_gif`!
