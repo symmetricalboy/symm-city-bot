@@ -35,7 +35,7 @@ symm-city-bot/
 - **Chat & Reaction Economy**: Earn `50 CXP` per message (1-minute cooldown) and `±50 CXP` from emoji reactions scaled by the reactor's level influence.
 - **Leaderboards, Podiums, & History Charts**: Dark-mode Top 3 Podium renders (`/leaderboard`, `/lb`, `/contest`) and balance/source breakdown charts (`/history`, `/h`, `/chart`, `/pnl`).
 - **Player Gifting & Admin Grants**: Transfer CXP with `/give` (`/gift`, `/donate`, `/send`) or manage balances via `/admingive`.
-- **Mini-Games & Trivia**: `/steal` (`/s`), 5-line `/gamble` (`/g`, `/slots`) slot machine with adjacent & split-pair payouts across all 8 symbols, and DM-authored group trivia (`/question`, `/answer`, `/cancel`).
+- **Mini-Games & Trivia**: `/steal` (`/s`), 5-line `/gamble` (`/g`, `/slots`) slot machine with adjacent & split-pair payouts across all 8 symbols, DM-authored group trivia (`/question`, `/answer`, `/cancel`), and **Symm Triad** (`/triad`, `/cards`, `/duel`, `/tt`) 3×3 tactical card duels.
 
 ### 🤖 Continual-Memory AI & Image Studio (`/ask`, `/?`, & Direct Replies)
 - **Conversational Memory**: Powered by `gemini-3.5-flash-lite` (`thinking_level="high"`) and `768`-dim `gemini-embedding-2` (`pgvector`) with a 100-message floating chat window, member profiles, and agentic archive search (`search_chat_history`, `get_member_memories`, `remember_fact`).
@@ -48,9 +48,15 @@ symm-city-bot/
 
 ---
 
-## 📱 Telegram Mini App (`mini-app/`)
+## 📱 Telegram Mini App — Symm Triad (`mini-app/`)
 
-Companion web application served as a Telegram Mini App inside `@symmcitybot`. Built with **Vite**, **React 19**, and **TypeScript**, integrating Telegram's `WebApp` theme/session bridge (`telegram-web-app.js`).
+**Symm Triad** is a *Triple Triad (Final Fantasy VIII)*–inspired 3×3 tactical card game built natively for `@symmcitybot` with **Vite**, **React 19**, **TypeScript**, and real-time FastAPI WebSockets:
+
+- **128 Collectible Season 1 Cards**: Five community themes (`GEOMETRY`, `SYNTH`, `ARCADE`, `CYBER`, `LORE`) across 5 rarity tiers (`★1` Common to `★5` Legendary) rendered with procedural neon-geometric SVG emblems and Prismatic Foil variants.
+- **Unique `symm.city` Mechanics**:
+  - **Symmetry Flip & Ripple Combo**: Matching edge ranks (`Your Edge == Neighbor Edge`) on 2+ adjacent sides flips matching opponent cards regardless of their other edges and cascades into a BFS Ripple Combo.
+  - **Single Board Anomaly & Axis Resonance**: Rotating match anomalies (*Nexus Overcharge*, *Pure Symmetry Board*, *Mirror Inversion*, *Crystalline Lock*) plus intrinsic `+1` center-row/column resonance for symmetric cards and 1-round *Sudden Symmetry* overtime on `5–5` ties.
+- **Permanent Card Stealing & Hefty CXP Rewards**: Every player claims a free 8-card Starter Kit, buys packs (*Street Pack*, *Harmonic Pack*, *Pure Symmetry Vault* with 12-Vault `★5` pity), scraps or fuses duplicates, practices against 3 AI bots for CXP, or posts 1-click open duel invites to the group chat (`/duel`) where PvP winners permanently steal 1 card from the opponent's match hand and earn `+1,200` to `+2,000 CXP` (`+350 CXP` loser, `+600 CXP` draw, no daily tapering).
 
 ---
 

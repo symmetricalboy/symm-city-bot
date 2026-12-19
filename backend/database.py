@@ -284,6 +284,94 @@ class Database:
                 except Exception as e:
                     logger.warning("Could not create HNSW vector index: %s", e)
 
+            # Initialize Symm Triad Mini App tables & seed 128-card catalog
+            await conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS triad_cards_catalog (
+                    card_key VARCHAR(64) PRIMARY KEY,
+                    card_number INTEGER NOT NULL,
+                    name VARCHAR(128) NOT NULL,
+                    theme VARCHAR(32) NOT NULL,
+                    rarity SMALLINT NOT NULL,
+                    edge_top SMALLINT NOT NULL,
+                    edge_right SMALLINT NOT NULL,
+                    edge_bottom SMALLINT NOT NULL,
+                    edge_left SMALLINT NOT NULL,
+                    stat_sum SMALLINT NOT NULL,
+                    symmetry_type VARCHAR(16) NOT NULL,
+                    glyph VARCHAR(16) NOT NULL,
+                    hue_a SMALLINT NOT NULL,
+                    hue_b SMALLINT NOT NULL,
+                    flavor_text TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS triad_user_cards (
+                    id BIGSERIAL PRIMARY KEY,
+                    owner_user_id BIGINT NOT NULL,
+                    card_key VARCHAR(64) NOT NULL REFERENCES triad_cards_catalog(card_key),
+                    is_foil BOOLEAN NOT NULL DEFAULT FALSE,
+                    acquired_via VARCHAR(32) NOT NULL DEFAULT 'starter',
+                    stolen_from_user_id BIGINT,
+                    stolen_count INTEGER NOT NULL DEFAULT 0,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_triad_user_cards_owner
+                    ON triad_user_cards (owner_user_id, id ASC);
+
+                CREATE TABLE IF NOT EXISTS triad_user_stats (
+                    user_id BIGINT PRIMARY KEY,
+                    starter_claimed BOOLEAN NOT NULL DEFAULT FALSE,
+                    deck_card_ids BIGINT[] NOT NULL DEFAULT ARRAY[]::BIGINT[],
+                    pvp_wins INTEGER NOT NULL DEFAULT 0,
+                    pvp_losses INTEGER NOT NULL DEFAULT 0,
+                    pvp_draws INTEGER NOT NULL DEFAULT 0,
+                    practice_wins INTEGER NOT NULL DEFAULT 0,
+                    practice_losses INTEGER NOT NULL DEFAULT 0,
+                    practice_draws INTEGER NOT NULL DEFAULT 0,
+                    cards_stolen INTEGER NOT NULL DEFAULT 0,
+                    cards_lost INTEGER NOT NULL DEFAULT 0,
+                    packs_opened INTEGER NOT NULL DEFAULT 0,
+                    vault_pity INTEGER NOT NULL DEFAULT 0,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE TABLE IF NOT EXISTS triad_matches (
+                    id BIGSERIAL PRIMARY KEY,
+                    mode VARCHAR(16) NOT NULL DEFAULT 'pvp',
+                    npc_difficulty VARCHAR(16),
+                    challenger_id BIGINT NOT NULL,
+                    challenger_name VARCHAR(255) NOT NULL,
+                    opponent_id BIGINT,
+                    opponent_name VARCHAR(255),
+                    target_opponent_id BIGINT,
+                    status VARCHAR(24) NOT NULL DEFAULT 'open',
+                    anomaly VARCHAR(32) NOT NULL,
+                    match_state JSONB NOT NULL DEFAULT '{}'::jsonb,
+                    winner_id BIGINT,
+                    is_draw BOOLEAN NOT NULL DEFAULT FALSE,
+                    stolen_card_instance_id BIGINT,
+                    stolen_card_key VARCHAR(64),
+                    challenger_cxp_delta INTEGER NOT NULL DEFAULT 0,
+                    opponent_cxp_delta INTEGER NOT NULL DEFAULT 0,
+                    group_message_id BIGINT,
+                    group_thread_id BIGINT,
+                    claim_deadline_at TIMESTAMPTZ,
+                    turn_deadline_at TIMESTAMPTZ,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    completed_at TIMESTAMPTZ
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_triad_matches_status
+                    ON triad_matches (status, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_triad_matches_players
+                    ON triad_matches (challenger_id, opponent_id, status);
+                """
+            )
+            await self._sync_triad_catalog(conn)
+
     async def update_user_steal_time(self, user_id: int):
         if not self.pool:
             return
@@ -1812,6 +1900,8 @@ class Database:
                               OR content LIKE '⚠️ Unlinked Channel%'
                               OR content LIKE '💝 %'
                               OR content LIKE '💸 %'
+                              OR content LIKE '🃏%'
+                              OR content LIKE '⚔️%'
                               OR content LIKE '🇺🇸 [EN]%'
                               OR content LIKE '🇲🇽 [ES]%'
                               OR content LIKE '🇫🇷 [FR]%'
@@ -1832,7 +1922,7 @@ class Database:
                               OR content LIKE '🇸🇦 [AR]%'
                           )
                       )
-                      AND content !~ '^/(gamble|g|bet|slots|slot|spin|steal|s|rob|yoink|heist|mug|level|lvl|xp|cxp|stats|rank|bal|balance|me|leaderboard|lb|top|ranks|leaders|history|h|hist|chart|charts|graph|ledger|pnl|give|gift|donate|send|admingive|admingift|admindonate|adminsend|ping|status|latency|pong|checkid|uid|whois)([[:space:]]|$|@)'
+                      AND content !~ '^/(gamble|g|bet|slots|slot|spin|triad|cards|duel|tt|steal|s|rob|yoink|heist|mug|level|lvl|xp|cxp|stats|rank|bal|balance|me|leaderboard|lb|top|ranks|leaders|history|h|hist|chart|charts|graph|ledger|pnl|give|gift|donate|send|admingive|admingift|admindonate|adminsend|ping|status|latency|pong|checkid|uid|whois)([[:space:]]|$|@)'
                     ORDER BY created_at DESC, message_id DESC
                     LIMIT $2
                     """,
@@ -2543,6 +2633,1231 @@ class Database:
                 doc_id,
                 vec_lit,
             )
+
+    # =====================================================================
+    # SYMM TRIAD MINI APP DATABASE METHODS
+    # =====================================================================
+
+    async def _sync_triad_catalog(self, conn) -> None:
+        from triad_catalog import ALL_CARDS_LIST
+
+        records = [
+            (
+                c["card_key"],
+                c["card_number"],
+                c["name"],
+                c["theme"],
+                c["rarity"],
+                c["top"],
+                c["right"],
+                c["bottom"],
+                c["left"],
+                c["stat_sum"],
+                c["symmetry_type"],
+                c["glyph"],
+                c["hue_a"],
+                c["hue_b"],
+                c["flavor_text"],
+            )
+            for c in ALL_CARDS_LIST
+        ]
+        await conn.executemany(
+            """
+            INSERT INTO triad_cards_catalog (
+                card_key, card_number, name, theme, rarity,
+                edge_top, edge_right, edge_bottom, edge_left,
+                stat_sum, symmetry_type, glyph, hue_a, hue_b, flavor_text
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+            ON CONFLICT (card_key) DO UPDATE SET
+                card_number = EXCLUDED.card_number,
+                name = EXCLUDED.name,
+                theme = EXCLUDED.theme,
+                rarity = EXCLUDED.rarity,
+                edge_top = EXCLUDED.edge_top,
+                edge_right = EXCLUDED.edge_right,
+                edge_bottom = EXCLUDED.edge_bottom,
+                edge_left = EXCLUDED.edge_left,
+                stat_sum = EXCLUDED.stat_sum,
+                symmetry_type = EXCLUDED.symmetry_type,
+                glyph = EXCLUDED.glyph,
+                hue_a = EXCLUDED.hue_a,
+                hue_b = EXCLUDED.hue_b,
+                flavor_text = EXCLUDED.flavor_text
+            """,
+            records,
+        )
+
+    async def _repair_user_deck_in_tx(self, conn, user_id: int) -> list[int]:
+        """
+        Ensure `user_id` always owns at least 5 cards (issuing free ★0 City Recruits if needed)
+        and has a valid 5-card `deck_card_ids` array pointing to owned card instances.
+        """
+        from triad_catalog import CITY_RECRUIT_KEY
+
+        owned_rows = await conn.fetch(
+            """
+            SELECT uc.id, uc.card_key, uc.is_foil, cc.rarity, cc.stat_sum
+            FROM triad_user_cards uc
+            JOIN triad_cards_catalog cc ON cc.card_key = uc.card_key
+            WHERE uc.owner_user_id = $1
+            ORDER BY cc.rarity DESC, uc.is_foil DESC, cc.stat_sum DESC, uc.id ASC
+            """,
+            user_id,
+        )
+        owned_ids = [int(r["id"]) for r in owned_rows]
+
+        while len(owned_ids) < 5:
+            new_id = await conn.fetchval(
+                """
+                INSERT INTO triad_user_cards (owner_user_id, card_key, is_foil, acquired_via)
+                VALUES ($1, $2, FALSE, 'armory_floor')
+                RETURNING id
+                """,
+                user_id,
+                CITY_RECRUIT_KEY,
+            )
+            owned_ids.append(int(new_id))
+
+        owned_set = set(owned_ids)
+        stats_row = await conn.fetchrow(
+            "SELECT deck_card_ids FROM triad_user_stats WHERE user_id = $1",
+            user_id,
+        )
+        cur_deck = [
+            int(cid)
+            for cid in ((stats_row["deck_card_ids"] if stats_row else None) or [])
+            if int(cid) in owned_set
+        ]
+        # Deduplicate while preserving order
+        seen: set[int] = set()
+        valid_deck: list[int] = []
+        for cid in cur_deck:
+            if cid not in seen:
+                seen.add(cid)
+                valid_deck.append(cid)
+
+        for cid in owned_ids:
+            if len(valid_deck) >= 5:
+                break
+            if cid not in seen:
+                seen.add(cid)
+                valid_deck.append(cid)
+
+        await conn.execute(
+            """
+            UPDATE triad_user_stats
+            SET deck_card_ids = $2::bigint[], updated_at = CURRENT_TIMESTAMP
+            WHERE user_id = $1
+            """,
+            user_id,
+            valid_deck[:5],
+        )
+        return valid_deck[:5]
+
+    async def ensure_triad_user_initialized(
+        self,
+        user_id: int,
+        display_name: str | None = None,
+        username: str | None = None,
+    ) -> dict:
+        """
+        Ensure `user_id` exists in `users` & `triad_user_stats`, grant the 8-card Starter Kit
+        on first launch, and return full collection, active 5-card deck, stats, and CXP balance.
+        """
+        if not self.pool:
+            return {"ok": False, "reason": "db_unavailable"}
+
+        from triad_catalog import roll_starter_card_keys
+
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    """
+                    INSERT INTO users (user_id, display_name, username)
+                    VALUES ($1, $2, $3)
+                    ON CONFLICT (user_id) DO UPDATE SET
+                        display_name = COALESCE(EXCLUDED.display_name, users.display_name),
+                        username = COALESCE(EXCLUDED.username, users.username)
+                    """,
+                    user_id,
+                    (display_name or "")[:255] or None,
+                    (username or "").lstrip("@")[:255] or None,
+                )
+                await conn.execute(
+                    """
+                    INSERT INTO triad_user_stats (user_id)
+                    VALUES ($1)
+                    ON CONFLICT (user_id) DO NOTHING
+                    """,
+                    user_id,
+                )
+                st = await conn.fetchrow(
+                    "SELECT * FROM triad_user_stats WHERE user_id = $1 FOR UPDATE",
+                    user_id,
+                )
+                just_granted_starter = False
+                if not st["starter_claimed"]:
+                    starter_keys = roll_starter_card_keys()
+                    inserted_ids: list[int] = []
+                    for c_key in starter_keys:
+                        cid = await conn.fetchval(
+                            """
+                            INSERT INTO triad_user_cards (owner_user_id, card_key, is_foil, acquired_via)
+                            VALUES ($1, $2, FALSE, 'starter')
+                            RETURNING id
+                            """,
+                            user_id,
+                            c_key,
+                        )
+                        inserted_ids.append(int(cid))
+                    # Put the 2 Uncommons + first 3 Commons into initial 5-card active deck
+                    init_deck = inserted_ids[-2:] + inserted_ids[:3]
+                    await conn.execute(
+                        """
+                        UPDATE triad_user_stats
+                        SET starter_claimed = TRUE,
+                            deck_card_ids = $2::bigint[],
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE user_id = $1
+                        """,
+                        user_id,
+                        init_deck,
+                    )
+                    just_granted_starter = True
+
+                deck_ids = await self._repair_user_deck_in_tx(conn, user_id)
+                u_row = await conn.fetchrow(
+                    "SELECT user_id, display_name, username, cxp FROM users WHERE user_id = $1",
+                    user_id,
+                )
+                st_after = await conn.fetchrow(
+                    "SELECT * FROM triad_user_stats WHERE user_id = $1",
+                    user_id,
+                )
+                card_rows = await conn.fetch(
+                    """
+                    SELECT uc.id AS instance_id, uc.card_key, uc.is_foil, uc.acquired_via,
+                           uc.stolen_from_user_id, uc.stolen_count, uc.created_at,
+                           prev_u.display_name AS stolen_from_name,
+                           prev_u.username AS stolen_from_username
+                    FROM triad_user_cards uc
+                    LEFT JOIN users prev_u ON prev_u.user_id = uc.stolen_from_user_id
+                    WHERE uc.owner_user_id = $1
+                    ORDER BY uc.id ASC
+                    """,
+                    user_id,
+                )
+
+                return {
+                    "ok": True,
+                    "just_granted_starter": just_granted_starter,
+                    "user": dict(u_row) if u_row else {"user_id": user_id, "cxp": 0},
+                    "stats": dict(st_after),
+                    "deck_card_ids": deck_ids,
+                    "cards": [dict(r) for r in card_rows],
+                }
+
+    async def save_triad_deck(self, user_id: int, card_instance_ids: list[int]) -> dict:
+        if not self.pool:
+            return {"ok": False, "reason": "db_unavailable"}
+        clean_ids = [int(x) for x in card_instance_ids]
+        if len(clean_ids) != 5 or len(set(clean_ids)) != 5:
+            return {"ok": False, "reason": "must_pick_5_unique_cards"}
+
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                owned = await conn.fetch(
+                    """
+                    SELECT id FROM triad_user_cards
+                    WHERE owner_user_id = $1 AND id = ANY($2::bigint[])
+                    """,
+                    user_id,
+                    clean_ids,
+                )
+                if len(owned) != 5:
+                    return {"ok": False, "reason": "cards_not_owned"}
+
+                # Also reject editing deck if user is currently locked inside a live/claiming PvP match
+                active_m = await conn.fetchval(
+                    """
+                    SELECT id FROM triad_matches
+                    WHERE (challenger_id = $1 OR opponent_id = $1)
+                      AND status IN ('active', 'claiming')
+                    LIMIT 1
+                    """,
+                    user_id,
+                )
+                await conn.execute(
+                    """
+                    UPDATE triad_user_stats
+                    SET deck_card_ids = $2::bigint[], updated_at = CURRENT_TIMESTAMP
+                    WHERE user_id = $1
+                    """,
+                    user_id,
+                    clean_ids,
+                )
+                return {
+                    "ok": True,
+                    "deck_card_ids": clean_ids,
+                    "note": "applies_next_match" if active_m else None,
+                }
+
+    async def get_hydrated_user_deck(self, user_id: int) -> list[dict]:
+        """Fetch and hydrate a user's active 5-card match hand."""
+        from triad_engine import hydrate_hand_card
+
+        if not self.pool:
+            return []
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                deck_ids = await self._repair_user_deck_in_tx(conn, user_id)
+                rows = await conn.fetch(
+                    """
+                    SELECT id, card_key, is_foil
+                    FROM triad_user_cards
+                    WHERE owner_user_id = $1 AND id = ANY($2::bigint[])
+                    """,
+                    user_id,
+                    deck_ids,
+                )
+                by_id = {int(r["id"]): r for r in rows}
+                return [
+                    hydrate_hand_card(cid, by_id[cid]["card_key"], by_id[cid]["is_foil"])
+                    for cid in deck_ids
+                    if cid in by_id
+                ]
+
+    async def buy_triad_pack(self, user_id: int, pack_type: str) -> dict:
+        if not self.pool:
+            return {"ok": False, "reason": "db_unavailable"}
+
+        from triad_catalog import PACK_CATALOG, roll_pack_cards
+
+        if pack_type not in PACK_CATALOG:
+            return {"ok": False, "reason": "invalid_pack"}
+
+        pack_cfg = PACK_CATALOG[pack_type]
+        cost = int(pack_cfg["cost_cxp"])
+        utc_date = datetime.now(timezone.utc).date()
+
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                u_row = await conn.fetchrow(
+                    "SELECT cxp FROM users WHERE user_id = $1 FOR UPDATE",
+                    user_id,
+                )
+                cur_cxp = int((u_row["cxp"] or 0) if u_row else 0)
+                if cur_cxp < cost:
+                    return {
+                        "ok": False,
+                        "reason": "insufficient_cxp",
+                        "current_cxp": cur_cxp,
+                        "required_cxp": cost,
+                    }
+
+                st = await conn.fetchrow(
+                    "SELECT vault_pity FROM triad_user_stats WHERE user_id = $1 FOR UPDATE",
+                    user_id,
+                )
+                cur_pity = int((st["vault_pity"] or 0) if st else 0)
+                pulled_tuples, new_pity = roll_pack_cards(pack_type, cur_pity)
+
+                pulled_cards: list[dict] = []
+                for c_key, is_foil in pulled_tuples:
+                    row = await conn.fetchrow(
+                        """
+                        INSERT INTO triad_user_cards (owner_user_id, card_key, is_foil, acquired_via)
+                        VALUES ($1, $2, $3, $4)
+                        RETURNING id AS instance_id, card_key, is_foil, acquired_via, stolen_count, created_at
+                        """,
+                        user_id,
+                        c_key,
+                        is_foil,
+                        f"pack_{pack_type}",
+                    )
+                    pulled_cards.append(dict(row))
+
+                _, new_cxp = await self._adjust_cxp_in_tx(
+                    conn,
+                    user_id,
+                    -cost,
+                    utc_date,
+                    category="triad",
+                    sub_type="pack_purchase",
+                    metadata={
+                        "pack_type": pack_type,
+                        "cost_cxp": cost,
+                        "cards": [p["card_key"] for p in pulled_cards],
+                    },
+                )
+                await conn.execute(
+                    """
+                    UPDATE triad_user_stats
+                    SET packs_opened = packs_opened + 1,
+                        vault_pity = $2,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE user_id = $1
+                    """,
+                    user_id,
+                    new_pity,
+                )
+                return {
+                    "ok": True,
+                    "pack_type": pack_type,
+                    "cost_cxp": cost,
+                    "new_cxp": new_cxp,
+                    "vault_pity": new_pity,
+                    "pulled_cards": pulled_cards,
+                }
+
+    async def scrap_triad_card(self, user_id: int, card_instance_id: int) -> dict:
+        """Scrap an extra non-Recruit card (provided player owns >= 6 cards and isn't in an active match)."""
+        if not self.pool:
+            return {"ok": False, "reason": "db_unavailable"}
+
+        from triad_catalog import CARDS_BY_KEY, SCRAP_CXP_BY_RARITY
+
+        utc_date = datetime.now(timezone.utc).date()
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.fetchrow(
+                    "SELECT cxp FROM users WHERE user_id = $1 FOR UPDATE", user_id
+                )
+                active_m = await conn.fetchval(
+                    """
+                    SELECT id FROM triad_matches
+                    WHERE (challenger_id = $1 OR opponent_id = $1)
+                      AND status IN ('open', 'active', 'claiming')
+                    LIMIT 1
+                    """,
+                    user_id,
+                )
+                if active_m:
+                    return {"ok": False, "reason": "in_active_or_open_match"}
+
+                total_cnt = await conn.fetchval(
+                    "SELECT COUNT(*) FROM triad_user_cards WHERE owner_user_id = $1",
+                    user_id,
+                )
+                if (total_cnt or 0) <= 5:
+                    return {"ok": False, "reason": "min_5_cards_required"}
+
+                c_row = await conn.fetchrow(
+                    """
+                    SELECT id, card_key, is_foil
+                    FROM triad_user_cards
+                    WHERE id = $1 AND owner_user_id = $2
+                    FOR UPDATE
+                    """,
+                    card_instance_id,
+                    user_id,
+                )
+                if not c_row:
+                    return {"ok": False, "reason": "card_not_found"}
+
+                cat = CARDS_BY_KEY.get(c_row["card_key"])
+                rarity = int(cat["rarity"]) if cat else 0
+                if rarity <= 0:
+                    return {"ok": False, "reason": "cannot_scrap_recruit"}
+
+                refund = SCRAP_CXP_BY_RARITY.get(rarity, 45)
+                if c_row["is_foil"]:
+                    refund = int(round(refund * 1.5))
+
+                await conn.execute(
+                    "DELETE FROM triad_user_cards WHERE id = $1", card_instance_id
+                )
+                deck_ids = await self._repair_user_deck_in_tx(conn, user_id)
+                _, new_cxp = await self._adjust_cxp_in_tx(
+                    conn,
+                    user_id,
+                    refund,
+                    utc_date,
+                    category="triad",
+                    sub_type="card_scrap",
+                    metadata={"card_key": c_row["card_key"], "refund_cxp": refund},
+                )
+                return {
+                    "ok": True,
+                    "scrapped_instance_id": card_instance_id,
+                    "refund_cxp": refund,
+                    "new_cxp": new_cxp,
+                    "deck_card_ids": deck_ids,
+                }
+
+    async def fuse_triad_duplicates(self, user_id: int, card_key: str) -> dict:
+        """
+        Symmetrize Fusion: Fuse 3 owned copies of `card_key` into 1 Prismatic Foil copy of `card_key`
+        PLUS 1 bonus random card of `min(5, rarity + 1)`!
+        """
+        if not self.pool:
+            return {"ok": False, "reason": "db_unavailable"}
+
+        import random as _rnd
+        from triad_catalog import CARDS_BY_KEY, CARDS_BY_RARITY
+
+        cat = CARDS_BY_KEY.get(card_key)
+        if not cat or int(cat["rarity"]) <= 0:
+            return {"ok": False, "reason": "invalid_card"}
+
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                active_m = await conn.fetchval(
+                    """
+                    SELECT id FROM triad_matches
+                    WHERE (challenger_id = $1 OR opponent_id = $1)
+                      AND status IN ('open', 'active', 'claiming')
+                    LIMIT 1
+                    """,
+                    user_id,
+                )
+                if active_m:
+                    return {"ok": False, "reason": "in_active_or_open_match"}
+
+                copies = await conn.fetch(
+                    """
+                    SELECT id, is_foil FROM triad_user_cards
+                    WHERE owner_user_id = $1 AND card_key = $2
+                    ORDER BY is_foil ASC, id ASC
+                    FOR UPDATE
+                    """,
+                    user_id,
+                    card_key,
+                )
+                if len(copies) < 3:
+                    return {"ok": False, "reason": "need_3_copies"}
+
+                total_cnt = await conn.fetchval(
+                    "SELECT COUNT(*) FROM triad_user_cards WHERE owner_user_id = $1",
+                    user_id,
+                )
+                # Consuming 3 and creating 2 reduces total cards by 1 -> ensure total_cnt - 1 >= 5
+                if (total_cnt or 0) - 1 < 5:
+                    return {"ok": False, "reason": "min_5_cards_required"}
+
+                consume_ids = [int(r["id"]) for r in copies[:3]]
+                await conn.execute(
+                    "DELETE FROM triad_user_cards WHERE id = ANY($1::bigint[])",
+                    consume_ids,
+                )
+
+                foil_row = await conn.fetchrow(
+                    """
+                    INSERT INTO triad_user_cards (owner_user_id, card_key, is_foil, acquired_via)
+                    VALUES ($1, $2, TRUE, 'fusion_foil')
+                    RETURNING id AS instance_id, card_key, is_foil, acquired_via, stolen_count, created_at
+                    """,
+                    user_id,
+                    card_key,
+                )
+
+                next_tier = min(5, int(cat["rarity"]) + 1)
+                bonus_card = _rnd.choice(CARDS_BY_RARITY[next_tier])
+                bonus_row = await conn.fetchrow(
+                    """
+                    INSERT INTO triad_user_cards (owner_user_id, card_key, is_foil, acquired_via)
+                    VALUES ($1, $2, $3, 'fusion_upgrade')
+                    RETURNING id AS instance_id, card_key, is_foil, acquired_via, stolen_count, created_at
+                    """,
+                    user_id,
+                    bonus_card["card_key"],
+                    _rnd.random() < 0.15,
+                )
+
+                deck_ids = await self._repair_user_deck_in_tx(conn, user_id)
+                return {
+                    "ok": True,
+                    "consumed_ids": consume_ids,
+                    "created_cards": [dict(foil_row), dict(bonus_row)],
+                    "deck_card_ids": deck_ids,
+                }
+
+    async def create_triad_match(
+        self,
+        *,
+        challenger_id: int,
+        challenger_name: str,
+        mode: str = "pvp",
+        npc_difficulty: str | None = None,
+        target_opponent_id: int | None = None,
+    ) -> dict:
+        if not self.pool:
+            return {"ok": False, "reason": "db_unavailable"}
+
+        from triad_engine import (
+            build_npc_hand,
+            create_initial_match_state,
+            hydrate_hand_card,
+            roll_board_anomaly,
+        )
+
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                existing = await conn.fetchrow(
+                    """
+                    SELECT id, status, mode FROM triad_matches
+                    WHERE (challenger_id = $1 OR opponent_id = $1)
+                      AND status IN ('open', 'active', 'claiming')
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    challenger_id,
+                )
+                if existing:
+                    return {
+                        "ok": False,
+                        "reason": "already_in_match",
+                        "match_id": int(existing["id"]),
+                        "status": existing["status"],
+                    }
+
+                deck_ids = await self._repair_user_deck_in_tx(conn, challenger_id)
+                c_rows = await conn.fetch(
+                    "SELECT id, card_key, is_foil FROM triad_user_cards WHERE owner_user_id = $1 AND id = ANY($2::bigint[])",
+                    challenger_id,
+                    deck_ids,
+                )
+                by_id = {int(r["id"]): r for r in c_rows}
+                hand_a = [
+                    hydrate_hand_card(cid, by_id[cid]["card_key"], by_id[cid]["is_foil"])
+                    for cid in deck_ids
+                    if cid in by_id
+                ]
+                if len(hand_a) != 5:
+                    return {"ok": False, "reason": "invalid_deck"}
+
+                anomaly = roll_board_anomaly()
+                now_utc = datetime.now(timezone.utc)
+
+                if mode == "practice":
+                    diff = npc_difficulty if npc_difficulty in ("casual", "tactician", "architect") else "tactician"
+                    hand_b = build_npc_hand(diff)
+                    init_state = create_initial_match_state(hand_a, hand_b, anomaly=anomaly)
+                    npc_names = {
+                        "casual": "City Cadet Bot",
+                        "tactician": "Harmonic Tactician Bot",
+                        "architect": "Grandmaster Architect Bot",
+                    }
+                    m_row = await conn.fetchrow(
+                        """
+                        INSERT INTO triad_matches (
+                            mode, npc_difficulty, challenger_id, challenger_name,
+                            opponent_id, opponent_name, status, anomaly, match_state, turn_deadline_at
+                        )
+                        VALUES ('practice', $1, $2, $3, 0, $4, 'active', $5, $6::jsonb, $7)
+                        RETURNING *
+                        """,
+                        diff,
+                        challenger_id,
+                        challenger_name[:255],
+                        npc_names[diff],
+                        anomaly,
+                        json.dumps(init_state),
+                        now_utc + timedelta(seconds=45),
+                    )
+                    return {"ok": True, "match": dict(m_row)}
+
+                # PvP Open Invite / Direct Challenge
+                lobby_state = {
+                    "anomaly": anomaly,
+                    "challenger_hand": hand_a,
+                }
+                m_row = await conn.fetchrow(
+                    """
+                    INSERT INTO triad_matches (
+                        mode, challenger_id, challenger_name, target_opponent_id,
+                        status, anomaly, match_state
+                    )
+                    VALUES ('pvp', $1, $2, $3, 'open', $4, $5::jsonb)
+                    RETURNING *
+                    """,
+                    challenger_id,
+                    challenger_name[:255],
+                    target_opponent_id,
+                    anomaly,
+                    json.dumps(lobby_state),
+                )
+                return {"ok": True, "match": dict(m_row)}
+
+    async def set_triad_match_group_message(
+        self, match_id: int, group_message_id: int, group_thread_id: int | None = None
+    ) -> None:
+        if not self.pool:
+            return
+        async with self.pool.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE triad_matches
+                SET group_message_id = $2, group_thread_id = $3
+                WHERE id = $1
+                """,
+                match_id,
+                group_message_id,
+                group_thread_id,
+            )
+
+    async def cancel_open_triad_match(self, match_id: int, user_id: int) -> dict:
+        if not self.pool:
+            return {"ok": False, "reason": "db_unavailable"}
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    "SELECT * FROM triad_matches WHERE id = $1 FOR UPDATE", match_id
+                )
+                if not row:
+                    return {"ok": False, "reason": "not_found"}
+                if row["challenger_id"] != user_id:
+                    return {"ok": False, "reason": "not_challenger"}
+                if row["status"] != "open":
+                    return {"ok": False, "reason": "not_open"}
+                await conn.execute(
+                    """
+                    UPDATE triad_matches
+                    SET status = 'cancelled', completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                    WHERE id = $1
+                    """,
+                    match_id,
+                )
+                return {"ok": True, "match": dict(row)}
+
+    async def join_triad_match(
+        self, match_id: int, opponent_id: int, opponent_name: str
+    ) -> dict:
+        if not self.pool:
+            return {"ok": False, "reason": "db_unavailable"}
+
+        from triad_engine import create_initial_match_state, hydrate_hand_card
+
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    "SELECT * FROM triad_matches WHERE id = $1 FOR UPDATE", match_id
+                )
+                if not row:
+                    return {"ok": False, "reason": "not_found"}
+                if row["status"] != "open":
+                    return {"ok": False, "reason": "match_not_open", "status": row["status"]}
+                if int(row["challenger_id"]) == int(opponent_id):
+                    return {"ok": False, "reason": "cannot_join_own_match"}
+                if row["target_opponent_id"] and int(row["target_opponent_id"]) != int(opponent_id):
+                    return {"ok": False, "reason": "reserved_for_another_player"}
+
+                existing_other = await conn.fetchval(
+                    """
+                    SELECT id FROM triad_matches
+                    WHERE id != $1
+                      AND (challenger_id = $2 OR opponent_id = $2)
+                      AND status IN ('active', 'claiming')
+                    LIMIT 1
+                    """,
+                    match_id,
+                    opponent_id,
+                )
+                if existing_other:
+                    return {
+                        "ok": False,
+                        "reason": "already_in_active_match",
+                        "match_id": int(existing_other),
+                    }
+
+                # Cancel any stale open invite the joining player had open
+                await conn.execute(
+                    """
+                    UPDATE triad_matches
+                    SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP
+                    WHERE challenger_id = $1 AND status = 'open' AND id != $2
+                    """,
+                    opponent_id,
+                    match_id,
+                )
+
+                # Re-verify challenger's 5 cards & load opponent's 5 cards
+                c_deck = await self._repair_user_deck_in_tx(conn, int(row["challenger_id"]))
+                o_deck = await self._repair_user_deck_in_tx(conn, int(opponent_id))
+
+                c_rows = await conn.fetch(
+                    "SELECT id, card_key, is_foil FROM triad_user_cards WHERE owner_user_id = $1 AND id = ANY($2::bigint[])",
+                    int(row["challenger_id"]),
+                    c_deck,
+                )
+                o_rows = await conn.fetch(
+                    "SELECT id, card_key, is_foil FROM triad_user_cards WHERE owner_user_id = $1 AND id = ANY($2::bigint[])",
+                    int(opponent_id),
+                    o_deck,
+                )
+                c_map = {int(r["id"]): r for r in c_rows}
+                o_map = {int(r["id"]): r for r in o_rows}
+                hand_a = [hydrate_hand_card(cid, c_map[cid]["card_key"], c_map[cid]["is_foil"]) for cid in c_deck if cid in c_map]
+                hand_b = [hydrate_hand_card(cid, o_map[cid]["card_key"], o_map[cid]["is_foil"]) for cid in o_deck if cid in o_map]
+
+                init_state = create_initial_match_state(
+                    hand_a, hand_b, anomaly=row["anomaly"]
+                )
+                deadline = datetime.now(timezone.utc) + timedelta(seconds=45)
+                updated = await conn.fetchrow(
+                    """
+                    UPDATE triad_matches
+                    SET opponent_id = $2,
+                        opponent_name = $3,
+                        status = 'active',
+                        match_state = $4::jsonb,
+                        turn_deadline_at = $5,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = $1
+                    RETURNING *
+                    """,
+                    match_id,
+                    opponent_id,
+                    opponent_name[:255],
+                    json.dumps(init_state),
+                    deadline,
+                )
+                return {"ok": True, "match": dict(updated)}
+
+    async def get_triad_match(self, match_id: int) -> dict | None:
+        if not self.pool:
+            return None
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT * FROM triad_matches WHERE id = $1", match_id
+            )
+            return dict(row) if row else None
+
+    async def get_user_active_triad_match(self, user_id: int) -> dict | None:
+        if not self.pool:
+            return None
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT * FROM triad_matches
+                WHERE (challenger_id = $1 OR opponent_id = $1)
+                  AND status IN ('open', 'active', 'claiming')
+                ORDER BY
+                    CASE status WHEN 'claiming' THEN 0 WHEN 'active' THEN 1 ELSE 2 END,
+                    id DESC
+                LIMIT 1
+                """,
+                user_id,
+            )
+            return dict(row) if row else None
+
+    async def list_open_triad_matches(self, limit: int = 20) -> list[dict]:
+        if not self.pool:
+            return []
+        async with self.pool.acquire() as conn:
+            # Auto-expire abandoned open invites older than 2 hours
+            await conn.execute(
+                """
+                UPDATE triad_matches
+                SET status = 'expired', updated_at = CURRENT_TIMESTAMP
+                WHERE status = 'open' AND created_at < (CURRENT_TIMESTAMP - INTERVAL '2 hours')
+                """
+            )
+            rows = await conn.fetch(
+                """
+                SELECT id, mode, challenger_id, challenger_name, target_opponent_id,
+                       status, anomaly, created_at
+                FROM triad_matches
+                WHERE status = 'open'
+                ORDER BY created_at DESC
+                LIMIT $1
+                """,
+                limit,
+            )
+            return [dict(r) for r in rows]
+
+    async def save_triad_match_progress(
+        self,
+        match_id: int,
+        new_state: dict,
+        *,
+        status: str = "active",
+        winner_id: int | None = None,
+        is_draw: bool = False,
+        turn_deadline_at: datetime | None = None,
+        claim_deadline_at: datetime | None = None,
+    ) -> dict | None:
+        if not self.pool:
+            return None
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE triad_matches
+                SET match_state = $2::jsonb,
+                    status = $3,
+                    winner_id = $4,
+                    is_draw = $5,
+                    turn_deadline_at = $6,
+                    claim_deadline_at = $7,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = $1
+                RETURNING *
+                """,
+                match_id,
+                json.dumps(new_state),
+                status,
+                winner_id,
+                is_draw,
+                turn_deadline_at,
+                claim_deadline_at,
+            )
+            return dict(row) if row else None
+
+    async def settle_triad_match(
+        self,
+        match_id: int,
+        *,
+        final_state: dict | None = None,
+        chosen_trophy_instance_id: int | None = None,
+        early_forfeit_user_id: int | None = None,
+    ) -> dict:
+        """
+        Atomically finalize a Symm Triad match (PvP or Solo Practice):
+          - Transfers 1 chosen (or auto-picked best) card from Loser's 5-card match hand to Winner FOR KEEPS in PvP!
+          - Repairs Loser's deck (issuing a free ★0 City Recruit if Loser dropped below 5 total cards).
+          - Credits CXP rewards to both players (`category='triad'`) and updates `triad_user_stats`.
+        Idempotent if `status == 'completed'`.
+        """
+        if not self.pool:
+            return {"ok": False, "reason": "db_unavailable"}
+
+        from triad_engine import (
+            compute_practice_cxp_reward,
+            compute_pvp_cxp_rewards,
+            pick_best_trophy_card,
+        )
+
+        utc_date = datetime.now(timezone.utc).date()
+
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                m_row = await conn.fetchrow(
+                    "SELECT * FROM triad_matches WHERE id = $1 FOR UPDATE",
+                    match_id,
+                )
+                if not m_row:
+                    return {"ok": False, "reason": "not_found"}
+                if m_row["status"] == "completed":
+                    return {"ok": True, "already_completed": True, "match": dict(m_row)}
+                if m_row["status"] not in ("active", "claiming"):
+                    return {"ok": False, "reason": f"invalid_status_{m_row['status']}"}
+
+                raw_state = (
+                    final_state
+                    if final_state is not None
+                    else (
+                        json.loads(m_row["match_state"])
+                        if isinstance(m_row["match_state"], str)
+                        else dict(m_row["match_state"])
+                    )
+                )
+
+                mode = m_row["mode"]
+                challenger_id = int(m_row["challenger_id"])
+                opponent_id = int(m_row["opponent_id"] or 0)
+
+                outcome = raw_state.get("outcome") or {}
+                winner_side = outcome.get("winner_side")
+                final_scores = outcome.get("final_scores") or raw_state.get("scores") or {"A": 5, "B": 5}
+                total_turns = int(raw_state.get("total_turns_played") or 0)
+
+                forfeit_side: str | None = None
+                if early_forfeit_user_id is not None:
+                    if int(early_forfeit_user_id) == challenger_id:
+                        forfeit_side = "A"
+                        winner_side = "B"
+                    elif int(early_forfeit_user_id) == opponent_id:
+                        forfeit_side = "B"
+                        winner_side = "A"
+                    raw_state["outcome"] = {
+                        "winner_side": winner_side,
+                        "is_draw": False,
+                        "forfeited_by": forfeit_side,
+                        "final_scores": final_scores,
+                    }
+
+                is_draw = winner_side is None
+                winner_user_id: int | None = None
+                loser_user_id: int | None = None
+                if winner_side == "A":
+                    winner_user_id = challenger_id
+                    loser_user_id = opponent_id if mode == "pvp" else None
+                elif winner_side == "B":
+                    winner_user_id = opponent_id if mode == "pvp" else 0
+                    loser_user_id = challenger_id
+
+                # Lock user rows in deterministic order
+                real_uids = sorted({u for u in (challenger_id, opponent_id) if u > 0})
+                old_balances: dict[int, int] = {}
+                new_balances: dict[int, int] = {}
+                for uid in real_uids:
+                    urow = await conn.fetchrow(
+                        "SELECT cxp FROM users WHERE user_id = $1 FOR UPDATE", uid
+                    )
+                    old_balances[uid] = int((urow["cxp"] or 0) if urow else 0)
+                    new_balances[uid] = old_balances[uid]
+
+                stolen_instance_id: int | None = None
+                stolen_card_key: str | None = None
+                stolen_card_obj: dict | None = None
+
+                if mode == "practice":
+                    diff = m_row["npc_difficulty"] or "tactician"
+                    c_delta = compute_practice_cxp_reward(
+                        winner_side,
+                        "A",
+                        diff,
+                        forfeited_early=(forfeit_side == "A" and total_turns < 5),
+                    )
+                    o_delta = 0
+                    sub = (
+                        "practice_draw"
+                        if is_draw
+                        else ("practice_win" if winner_side == "A" else "practice_loss")
+                    )
+                    if c_delta > 0:
+                        _, nb = await self._adjust_cxp_in_tx(
+                            conn,
+                            challenger_id,
+                            c_delta,
+                            utc_date,
+                            category="triad",
+                            sub_type=sub,
+                            reference_id=match_id,
+                            metadata={"difficulty": diff, "scores": final_scores},
+                        )
+                        new_balances[challenger_id] = nb
+
+                    win_inc = 1 if winner_side == "A" else 0
+                    loss_inc = 1 if winner_side == "B" else 0
+                    draw_inc = 1 if is_draw else 0
+                    await conn.execute(
+                        """
+                        UPDATE triad_user_stats
+                        SET practice_wins = practice_wins + $2,
+                            practice_losses = practice_losses + $3,
+                            practice_draws = practice_draws + $4,
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE user_id = $1
+                        """,
+                        challenger_id,
+                        win_inc,
+                        loss_inc,
+                        draw_inc,
+                    )
+                else:
+                    # PvP Settlement: Hefty CXP + Permanent Card Steal for Keeps!
+                    rewards = compute_pvp_cxp_rewards(
+                        final_scores,
+                        winner_side,
+                        early_forfeit_by=forfeit_side,
+                        total_turns_played=total_turns,
+                    )
+                    c_delta = int(rewards["A"])
+                    o_delta = int(rewards["B"])
+
+                    # Permanent Card Steal (so long as there is a winner and >= 2 turns played, or non-zero duel!)
+                    can_steal = (
+                        not is_draw
+                        and winner_user_id is not None
+                        and loser_user_id is not None
+                        and (forfeit_side is None or total_turns >= 1)
+                    )
+                    if can_steal:
+                        loser_side = "B" if winner_side == "A" else "A"
+                        orig_loser_hand = (
+                            (raw_state.get("original_hands") or {}).get(loser_side)
+                            or (raw_state.get("hands") or {}).get(loser_side)
+                            or []
+                        )
+                        if orig_loser_hand:
+                            picked_card = None
+                            if chosen_trophy_instance_id is not None:
+                                picked_card = next(
+                                    (
+                                        c
+                                        for c in orig_loser_hand
+                                        if int(c["instance_id"]) == int(chosen_trophy_instance_id)
+                                    ),
+                                    None,
+                                )
+                            if picked_card is None:
+                                picked_card = pick_best_trophy_card(orig_loser_hand)
+
+                            cand_inst_id = int(picked_card["instance_id"])
+                            owned_check = await conn.fetchrow(
+                                """
+                                SELECT id, card_key FROM triad_user_cards
+                                WHERE id = $1 AND owner_user_id = $2
+                                FOR UPDATE
+                                """,
+                                cand_inst_id,
+                                loser_user_id,
+                            )
+                            if owned_check:
+                                await conn.execute(
+                                    """
+                                    UPDATE triad_user_cards
+                                    SET owner_user_id = $2,
+                                        acquired_via = 'pvp_steal',
+                                        stolen_from_user_id = $3,
+                                        stolen_count = stolen_count + 1,
+                                        updated_at = CURRENT_TIMESTAMP
+                                    WHERE id = $1
+                                    """,
+                                    cand_inst_id,
+                                    winner_user_id,
+                                    loser_user_id,
+                                )
+                                stolen_instance_id = cand_inst_id
+                                stolen_card_key = owned_check["card_key"]
+                                stolen_card_obj = picked_card
+                                raw_state["stolen_card"] = picked_card
+
+                                # Ensure loser never drops below 5 playable cards & repair loser's saved 5-card deck!
+                                await self._repair_user_deck_in_tx(conn, loser_user_id)
+
+                    c_sub = (
+                        "match_draw"
+                        if is_draw
+                        else ("match_win" if winner_side == "A" else "match_loss")
+                    )
+                    o_sub = (
+                        "match_draw"
+                        if is_draw
+                        else ("match_win" if winner_side == "B" else "match_loss")
+                    )
+
+                    if c_delta != 0:
+                        _, nb_c = await self._adjust_cxp_in_tx(
+                            conn,
+                            challenger_id,
+                            c_delta,
+                            utc_date,
+                            category="triad",
+                            sub_type=c_sub,
+                            counterparty_id=opponent_id,
+                            reference_id=match_id,
+                            metadata={
+                                "scores": final_scores,
+                                "stolen_card_key": stolen_card_key,
+                            },
+                        )
+                        new_balances[challenger_id] = nb_c
+
+                    if o_delta != 0 and opponent_id > 0:
+                        _, nb_o = await self._adjust_cxp_in_tx(
+                            conn,
+                            opponent_id,
+                            o_delta,
+                            utc_date,
+                            category="triad",
+                            sub_type=o_sub,
+                            counterparty_id=challenger_id,
+                            reference_id=match_id,
+                            metadata={
+                                "scores": final_scores,
+                                "stolen_card_key": stolen_card_key,
+                            },
+                        )
+                        new_balances[opponent_id] = nb_o
+
+                    # Update stats for both PvP players
+                    for uid, side_tag in ((challenger_id, "A"), (opponent_id, "B")):
+                        if uid <= 0:
+                            continue
+                        w_inc = 1 if winner_side == side_tag else 0
+                        l_inc = 1 if (not is_draw and winner_side != side_tag) else 0
+                        d_inc = 1 if is_draw else 0
+                        st_inc = 1 if (stolen_instance_id and winner_side == side_tag) else 0
+                        lo_inc = 1 if (stolen_instance_id and winner_side != side_tag) else 0
+                        await conn.execute(
+                            """
+                            UPDATE triad_user_stats
+                            SET pvp_wins = pvp_wins + $2,
+                                pvp_losses = pvp_losses + $3,
+                                pvp_draws = pvp_draws + $4,
+                                cards_stolen = cards_stolen + $5,
+                                cards_lost = cards_lost + $6,
+                                updated_at = CURRENT_TIMESTAMP
+                            WHERE user_id = $1
+                            """,
+                            uid,
+                            w_inc,
+                            l_inc,
+                            d_inc,
+                            st_inc,
+                            lo_inc,
+                        )
+
+                done_row = await conn.fetchrow(
+                    """
+                    UPDATE triad_matches
+                    SET status = 'completed',
+                        match_state = $2::jsonb,
+                        winner_id = $3,
+                        is_draw = $4,
+                        stolen_card_instance_id = $5,
+                        stolen_card_key = $6,
+                        challenger_cxp_delta = $7,
+                        opponent_cxp_delta = $8,
+                        turn_deadline_at = NULL,
+                        claim_deadline_at = NULL,
+                        completed_at = CURRENT_TIMESTAMP,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = $1
+                    RETURNING *
+                    """,
+                    match_id,
+                    json.dumps(raw_state),
+                    winner_user_id if (winner_user_id and winner_user_id > 0) else None,
+                    is_draw,
+                    stolen_instance_id,
+                    stolen_card_key,
+                    c_delta,
+                    o_delta,
+                )
+                return {
+                    "ok": True,
+                    "already_completed": False,
+                    "match": dict(done_row),
+                    "stolen_card": stolen_card_obj,
+                    "old_balances": old_balances,
+                    "new_balances": new_balances,
+                }
+
+    async def get_triad_leaderboard(self, limit: int = 20) -> list[dict]:
+        if not self.pool:
+            return []
+        async with self.pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT s.user_id,
+                       COALESCE(u.display_name, u.username, 'User ' || s.user_id::text) AS display_name,
+                       u.username,
+                       COALESCE(u.cxp, 0) AS cxp,
+                       s.pvp_wins, s.pvp_losses, s.pvp_draws,
+                       s.practice_wins, s.cards_stolen, s.cards_lost, s.packs_opened,
+                       (
+                           SELECT COUNT(DISTINCT uc.card_key)
+                           FROM triad_user_cards uc
+                           JOIN triad_cards_catalog cc ON cc.card_key = uc.card_key
+                           WHERE uc.owner_user_id = s.user_id AND cc.rarity >= 1
+                       ) AS unique_cards,
+                       (
+                           SELECT COUNT(*)
+                           FROM triad_user_cards uc
+                           WHERE uc.owner_user_id = s.user_id
+                       ) AS total_cards
+                FROM triad_user_stats s
+                LEFT JOIN users u ON u.user_id = s.user_id
+                WHERE s.starter_claimed = TRUE
+                ORDER BY s.pvp_wins DESC, s.cards_stolen DESC, unique_cards DESC, s.practice_wins DESC
+                LIMIT $1
+                """,
+                limit,
+            )
+            return [dict(r) for r in rows]
 
 
 db = Database()

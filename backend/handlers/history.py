@@ -799,6 +799,16 @@ def build_cxp_history_report(
             "questions_asked": 0,
             "wrong_guesses": 0,
         },
+        "triad": {
+            "net": 0,
+            "gained": 0,
+            "lost": 0,
+            "count": 0,
+            "wins": 0,
+            "losses": 0,
+            "draws": 0,
+            "packs": 0,
+        },
         "give": {
             "net": 0,
             "gained": 0,
@@ -852,6 +862,15 @@ def build_cxp_history_report(
                 bucket["questions_asked"] += 1
             elif sub == "wrong_guesses" or sub == "wrong_guess":
                 bucket["wrong_guesses"] += 1
+        elif cat_key == "triad":
+            if sub in ("match_win", "practice_win"):
+                bucket["wins"] += 1
+            elif sub in ("match_loss", "practice_loss"):
+                bucket["losses"] += 1
+            elif sub in ("match_draw", "practice_draw"):
+                bucket["draws"] += 1
+            elif sub == "pack_purchase":
+                bucket["packs"] += 1
         elif cat_key == "give":
             if sub == "received" or d > 0:
                 bucket["received_count"] += 1
@@ -1240,6 +1259,8 @@ def render_history_chart_png(target_name: str, report: dict) -> io.BytesIO:
         ("Player Gives", cats["give"]),
         ("Admin Gives", cats["admin_give"]),
     ]
+    if cats["triad"]["count"] > 0 or cats["triad"]["net"] != 0:
+        row_defs.insert(4, ("Symm Triad", cats["triad"]))
     if cats["other"]["net"] != 0:
         row_defs.append(("Channel Link", cats["other"]))
     if cats["legacy"]["net"] != 0:
@@ -1453,6 +1474,20 @@ def format_history_caption_html(target_name: str, report: dict) -> str:
     line_admin = f"👑 <b>Admin Gives:</b> <code>{_fmt_signed(a['net'])} CXP</code>{admin_detail}"
 
     extra_lines: list[str] = []
+    tr = cats["triad"]
+    if tr["count"] > 0 or tr["net"] != 0:
+        tr_parts = []
+        if tr["gained"] > 0:
+            tr_parts.append(f"+{tr['gained']:,} won")
+        if tr["lost"] < 0:
+            tr_parts.append(f"{tr['lost']:,} packs")
+        if tr["wins"] or tr["losses"] or tr["draws"]:
+            rec = f"{tr['wins']}W-{tr['losses']}L" + (f"-{tr['draws']}D" if tr["draws"] else "")
+            tr_parts.append(rec)
+        tr_detail = f" <i>({' • '.join(tr_parts)})</i>" if tr_parts else ""
+        extra_lines.append(
+            f"🃏 <b>Symm Triad:</b> <code>{_fmt_signed(tr['net'])} CXP</code>{tr_detail}"
+        )
     if cats["other"]["net"] != 0:
         extra_lines.append(
             f"🔗 <b>Channel Link:</b> <code>{_fmt_signed(cats['other']['net'])} CXP</code>"

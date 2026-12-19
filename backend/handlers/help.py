@@ -23,7 +23,7 @@ async def help_cmd(update: Update, context: CallbackContext):
         "• **CXP & Stats**: Earn CXP by chatting and reacting, gift CXP to others with `/give` (`/gift`, `/donate`, `/send`), and check stats with `/level` (`/lvl`, `/xp`, `/rank`, `/bal`).\n"
         "• **Leaderboards & Podiums**: View the Top 3 Podium graphic & Top 10 rankings globally or by timeframe with `/leaderboard` (`/lb`, `/top`, `/ranks`) and `/contest` (`/event`).\n"
         "• **CXP History & Charts**: View balance graphs, highs/lows, and source breakdowns with `/history` (`/h`, `/hist`, `/chart`, `/pnl`).\n"
-        "• **Games & Trivia**: Raid CXP with `/steal` (`/s`, `/rob`, `/yoink`), spin the slot machine with `/gamble` (`/g`, `/bet`, `/slots`, `/spin`), or DM `/question` (`/trivia`, `/quiz`, `/q`) to host group trivia (`/answer` / `/ans` / `/guess` / `/a`)!\n"
+        "• **Games, Symm Triad, & Trivia**: Play **Symm Triad** — our 3×3 tactical card game Mini App (`/triad`, `/cards`, `/duel`, `/tt`) where you collect 128 cards, buy packs with CXP, steal cards for keeps, and win big CXP — raid CXP with `/steal` (`/s`), spin slots with `/gamble` (`/g`, `/slots`), or DM `/question` (`/trivia`, `/q`) to host group trivia!\n"
         "• **Translations**: Quick language codes (`/en`, `/es`, `/ru`, `/fa`, `/el` or `/gr`, `/ja` or `/jp`, `/uk` or `/ua`, etc.) and interactive menu (`/translate` or `/tl`).\n"
         "• **Time Zones**: Check worldwide or member times with `/time` (`/tz`, `/now`) and save yours with `/settime` (`/settz`).\n"
         + ai_bullet +
@@ -74,6 +74,7 @@ async def commands_cmd(update: Update, context: CallbackContext):
         "• `/contest` (aliases: `/event`, `/tourney`) — View the current contest leaderboard.\n"
         "• `/setchannel` (alias: `/linkchannel`) — Link your Telegram channel (DM first) so channel posts earn CXP on your account.\n\n"
         "**Games & Trivia:**\n"
+        "• `/triad` (aliases: `/cards`, `/duel`, `/tt`) — Launch the **Symm Triad** 3×3 card game Mini App (or use `/duel` / `/triad invite` in chat to post an open PvP match invite!).\n"
         "• `/steal` (aliases: `/s`, `/rob`, `/yoink`, `/heist`, `/mug`) — Steal 25-100 CXP from a random member with available CXP (1-hour cooldown).\n"
         "• `/gamble <amount|all>` (aliases: `/g`, `/bet`, `/slots`, `/slot`, `/spin`) — Spin the 5-line CXP slot machine (1-hour cooldown, better odds on larger bets).\n"
         "• `/question` (aliases: `/trivia`, `/quiz`, `/q`) — DM the bot to create a CXP trivia question (or run in group to view/get a DM button).\n"

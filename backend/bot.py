@@ -7,7 +7,13 @@ import os
 import warnings
 from dotenv import load_dotenv
 
-from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
+from telegram import (
+    Update,
+    InlineKeyboardMarkup,
+    InlineKeyboardButton,
+    MenuButtonWebApp,
+    WebAppInfo,
+)
 from telegram.ext import (
     Application,
     MessageHandler,
@@ -79,6 +85,14 @@ from handlers.games import (
     answer_cmd,
     cancel_question_cmd,
 )
+from handlers.triad import triad_cmd, triad_start_dm_cmd
+from triad_api import (
+    get_mini_app_url,
+    set_ptb_application,
+    start_triad_background_worker,
+    stop_triad_background_worker,
+    triad_router,
+)
 
 # Suppress Python 3.14 SyntaxWarning from anyio dependency
 warnings.filterwarnings(
@@ -140,15 +154,17 @@ async def auth_middleware(update: Update, context) -> None:
                 or message_text.startswith("/start question")
                 or message_text.startswith("/start trivia")
                 or first_cmd in ("/question", "/trivia", "/quiz", "/q", "/cancel", "/abort")
+                or message_text.startswith("/start triad")
+                or first_cmd in ("/triad", "/cards", "/duel", "/tt")
                 or in_question_flow
                 or callback_data.startswith("qconfirm_")
             ):
-                # We allow users to use the bot in DM for channel linking and trivia creation
+                # Allow users to use the bot in DM for channel linking, trivia creation, and Symm Triad Mini App launches
                 pass
             else:
                 if update.message:
                     await update.message.reply_text(
-                        "This bot does not provide any user facing functionality via direct message except for linking channels (/setchannel) and submitting trivia questions (/question or /trivia)."
+                        "This bot provides direct-message access for Symm Triad (/triad), linking channels (/setchannel), and submitting trivia questions (/question or /trivia)."
                     )
                 raise ApplicationHandlerStop()
 
@@ -242,6 +258,13 @@ def main() -> None:
 
     application.add_handler(get_question_conversation_handler())
     application.add_handler(CallbackQueryHandler(handle_stale_question_callback, pattern="^qconfirm_"))
+    application.add_handler(
+        CommandHandler(
+            "start",
+            triad_start_dm_cmd,
+            filters=filters.ChatType.PRIVATE & filters.Regex(r"^/start(?:@\w+)?\s+triad"),
+        )
+    )
     application.add_handler(get_config_conversation_handler())
     application.add_handler(get_channel_admin_conversation())
     application.add_handler(CallbackQueryHandler(handle_post_action, pattern="^draft_"))
@@ -315,6 +338,9 @@ def main() -> None:
     )
     application.add_handler(
         CommandHandler(["gamble", "g", "bet", "slots", "slot", "spin"], gamble_cmd)
+    )
+    application.add_handler(
+        CommandHandler(["triad", "cards", "duel", "tt"], triad_cmd)
     )
     application.add_handler(
         CommandHandler(["question", "trivia", "quiz", "q"], question_group_cmd)
@@ -416,18 +442,37 @@ def main() -> None:
             raw_public_domain.replace("https://", "").replace("http://", "").strip("/")
         )
 
-    # We need a FastAPI application to serve the bot webhooks
+    # We need a FastAPI application to serve the bot webhooks & Symm Triad Mini App API
     from fastapi import FastAPI, Request, Response
-    import urllib.request
-    import json
+    from fastapi.middleware.cors import CORSMiddleware
     import uvicorn
-    from telegram.ext import ExtBot
 
-    fastapi_app = FastAPI(title="symm.city bot API")
+    fastapi_app = FastAPI(title="symm.city bot & Symm Triad API")
+    allowed_origins = [
+        get_mini_app_url(),
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ]
+    extra_cors = (os.environ.get("MINI_APP_CORS_ORIGINS") or "").strip()
+    if extra_cors:
+        allowed_origins.extend(
+            [o.strip().rstrip("/") for o in extra_cors.split(",") if o.strip()]
+        )
+
+    fastapi_app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(dict.fromkeys(allowed_origins)),
+        allow_origin_regex=r"^https://.*\.up\.railway\.app$",
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    fastapi_app.include_router(triad_router)
+    set_ptb_application(application)
 
     @fastapi_app.get("/health")
     async def health_check():
-        return {"status": "ok", "bot": "symm.city bot"}
+        return {"status": "ok", "bot": "symm.city bot", "mini_app": get_mini_app_url()}
 
     # ---------------------------------------------------------
     # Webhook and FastAPI Startup
@@ -461,36 +506,63 @@ def main() -> None:
             logger.error(f"FATAL: Database rejected connection during startup: {e}")
             raise
 
-        # Start continuous chat memory & pgvector embedding worker
+        # Start continuous chat memory & pgvector embedding worker + Symm Triad timeout worker
         memory_engine.start_background_worker()
+        start_triad_background_worker()
 
         # Initialize telegram-related dependencies
         await application.initialize()
         await application.start()
 
-        # Try:
-        #     from handlers.cxp import backfill_member_tags
+        # Set DM persistent WebApp menu button ("🃏 Symm Triad") automatically
+        try:
+            await application.bot.set_chat_menu_button(
+                menu_button=MenuButtonWebApp(
+                    text="🃏 Symm Triad",
+                    web_app=WebAppInfo(url=get_mini_app_url()),
+                )
+            )
+        except Exception as menu_err:
+            logger.warning("Could not configure Symm Triad chat menu button: %s", menu_err)
 
-        #     context_task = asyncio.create_task(backfill_member_tags(application.bot))
-        # except Exception as e:
-        #     logger.error("Failed to start backfill member tags task: %s", e)
-
+        using_polling = True
         if PUBLIC_DOMAIN:
             logger.info(
                 f"Starting webhook via FastAPI on port {PORT} for domain {PUBLIC_DOMAIN}"
             )
-            # Ensure any existing webhook is either correct or overridden
-            await application.bot.set_webhook(
-                url=expected_webhook_url,
-                allowed_updates=Update.ALL_TYPES,
-                drop_pending_updates=True,
-            )
+            webhook_registered = False
+            for wh_attempt in range(3):
+                try:
+                    await application.bot.set_webhook(
+                        url=expected_webhook_url,
+                        allowed_updates=Update.ALL_TYPES,
+                        drop_pending_updates=False,
+                    )
+                    webhook_registered = True
+                    using_polling = False
+                    break
+                except Exception as wh_err:
+                    logger.warning(
+                        "set_webhook attempt %d/3 failed for %s: %s",
+                        wh_attempt + 1,
+                        expected_webhook_url,
+                        wh_err,
+                    )
+                    await asyncio.sleep(2.0 * (wh_attempt + 1))
+
+            if not webhook_registered:
+                logger.warning("Falling back to long polling after set_webhook failure.")
+                await application.bot.delete_webhook(drop_pending_updates=False)
+                await application.updater.start_polling(
+                    allowed_updates=Update.ALL_TYPES,
+                    bootstrap_retries=-1,
+                )
         else:
             logger.info(
                 "No public domain provided. Starting FastAPI and proceeding with long polling (getUpdates)."
             )
             # Clear webhook to ensure polling works
-            await application.bot.delete_webhook(drop_pending_updates=True)
+            await application.bot.delete_webhook(drop_pending_updates=False)
             await application.updater.start_polling(
                 allowed_updates=Update.ALL_TYPES,
                 bootstrap_retries=-1,
@@ -505,8 +577,9 @@ def main() -> None:
 
         # Shutdown sequence
         logger.info("Shutting down application...")
+        await stop_triad_background_worker()
         await memory_engine.stop_background_worker()
-        if not PUBLIC_DOMAIN:
+        if using_polling:
             await application.updater.stop()
         await application.stop()
         await application.shutdown()

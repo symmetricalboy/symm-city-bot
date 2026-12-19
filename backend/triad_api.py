@@ -1,0 +1,1118 @@
+"""
+FastAPI REST + WebSocket API, Telegram WebApp `initData` HMAC Authentication,
+Group-Chat Open Invite Announcer, and Turn/Claim Timeout Watchdog for Symm Triad.
+"""
+
+from __future__ import annotations
+import asyncio
+from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
+import html
+import json
+import logging
+import os
+import random
+from typing import Any
+from urllib.parse import parse_qsl
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+
+from database import db
+from handlers.cxp import calculate_level
+from triad_catalog import (
+    ALL_CARDS_LIST,
+    CARDS_BY_KEY,
+    PACK_CATALOG,
+    RARITY_LABELS,
+    SCRAP_CXP_BY_RARITY,
+)
+from triad_engine import (
+    ANOMALY_DEFINITIONS,
+    apply_move,
+    choose_npc_move,
+)
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_MINI_APP_URL = "https://mini-app-production-14518912.up.railway.app"
+TURN_TIMEOUT_SECONDS = 45
+CLAIM_TIMEOUT_SECONDS = 25
+
+triad_router = APIRouter(prefix="/api/triad", tags=["symm_triad"])
+
+# Reference to the live python-telegram-bot Application (injected by bot.py on startup)
+_ptb_application: Any = None
+_watchdog_task: asyncio.Task | None = None
+_match_locks: dict[int, asyncio.Lock] = {}
+
+
+def set_ptb_application(app: Any) -> None:
+    global _ptb_application
+    _ptb_application = app
+
+
+def get_mini_app_url() -> str:
+    raw = (os.getenv("MINI_APP_URL") or DEFAULT_MINI_APP_URL).strip().rstrip("/")
+    return raw
+
+
+def build_mini_app_launch_url(match_id: int | None = None) -> str:
+    base = get_mini_app_url()
+    if match_id:
+        sep = "&" if "?" in base else "?"
+        return f"{base}{sep}match={int(match_id)}"
+    return base
+
+
+def build_group_deep_link(bot_username: str | None, match_id: int | None = None) -> str:
+    """
+    Build a clickable link safe for group-chat InlineKeyboardButtons (where `web_app=` is disallowed by Telegram).
+    If `MINI_APP_SHORT_NAME` is configured via @BotFather `/newapp`, uses direct Mini App link;
+    otherwise uses universal `?start=triad_<match_id>` bot deep-link requiring zero BotFather setup!
+    """
+    uname = (bot_username or "symmcitybot").lstrip("@")
+    short_name = (os.getenv("MINI_APP_SHORT_NAME") or "").strip().strip("/")
+    if short_name:
+        param = f"match_{int(match_id)}" if match_id else "arena"
+        return f"https://t.me/{uname}/{short_name}?startapp={param}"
+    param = f"triad_{int(match_id)}" if match_id else "triad"
+    return f"https://t.me/{uname}?start={param}"
+
+
+def _get_match_lock(match_id: int) -> asyncio.Lock:
+    lock = _match_locks.get(match_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _match_locks[match_id] = lock
+        if len(_match_locks) > 1000:
+            # Prune unlocked entries
+            for k in list(_match_locks.keys())[:300]:
+                if not _match_locks[k].locked():
+                    _match_locks.pop(k, None)
+    return lock
+
+
+# =====================================================================
+# 1. TELEGRAM WEBAPP `initData` CRYPTOGRAPHIC AUTHENTICATION
+# =====================================================================
+
+
+def verify_telegram_init_data(raw_init_data: str | None) -> dict[str, Any]:
+    """
+    Cryptographically validate Telegram Mini App `window.Telegram.WebApp.initData`
+    using HMAC-SHA256(`HMAC-SHA256("WebAppData", TELEGRAM_BOT_TOKEN)`, `data_check_string`).
+    """
+    bot_token = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+    allow_dev = (os.getenv("TRIAD_ALLOW_DEV_AUTH") or "").strip().lower() == "true"
+
+    if not raw_init_data or not raw_init_data.strip():
+        if allow_dev:
+            return {
+                "user_id": int(os.getenv("BOT_OWNER_ID") or 1),
+                "display_name": "Dev Preview",
+                "username": "dev_preview",
+            }
+        raise HTTPException(
+            status_code=401,
+            detail="Missing Telegram Mini App authentication (open inside @symmcitybot on Telegram).",
+        )
+
+    if allow_dev and raw_init_data.startswith("dev:"):
+        parts = raw_init_data.split(":")
+        uid = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 1
+        uname = parts[2] if len(parts) > 2 else f"dev_{uid}"
+        return {"user_id": uid, "display_name": uname, "username": uname}
+
+    if not bot_token:
+        raise HTTPException(status_code=500, detail="Bot token is not configured.")
+
+    pairs = parse_qsl(raw_init_data, keep_blank_values=True)
+    data_map = dict(pairs)
+    received_hash = data_map.pop("hash", None)
+    if not received_hash:
+        raise HTTPException(status_code=401, detail="Invalid initData: missing signature hash.")
+
+    data_check_string = "\n".join(f"{k}={v}" for k, v in sorted(data_map.items()))
+    secret_key = hmac.new(
+        b"WebAppData", bot_token.encode("utf-8"), hashlib.sha256
+    ).digest()
+    expected_hash = hmac.new(
+        secret_key, data_check_string.encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+
+    if not hmac.compare_digest(expected_hash, received_hash):
+        raise HTTPException(status_code=401, detail="Invalid Telegram Mini App signature.")
+
+    auth_date_str = data_map.get("auth_date")
+    if auth_date_str and auth_date_str.isdigit():
+        age_sec = datetime.now(timezone.utc).timestamp() - int(auth_date_str)
+        if age_sec > 86400 * 3:
+            raise HTTPException(
+                status_code=401,
+                detail="Telegram Mini App session expired — please reopen Symm Triad from Telegram.",
+            )
+
+    raw_user = data_map.get("user")
+    if not raw_user:
+        raise HTTPException(status_code=401, detail="Missing Telegram user payload.")
+    try:
+        user_obj = json.loads(raw_user)
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Malformed Telegram user payload.") from exc
+
+    uid = int(user_obj["id"])
+    first = (user_obj.get("first_name") or "").strip()
+    last = (user_obj.get("last_name") or "").strip()
+    full_name = f"{first} {last}".strip() or user_obj.get("username") or f"User {uid}"
+    return {
+        "user_id": uid,
+        "display_name": full_name,
+        "username": user_obj.get("username"),
+    }
+
+
+async def get_authenticated_user(
+    x_telegram_init_data: str | None = Header(default=None),
+) -> dict[str, Any]:
+    return verify_telegram_init_data(x_telegram_init_data)
+
+
+# =====================================================================
+# 2. WEBSOCKET ROOM MANAGER
+# =====================================================================
+
+
+class TriadRoomHub:
+    def __init__(self) -> None:
+        self.rooms: dict[int, set[WebSocket]] = {}
+
+    async def connect(self, match_id: int, ws: WebSocket) -> None:
+        await ws.accept()
+        self.rooms.setdefault(match_id, set()).add(ws)
+
+    def disconnect(self, match_id: int, ws: WebSocket) -> None:
+        conns = self.rooms.get(match_id)
+        if conns:
+            conns.discard(ws)
+            if not conns:
+                self.rooms.pop(match_id, None)
+
+    async def broadcast(self, match_id: int, payload: dict[str, Any]) -> None:
+        conns = list(self.rooms.get(match_id) or ())
+        if not conns:
+            return
+        encoded = json.dumps(payload, default=str)
+        stale: list[WebSocket] = []
+        for ws in conns:
+            try:
+                await ws.send_text(encoded)
+            except Exception:
+                stale.append(ws)
+        for ws in stale:
+            self.disconnect(match_id, ws)
+
+
+room_hub = TriadRoomHub()
+
+
+def serialize_match_row(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not row:
+        return None
+    out = dict(row)
+    ms = out.get("match_state")
+    if isinstance(ms, str):
+        try:
+            out["match_state"] = json.loads(ms)
+        except Exception:
+            out["match_state"] = {}
+    for dt_key in ("created_at", "updated_at", "completed_at", "turn_deadline_at", "claim_deadline_at"):
+        val = out.get(dt_key)
+        if isinstance(val, datetime):
+            out[dt_key] = val.astimezone(timezone.utc).isoformat()
+    out["server_now"] = datetime.now(timezone.utc).isoformat()
+    return out
+
+
+# =====================================================================
+# 3. GROUP CHAT INVITE & RESULT ANNOUNCEMENTS
+# =====================================================================
+
+
+async def _get_bot_and_group() -> tuple[Any, int | None, int | None, str]:
+    if not _ptb_application or not getattr(_ptb_application, "bot", None):
+        return None, None, None, "symmcitybot"
+    bot = _ptb_application.bot
+    config = await db.get_config()
+    main_group_id = config.get("main_group_id") if config else None
+    cxp_topic_id = config.get("cxp_topic_id") if config else None
+    uname = getattr(bot, "username", None) or "symmcitybot"
+    return bot, main_group_id, cxp_topic_id, uname
+
+
+async def post_open_invite_to_group(
+    match: dict[str, Any],
+    *,
+    override_thread_id: int | None = None,
+    use_override_thread: bool = False,
+) -> int | None:
+    """Post an interactive Symm Triad Open Duel Invite card into @symmcity group chat."""
+    bot, main_group_id, cxp_topic_id, bot_uname = await _get_bot_and_group()
+    if not bot or not main_group_id:
+        return None
+
+    match_id = int(match["id"])
+    if match.get("group_message_id"):
+        return int(match["group_message_id"])
+
+    challenger_name = html.escape(match.get("challenger_name") or "A Duelist")
+    anom = ANOMALY_DEFINITIONS.get(match.get("anomaly") or "pure_board", ANOMALY_DEFINITIONS["pure_board"])
+    deep_link = build_group_deep_link(bot_uname, match_id=match_id)
+
+    text = (
+        f"🃏 <b>SYMM TRIAD — OPEN DUEL INVITE!</b> 🃏\n\n"
+        f"👤 <b>{challenger_name}</b> is looking for an opponent! <i>(Match #{match_id})</i>\n"
+        f"🌀 <b>Board Anomaly:</b> {html.escape(anom['name'])} <i>({html.escape(anom['short'])})</i>\n"
+        f"🏆 <b>Stakes:</b> Winner steals <b>1 card for keeps</b> + earns <b>1,200–2,000 CXP</b> "
+        f"<i>(+350 CXP runner-up reward)</i>!"
+    )
+    kb = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    f"⚔️ Accept {match.get('challenger_name', 'Duel')[:20]}'s Challenge",
+                    url=deep_link,
+                )
+            ]
+        ]
+    )
+    thread_id = override_thread_id if use_override_thread else (cxp_topic_id if cxp_topic_id else None)
+    try:
+        sent = await bot.send_message(
+            chat_id=main_group_id,
+            message_thread_id=thread_id,
+            text=text,
+            parse_mode="HTML",
+            reply_markup=kb,
+        )
+        await db.set_triad_match_group_message(match_id, sent.message_id, thread_id)
+        return int(sent.message_id)
+    except Exception as e:
+        logger.warning("Failed to post Triad open invite #%d to group: %s", match_id, e)
+        return None
+
+
+async def update_group_invite_on_join(match: dict[str, Any]) -> None:
+    bot, main_group_id, _, bot_uname = await _get_bot_and_group()
+    msg_id = match.get("group_message_id")
+    if not bot or not main_group_id or not msg_id:
+        return
+
+    c_name = html.escape(match.get("challenger_name") or "Player 1")
+    o_name = html.escape(match.get("opponent_name") or "Player 2")
+    anom = ANOMALY_DEFINITIONS.get(match.get("anomaly") or "pure_board", ANOMALY_DEFINITIONS["pure_board"])
+    play_link = build_group_deep_link(bot_uname, match_id=None)
+
+    text = (
+        f"⚔️ <b>SYMM TRIAD — DUEL IN PROGRESS!</b> ⚔️\n\n"
+        f"🔵 <b>{c_name}</b>  vs.  🔴 <b>{o_name}</b> <i>(Match #{match['id']})</i>\n"
+        f"🌀 <b>Anomaly:</b> {html.escape(anom['name'])}"
+    )
+    kb = InlineKeyboardMarkup(
+        [[InlineKeyboardButton("🃏 Open Symm Triad", url=play_link)]]
+    )
+    try:
+        await bot.edit_message_text(
+            chat_id=main_group_id,
+            message_id=int(msg_id),
+            text=text,
+            parse_mode="HTML",
+            reply_markup=kb,
+        )
+    except Exception as e:
+        logger.debug("Could not edit group invite message %s on join: %s", msg_id, e)
+
+
+async def update_group_invite_on_cancel(match: dict[str, Any]) -> None:
+    bot, main_group_id, _, bot_uname = await _get_bot_and_group()
+    msg_id = match.get("group_message_id")
+    if not bot or not main_group_id or not msg_id:
+        return
+
+    c_name = html.escape(match.get("challenger_name") or "Challenger")
+    play_link = build_group_deep_link(bot_uname, match_id=None)
+    text = f"🃏 <i>Symm Triad Match #{match['id']} ({c_name}'s open invite) was cancelled.</i>"
+    kb = InlineKeyboardMarkup(
+        [[InlineKeyboardButton("🃏 Open Symm Triad", url=play_link)]]
+    )
+    try:
+        await bot.edit_message_text(
+            chat_id=main_group_id,
+            message_id=int(msg_id),
+            text=text,
+            parse_mode="HTML",
+            reply_markup=kb,
+        )
+    except Exception as e:
+        logger.debug("Could not edit cancelled group invite %s: %s", msg_id, e)
+
+
+async def announce_pvp_settlement(settlement: dict[str, Any]) -> None:
+    """Announce PvP duel completion (and any CXP level-ups!) in @symmcity."""
+    if not settlement.get("ok") or settlement.get("already_completed"):
+        return
+    match = settlement.get("match") or {}
+    if match.get("mode") != "pvp":
+        return
+
+    bot, main_group_id, cxp_topic_id, bot_uname = await _get_bot_and_group()
+    if not bot or not main_group_id:
+        return
+
+    ms = match.get("match_state")
+    if isinstance(ms, str):
+        try:
+            ms = json.loads(ms)
+        except Exception:
+            ms = {}
+    scores = (ms.get("outcome") or {}).get("final_scores") or ms.get("scores") or {"A": 5, "B": 5}
+
+    c_id = int(match["challenger_id"])
+    o_id = int(match.get("opponent_id") or 0)
+    c_name = html.escape(match.get("challenger_name") or "Player 1")
+    o_name = html.escape(match.get("opponent_name") or "Player 2")
+    c_delta = int(match.get("challenger_cxp_delta") or 0)
+    o_delta = int(match.get("opponent_cxp_delta") or 0)
+    winner_id = match.get("winner_id")
+    is_draw = bool(match.get("is_draw"))
+
+    stolen_key = match.get("stolen_card_key")
+    stolen_cat = CARDS_BY_KEY.get(stolen_key) if stolen_key else None
+    stolen_card = settlement.get("stolen_card") or {}
+
+    if is_draw or not winner_id:
+        headline = f"🤝 <b>True Symmetry Draw!</b> <b>{c_name}</b> &amp; <b>{o_name}</b> tied <code>5 – 5</code>!"
+        trophy_line = "🛡️ <b>Trophy:</b> No card stolen in a True Draw."
+    else:
+        if int(winner_id) == c_id:
+            w_name, l_name = c_name, o_name
+            w_sc, l_sc = scores.get("A", 6), scores.get("B", 4)
+        else:
+            w_name, l_name = o_name, c_name
+            w_sc, l_sc = scores.get("B", 6), scores.get("A", 4)
+        forfeit_note = " <i>(by forfeit)</i>" if (ms.get("outcome") or {}).get("forfeited_by") else ""
+        headline = f"🏆 <b>{w_name}</b> defeated <b>{l_name}</b> (<code>{w_sc} – {l_sc}</code>){forfeit_note}!"
+        if stolen_cat:
+            stars = "★" * int(stolen_cat["rarity"]) if stolen_cat["rarity"] > 0 else "★0"
+            foil_tag = " ✨Foil" if stolen_card.get("is_foil") else ""
+            trophy_line = (
+                f"🃏 <b>Stolen for Keeps:</b> {stolen_cat['glyph']} "
+                f"<b>{html.escape(stolen_cat['name'])}</b> <code>[{stars} {RARITY_LABELS.get(stolen_cat['rarity'], '')}{foil_tag}]</code>"
+            )
+        else:
+            trophy_line = "🃏 <b>Trophy:</b> No card transferred."
+
+    text = (
+        f"⚔️ <b>SYMM TRIAD — DUEL COMPLETE!</b> ⚔️\n\n"
+        f"{headline}\n"
+        f"{trophy_line}\n"
+        f"✨ <b>CXP Rewards:</b> {c_name} <code>+{c_delta:,} CXP</code>  •  {o_name} <code>+{o_delta:,} CXP</code>"
+    )
+    play_link = build_group_deep_link(bot_uname, match_id=None)
+    kb = InlineKeyboardMarkup(
+        [[InlineKeyboardButton("🃏 Play Symm Triad", url=play_link)]]
+    )
+
+    msg_id = match.get("group_message_id")
+    thread_id = match.get("group_thread_id") or (cxp_topic_id if cxp_topic_id else None)
+    try:
+        if msg_id:
+            await bot.edit_message_text(
+                chat_id=main_group_id,
+                message_id=int(msg_id),
+                text=text,
+                parse_mode="HTML",
+                reply_markup=kb,
+            )
+        else:
+            await bot.send_message(
+                chat_id=main_group_id,
+                message_thread_id=thread_id,
+                text=text,
+                parse_mode="HTML",
+                reply_markup=kb,
+            )
+    except Exception as e:
+        logger.debug("Could not post/edit Triad settlement #%s: %s", match.get("id"), e)
+
+    # Check level-ups for both participants
+    old_b = settlement.get("old_balances") or {}
+    new_b = settlement.get("new_balances") or {}
+    for uid, disp in ((c_id, c_name), (o_id, o_name)):
+        if uid > 0 and uid in old_b and uid in new_b:
+            old_lvl = calculate_level(int(old_b[uid]))
+            new_lvl = calculate_level(int(new_b[uid]))
+            if new_lvl > old_lvl:
+                try:
+                    mention = f'<a href="tg://user?id={uid}">{disp}</a>'
+                    await bot.send_message(
+                        chat_id=main_group_id,
+                        message_thread_id=cxp_topic_id if cxp_topic_id else None,
+                        text=f"🎉 {mention} has reached <b>Level {new_lvl}</b>!",
+                        parse_mode="HTML",
+                    )
+                except Exception as le:
+                    logger.debug("Level-up announce skipped for %s: %s", uid, le)
+
+
+# =====================================================================
+# 4. TURN EXECUTION, NPC AUTO-PLAY, & TIMEOUT WATCHDOG
+# =====================================================================
+
+
+async def _drive_npc_turns_if_needed(match_id: int) -> None:
+    """If `match_id` is an active practice match and it's Side B's (NPC) turn, play after a short beat."""
+    await asyncio.sleep(0.65)
+    lock = _get_match_lock(match_id)
+    async with lock:
+        m = await db.get_triad_match(match_id)
+        if not m or m["mode"] != "practice" or m["status"] != "active":
+            return
+        state = (
+            json.loads(m["match_state"])
+            if isinstance(m["match_state"], str)
+            else dict(m["match_state"])
+        )
+        if state.get("turn_side") != "B":
+            return
+
+        diff = m.get("npc_difficulty") or "tactician"
+        cid, r_idx, c_idx = choose_npc_move(state, "B", difficulty=diff)
+        next_state = apply_move(state, "B", cid, r_idx, c_idx)
+        outcome = next_state.get("outcome")
+
+        if outcome is not None:
+            settled = await db.settle_triad_match(match_id, final_state=next_state)
+            await room_hub.broadcast(
+                match_id,
+                {"type": "match_updated", "match": serialize_match_row(settled.get("match"))},
+            )
+            return
+
+        next_deadline = datetime.now(timezone.utc) + timedelta(seconds=TURN_TIMEOUT_SECONDS)
+        updated = await db.save_triad_match_progress(
+            match_id,
+            next_state,
+            status="active",
+            turn_deadline_at=next_deadline,
+        )
+        await room_hub.broadcast(
+            match_id,
+            {"type": "match_updated", "match": serialize_match_row(updated)},
+        )
+
+        # If Sudden Symmetry Round 2 started with NPC ('B') going first, schedule NPC's opening move!
+        if next_state.get("turn_side") == "B":
+            asyncio.create_task(_drive_npc_turns_if_needed(match_id))
+
+
+async def _watchdog_loop() -> None:
+    """Periodically auto-resolve expired Trophy Claims and AFK PvP turn timers."""
+    while True:
+        try:
+            await asyncio.sleep(5.0)
+            if not db.pool:
+                continue
+
+            now_utc = datetime.now(timezone.utc)
+            async with db.pool.acquire() as conn:
+                expired_claims = await conn.fetch(
+                    """
+                    SELECT id FROM triad_matches
+                    WHERE status = 'claiming'
+                      AND claim_deadline_at IS NOT NULL
+                      AND claim_deadline_at < ($1 - INTERVAL '2 seconds')
+                    LIMIT 20
+                    """,
+                    now_utc,
+                )
+                expired_turns = await conn.fetch(
+                    """
+                    SELECT id FROM triad_matches
+                    WHERE status = 'active'
+                      AND mode = 'pvp'
+                      AND turn_deadline_at IS NOT NULL
+                      AND turn_deadline_at < ($1 - INTERVAL '5 seconds')
+                    LIMIT 20
+                    """,
+                    now_utc,
+                )
+
+            for row in expired_claims:
+                mid = int(row["id"])
+                async with _get_match_lock(mid):
+                    settled = await db.settle_triad_match(mid)
+                    if settled.get("ok") and not settled.get("already_completed"):
+                        await room_hub.broadcast(
+                            mid,
+                            {"type": "match_updated", "match": serialize_match_row(settled.get("match"))},
+                        )
+                        await announce_pvp_settlement(settled)
+
+            for row in expired_turns:
+                mid = int(row["id"])
+                async with _get_match_lock(mid):
+                    m = await db.get_triad_match(mid)
+                    if not m or m["status"] != "active" or not m.get("turn_deadline_at"):
+                        continue
+                    if m["turn_deadline_at"] >= now_utc - timedelta(seconds=3):
+                        continue
+                    state = (
+                        json.loads(m["match_state"])
+                        if isinstance(m["match_state"], str)
+                        else dict(m["match_state"])
+                    )
+                    side = state.get("turn_side")
+                    if side not in ("A", "B"):
+                        continue
+                    hand = state["hands"][side]
+                    empty = [
+                        (r, c)
+                        for r in range(3)
+                        for c in range(3)
+                        if state["board"][r][c] is None
+                    ]
+                    if not hand or not empty:
+                        continue
+                    picked_card = random.choice(hand)
+                    r_idx, c_idx = random.choice(empty)
+                    next_state = apply_move(
+                        state, side, int(picked_card["instance_id"]), r_idx, c_idx
+                    )
+                    await _persist_post_move_state(mid, m, next_state)
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            logger.warning("Triad watchdog iteration error: %s", e)
+
+
+async def _persist_post_move_state(
+    match_id: int, match_row: dict[str, Any], next_state: dict[str, Any]
+) -> dict[str, Any]:
+    """Save `next_state` after a valid move (entering `claiming`, `completed`, or next `active` turn)."""
+    now_utc = datetime.now(timezone.utc)
+    outcome = next_state.get("outcome")
+
+    if outcome is None:
+        updated = await db.save_triad_match_progress(
+            match_id,
+            next_state,
+            status="active",
+            turn_deadline_at=now_utc + timedelta(seconds=TURN_TIMEOUT_SECONDS),
+        )
+        ser = serialize_match_row(updated)
+        await room_hub.broadcast(match_id, {"type": "match_updated", "match": ser})
+        return ser
+
+    winner_side = outcome.get("winner_side")
+    if match_row["mode"] == "practice" or winner_side is None:
+        settled = await db.settle_triad_match(match_id, final_state=next_state)
+        ser = serialize_match_row(settled.get("match"))
+        await room_hub.broadcast(match_id, {"type": "match_updated", "match": ser})
+        if match_row["mode"] == "pvp":
+            await announce_pvp_settlement(settled)
+        return ser
+
+    # Decisive PvP win -> enter 25-second Trophy Claim window so winner picks 1 of loser's 5 cards!
+    winner_uid = (
+        int(match_row["challenger_id"])
+        if winner_side == "A"
+        else int(match_row["opponent_id"])
+    )
+    updated = await db.save_triad_match_progress(
+        match_id,
+        next_state,
+        status="claiming",
+        winner_id=winner_uid,
+        is_draw=False,
+        turn_deadline_at=None,
+        claim_deadline_at=now_utc + timedelta(seconds=CLAIM_TIMEOUT_SECONDS),
+    )
+    ser = serialize_match_row(updated)
+    await room_hub.broadcast(match_id, {"type": "match_updated", "match": ser})
+    return ser
+
+
+def start_triad_background_worker() -> None:
+    global _watchdog_task
+    if _watchdog_task is None or _watchdog_task.done():
+        _watchdog_task = asyncio.create_task(_watchdog_loop())
+
+
+async def stop_triad_background_worker() -> None:
+    global _watchdog_task
+    if _watchdog_task and not _watchdog_task.done():
+        _watchdog_task.cancel()
+        try:
+            await _watchdog_task
+        except asyncio.CancelledError:
+            pass
+    _watchdog_task = None
+
+
+# =====================================================================
+# 5. FASTAPI REQUEST SCHEMAS & ENDPOINTS
+# =====================================================================
+
+
+class SaveDeckRequest(BaseModel):
+    card_instance_ids: list[int]
+
+
+class BuyPackRequest(BaseModel):
+    pack_type: str
+
+
+class ScrapCardRequest(BaseModel):
+    card_instance_id: int
+
+
+class FuseCardRequest(BaseModel):
+    card_key: str
+
+
+class CreateMatchRequest(BaseModel):
+    mode: str = "pvp"  # "pvp" or "practice"
+    npc_difficulty: str | None = "tactician"
+    post_to_group: bool = False
+
+
+class PlayMoveRequest(BaseModel):
+    card_instance_id: int
+    row: int
+    col: int
+
+
+class ClaimTrophyRequest(BaseModel):
+    card_instance_id: int
+
+
+@triad_router.get("/bootstrap")
+async def triad_bootstrap(auth_user: dict = Depends(get_authenticated_user)):
+    uid = auth_user["user_id"]
+    init_res = await db.ensure_triad_user_initialized(
+        uid,
+        display_name=auth_user.get("display_name"),
+        username=auth_user.get("username"),
+    )
+    if not init_res.get("ok"):
+        raise HTTPException(status_code=503, detail="Database unavailable.")
+
+    active_match = await db.get_user_active_triad_match(uid)
+    open_matches = await db.list_open_triad_matches(limit=20)
+    leaderboard = await db.get_triad_leaderboard(limit=20)
+    _, _, _, bot_uname = await _get_bot_and_group()
+
+    return {
+        "ok": True,
+        "bot_username": bot_uname,
+        "catalog": ALL_CARDS_LIST,
+        "packs": list(PACK_CATALOG.values()),
+        "anomalies": ANOMALY_DEFINITIONS,
+        "scrap_values": SCRAP_CXP_BY_RARITY,
+        "profile": {
+            "user": init_res["user"],
+            "level": calculate_level(int(init_res["user"].get("cxp") or 0)),
+            "stats": init_res["stats"],
+            "deck_card_ids": init_res["deck_card_ids"],
+            "cards": init_res["cards"],
+            "just_granted_starter": init_res["just_granted_starter"],
+        },
+        "active_match": serialize_match_row(active_match),
+        "open_matches": [serialize_match_row(m) for m in open_matches],
+        "leaderboard": leaderboard,
+    }
+
+
+@triad_router.get("/lobby")
+async def triad_lobby(auth_user: dict = Depends(get_authenticated_user)):
+    uid = auth_user["user_id"]
+    active_match = await db.get_user_active_triad_match(uid)
+    open_matches = await db.list_open_triad_matches(limit=20)
+    leaderboard = await db.get_triad_leaderboard(limit=20)
+    u_row = await db.get_user(uid)
+    return {
+        "ok": True,
+        "cxp": int((u_row.get("cxp") or 0) if u_row else 0),
+        "active_match": serialize_match_row(active_match),
+        "open_matches": [serialize_match_row(m) for m in open_matches],
+        "leaderboard": leaderboard,
+    }
+
+
+@triad_router.put("/deck")
+async def triad_save_deck(
+    body: SaveDeckRequest,
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    res = await db.save_triad_deck(auth_user["user_id"], body.card_instance_ids)
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("reason", "Invalid deck."))
+    return res
+
+
+@triad_router.post("/packs/buy")
+async def triad_buy_pack(
+    body: BuyPackRequest,
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    await db.ensure_triad_user_initialized(
+        auth_user["user_id"],
+        display_name=auth_user.get("display_name"),
+        username=auth_user.get("username"),
+    )
+    res = await db.buy_triad_pack(auth_user["user_id"], body.pack_type)
+    if not res.get("ok"):
+        if res.get("reason") == "insufficient_cxp":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Not enough CXP! Need {res['required_cxp']:,} CXP (you have {res['current_cxp']:,} CXP).",
+            )
+        raise HTTPException(status_code=400, detail=res.get("reason", "Could not open pack."))
+    return res
+
+
+@triad_router.post("/cards/scrap")
+async def triad_scrap_card(
+    body: ScrapCardRequest,
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    res = await db.scrap_triad_card(auth_user["user_id"], body.card_instance_id)
+    if not res.get("ok"):
+        reason_map = {
+            "in_active_or_open_match": "Finish or cancel your open/active match before scrapping cards.",
+            "min_5_cards_required": "You must keep at least 5 cards in your collection!",
+            "cannot_scrap_recruit": "City Recruit floor cards cannot be scrapped.",
+        }
+        raise HTTPException(
+            status_code=400,
+            detail=reason_map.get(res.get("reason", ""), res.get("reason", "Scrap failed.")),
+        )
+    return res
+
+
+@triad_router.post("/cards/fuse")
+async def triad_fuse_cards(
+    body: FuseCardRequest,
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    res = await db.fuse_triad_duplicates(auth_user["user_id"], body.card_key)
+    if not res.get("ok"):
+        reason_map = {
+            "in_active_or_open_match": "Finish or cancel your open/active match before fusing cards.",
+            "need_3_copies": "You need at least 3 copies of that card to Symmetrize-Fuse!",
+            "min_5_cards_required": "You need at least 6 total cards before fusing 3 into 2.",
+        }
+        raise HTTPException(
+            status_code=400,
+            detail=reason_map.get(res.get("reason", ""), res.get("reason", "Fusion failed.")),
+        )
+    return res
+
+
+@triad_router.post("/matches/create")
+async def triad_create_match(
+    body: CreateMatchRequest,
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    uid = auth_user["user_id"]
+    await db.ensure_triad_user_initialized(
+        uid,
+        display_name=auth_user.get("display_name"),
+        username=auth_user.get("username"),
+    )
+    mode = "practice" if body.mode == "practice" else "pvp"
+    res = await db.create_triad_match(
+        challenger_id=uid,
+        challenger_name=auth_user["display_name"],
+        mode=mode,
+        npc_difficulty=body.npc_difficulty,
+    )
+    if not res.get("ok"):
+        if res.get("reason") == "already_in_match":
+            existing = await db.get_triad_match(int(res["match_id"]))
+            return {
+                "ok": True,
+                "resumed_existing": True,
+                "match": serialize_match_row(existing),
+            }
+        raise HTTPException(status_code=400, detail=res.get("reason", "Could not create match."))
+
+    match_row = res["match"]
+    mid = int(match_row["id"])
+    posted_to_group = False
+
+    if mode == "pvp" and body.post_to_group:
+        g_msg_id = await post_open_invite_to_group(match_row)
+        if g_msg_id:
+            match_row["group_message_id"] = g_msg_id
+            posted_to_group = True
+
+    if mode == "practice":
+        ms = (
+            json.loads(match_row["match_state"])
+            if isinstance(match_row["match_state"], str)
+            else match_row["match_state"]
+        )
+        if ms.get("turn_side") == "B":
+            asyncio.create_task(_drive_npc_turns_if_needed(mid))
+
+    return {
+        "ok": True,
+        "posted_to_group": posted_to_group,
+        "match": serialize_match_row(match_row),
+    }
+
+
+@triad_router.post("/matches/{match_id}/post-invite")
+async def triad_post_match_invite(
+    match_id: int,
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    m = await db.get_triad_match(match_id)
+    if not m:
+        raise HTTPException(status_code=404, detail="Match not found.")
+    if int(m["challenger_id"]) != auth_user["user_id"]:
+        raise HTTPException(status_code=403, detail="Only the challenger can post this invite.")
+    if m["status"] != "open":
+        raise HTTPException(status_code=400, detail="Match is no longer open.")
+    if m.get("group_message_id"):
+        return {"ok": True, "already_posted": True, "group_message_id": m["group_message_id"]}
+    g_msg_id = await post_open_invite_to_group(m)
+    if not g_msg_id:
+        raise HTTPException(status_code=503, detail="Could not post invite to group chat.")
+    return {"ok": True, "posted_to_group": True, "group_message_id": g_msg_id}
+
+
+@triad_router.post("/matches/{match_id}/cancel")
+async def triad_cancel_match(
+    match_id: int,
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    res = await db.cancel_open_triad_match(match_id, auth_user["user_id"])
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("reason", "Cannot cancel match."))
+    await update_group_invite_on_cancel(res["match"])
+    await room_hub.broadcast(match_id, {"type": "match_cancelled", "match_id": match_id})
+    return {"ok": True}
+
+
+@triad_router.post("/matches/{match_id}/join")
+async def triad_join_match(
+    match_id: int,
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    uid = auth_user["user_id"]
+    await db.ensure_triad_user_initialized(
+        uid,
+        display_name=auth_user.get("display_name"),
+        username=auth_user.get("username"),
+    )
+    async with _get_match_lock(match_id):
+        m_existing = await db.get_triad_match(match_id)
+        if m_existing and m_existing["status"] in ("active", "claiming", "completed"):
+            if uid in (int(m_existing["challenger_id"]), int(m_existing.get("opponent_id") or 0)):
+                return {"ok": True, "match": serialize_match_row(m_existing)}
+
+        res = await db.join_triad_match(match_id, uid, auth_user["display_name"])
+        if not res.get("ok"):
+            reason_map = {
+                "cannot_join_own_match": "Waiting for another community member to accept your invite!",
+                "match_not_open": "Someone else already accepted (or cancelled) this duel!",
+                "already_in_active_match": "Finish your current active duel before joining another!",
+            }
+            raise HTTPException(
+                status_code=400,
+                detail=reason_map.get(res.get("reason", ""), res.get("reason", "Could not join match.")),
+            )
+        ser = serialize_match_row(res["match"])
+        await room_hub.broadcast(match_id, {"type": "match_updated", "match": ser})
+        asyncio.create_task(update_group_invite_on_join(res["match"]))
+        return {"ok": True, "match": ser}
+
+
+@triad_router.get("/matches/{match_id}")
+async def triad_get_match(
+    match_id: int,
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    m = await db.get_triad_match(match_id)
+    if not m:
+        raise HTTPException(status_code=404, detail="Match not found.")
+    return {"ok": True, "match": serialize_match_row(m)}
+
+
+@triad_router.post("/matches/{match_id}/move")
+async def triad_play_move(
+    match_id: int,
+    body: PlayMoveRequest,
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    uid = auth_user["user_id"]
+    async with _get_match_lock(match_id):
+        m = await db.get_triad_match(match_id)
+        if not m:
+            raise HTTPException(status_code=404, detail="Match not found.")
+        if m["status"] != "active":
+            raise HTTPException(status_code=400, detail="Match is not active.")
+
+        if uid == int(m["challenger_id"]):
+            my_side = "A"
+        elif m.get("opponent_id") and uid == int(m["opponent_id"]):
+            my_side = "B"
+        else:
+            raise HTTPException(status_code=403, detail="You are not a player in this duel.")
+
+        state = (
+            json.loads(m["match_state"])
+            if isinstance(m["match_state"], str)
+            else dict(m["match_state"])
+        )
+        try:
+            next_state = apply_move(
+                state, my_side, body.card_instance_id, body.row, body.col
+            )
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=str(ve)) from ve
+
+        ser = await _persist_post_move_state(match_id, m, next_state)
+
+        if m["mode"] == "practice" and ser.get("status") == "active":
+            if (ser.get("match_state") or {}).get("turn_side") == "B":
+                asyncio.create_task(_drive_npc_turns_if_needed(match_id))
+
+        return {"ok": True, "match": ser}
+
+
+@triad_router.post("/matches/{match_id}/claim")
+async def triad_claim_trophy(
+    match_id: int,
+    body: ClaimTrophyRequest,
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    uid = auth_user["user_id"]
+    async with _get_match_lock(match_id):
+        m = await db.get_triad_match(match_id)
+        if not m:
+            raise HTTPException(status_code=404, detail="Match not found.")
+        if m["status"] == "completed":
+            return {"ok": True, "match": serialize_match_row(m)}
+        if m["status"] != "claiming":
+            raise HTTPException(status_code=400, detail="Match is not awaiting a Trophy Claim.")
+        if int(m.get("winner_id") or 0) != uid:
+            raise HTTPException(status_code=403, detail="Only the match winner can claim a card!")
+
+        settled = await db.settle_triad_match(
+            match_id,
+            chosen_trophy_instance_id=body.card_instance_id,
+        )
+        if not settled.get("ok"):
+            raise HTTPException(status_code=400, detail=settled.get("reason", "Claim failed."))
+
+        ser = serialize_match_row(settled["match"])
+        await room_hub.broadcast(match_id, {"type": "match_updated", "match": ser})
+        asyncio.create_task(announce_pvp_settlement(settled))
+        return {"ok": True, "match": ser, "stolen_card": settled.get("stolen_card")}
+
+
+@triad_router.post("/matches/{match_id}/forfeit")
+async def triad_forfeit_match(
+    match_id: int,
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    uid = auth_user["user_id"]
+    async with _get_match_lock(match_id):
+        m = await db.get_triad_match(match_id)
+        if not m:
+            raise HTTPException(status_code=404, detail="Match not found.")
+        if m["status"] != "active":
+            raise HTTPException(status_code=400, detail="Match is not active.")
+        if uid not in (int(m["challenger_id"]), int(m.get("opponent_id") or 0)):
+            raise HTTPException(status_code=403, detail="You are not in this match.")
+
+        state = (
+            json.loads(m["match_state"])
+            if isinstance(m["match_state"], str)
+            else dict(m["match_state"])
+        )
+        total_turns = int(state.get("total_turns_played") or 0)
+
+        # In PvP when >= 1 turn was played, enter `claiming` so the victor still picks their stolen card!
+        if m["mode"] == "pvp" and total_turns >= 1:
+            forfeit_side = "A" if uid == int(m["challenger_id"]) else "B"
+            winner_side = "B" if forfeit_side == "A" else "A"
+            winner_uid = (
+                int(m["challenger_id"]) if winner_side == "A" else int(m["opponent_id"])
+            )
+            state["turn_side"] = None
+            state["outcome"] = {
+                "winner_side": winner_side,
+                "is_draw": False,
+                "forfeited_by": forfeit_side,
+                "final_scores": state.get("scores") or {"A": 5, "B": 5},
+            }
+            updated = await db.save_triad_match_progress(
+                match_id,
+                state,
+                status="claiming",
+                winner_id=winner_uid,
+                is_draw=False,
+                turn_deadline_at=None,
+                claim_deadline_at=datetime.now(timezone.utc) + timedelta(seconds=CLAIM_TIMEOUT_SECONDS),
+            )
+            ser = serialize_match_row(updated)
+            await room_hub.broadcast(match_id, {"type": "match_updated", "match": ser})
+            return {"ok": True, "match": ser}
+
+        settled = await db.settle_triad_match(
+            match_id,
+            early_forfeit_user_id=uid,
+        )
+        ser = serialize_match_row(settled.get("match"))
+        await room_hub.broadcast(match_id, {"type": "match_updated", "match": ser})
+        if m["mode"] == "pvp":
+            asyncio.create_task(announce_pvp_settlement(settled))
+        return {"ok": True, "match": ser}
+
+
+@triad_router.websocket("/ws/matches/{match_id}")
+async def triad_match_websocket(
+    websocket: WebSocket,
+    match_id: int,
+    init_data: str | None = Query(default=None),
+):
+    try:
+        verify_telegram_init_data(init_data)
+    except HTTPException:
+        await websocket.close(code=4401)
+        return
+
+    await room_hub.connect(match_id, websocket)
+    try:
+        snap = await db.get_triad_match(match_id)
+        if snap:
+            await websocket.send_text(
+                json.dumps({"type": "match_updated", "match": serialize_match_row(snap)}, default=str)
+            )
+        while True:
+            msg = await websocket.receive_text()
+            if msg == "ping":
+                await websocket.send_text(json.dumps({"type": "pong"}))
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass
+    finally:
+        room_hub.disconnect(match_id, websocket)
