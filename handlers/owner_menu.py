@@ -77,6 +77,49 @@ async def _resolve_chat_id(input_str: str, context: CallbackContext) -> int | No
         return None
 
 
+def _is_bot_owner(user_id: int | None) -> bool:
+    import os
+
+    bot_owner_id_str = os.getenv("BOT_OWNER_ID")
+    bot_owner_id = int(bot_owner_id_str) if bot_owner_id_str and bot_owner_id_str.strip().lstrip("-").isdigit() else None
+    return bool(bot_owner_id is not None and user_id == bot_owner_id)
+
+
+def _is_image_gen_enabled(config) -> bool:
+    if not config or config.get("image_gen_enabled") is None:
+        return True
+    return bool(config.get("image_gen_enabled"))
+
+
+def _build_owner_main_menu(config, *, is_owner: bool) -> tuple[str, InlineKeyboardMarkup]:
+    img_on = _is_image_gen_enabled(config)
+    img_status_line = (
+        "🎨 **AI Image Generation & Editing:** `ENABLED` ✅"
+        if img_on
+        else "🎨 **AI Image Generation & Editing:** `DISABLED` 🚫"
+    )
+    keyboard = [
+        [InlineKeyboardButton("⚙️ Group & Channel", callback_data="group_menu")],
+        [InlineKeyboardButton("👥 Manage Channel Admins", callback_data="manage_channel_admins")],
+        [InlineKeyboardButton("🛑 Manage Blacklist", callback_data="manage_blacklist")],
+    ]
+    if is_owner:
+        toggle_label = (
+            "🎨 Image Generation: ON ✅ (Tap to Disable)"
+            if img_on
+            else "🎨 Image Generation: OFF 🚫 (Tap to Enable)"
+        )
+        keyboard.append([InlineKeyboardButton(toggle_label, callback_data="toggle_image_gen")])
+    keyboard.append([InlineKeyboardButton("📝 Draft Channel Post", callback_data="start_drafting")])
+
+    welcome_text = (
+        "👋 **Owner Menu**\n\n"
+        "Your bot is currently configured and active! Use the buttons below to manage settings.\n\n"
+        f"{img_status_line}"
+    )
+    return welcome_text, InlineKeyboardMarkup(keyboard)
+
+
 async def start(update: Update, context: CallbackContext) -> int:
     """Entry point for the owner. Checks DB and routes to either the setup wizard or the main menu."""
     if update.effective_chat.type != "private":
@@ -88,11 +131,9 @@ async def start(update: Update, context: CallbackContext) -> int:
         return ConversationHandler.END
 
     # Check owner/admin status securely
-    import os
-    bot_owner_id_str = os.getenv("BOT_OWNER_ID")
-    bot_owner_id = int(bot_owner_id_str) if bot_owner_id_str else None
     user_id = update.effective_user.id
-    is_allowed = (user_id == bot_owner_id)
+    is_owner = _is_bot_owner(user_id)
+    is_allowed = is_owner
     if not is_allowed:
         db_user = await db.get_user(user_id)
         if db_user and db_user.get("is_channel_admin"):
@@ -127,20 +168,7 @@ async def start(update: Update, context: CallbackContext) -> int:
         )
         return MAIN_GROUP
     else:
-        # Show main owner menu
-        keyboard = [
-            [InlineKeyboardButton("⚙️ Group & Channel", callback_data="group_menu")],
-            [InlineKeyboardButton("👥 Manage Channel Admins", callback_data="manage_channel_admins")],
-            [InlineKeyboardButton("🛑 Manage Blacklist", callback_data="manage_blacklist")],
-            [InlineKeyboardButton("📝 Draft Channel Post", callback_data="start_drafting")]
-        ]
-        reply_markup = InlineKeyboardMarkup(keyboard)
-
-        welcome_text = (
-            "👋 **Owner Menu**\n\n"
-            "Your bot is currently configured and active! Use the buttons below to manage settings."
-        )
-
+        welcome_text, reply_markup = _build_owner_main_menu(config, is_owner=is_owner)
         await update.message.reply_text(
             welcome_text, reply_markup=reply_markup, parse_mode="Markdown"
         )
@@ -179,19 +207,44 @@ async def back_to_main(update: Update, context: CallbackContext) -> int:
     query = update.callback_query
     await query.answer()
 
-    keyboard = [
-        [InlineKeyboardButton("⚙️ Group & Channel", callback_data="group_menu")],
-        [InlineKeyboardButton("👥 Manage Channel Admins", callback_data="manage_channel_admins")],
-        [InlineKeyboardButton("🛑 Manage Blacklist", callback_data="manage_blacklist")],
-        [InlineKeyboardButton("📝 Draft Channel Post", callback_data="start_drafting")]
-    ]
-    reply_markup = InlineKeyboardMarkup(keyboard)
+    config = await db.get_config()
+    is_owner = _is_bot_owner(update.effective_user.id if update.effective_user else None)
+    welcome_text, reply_markup = _build_owner_main_menu(config, is_owner=is_owner)
 
-    welcome_text = (
-        "👋 **Owner Menu**\n\n"
-        "Your bot is currently configured and active! Use the buttons below to manage settings."
+    await query.edit_message_text(
+        welcome_text, reply_markup=reply_markup, parse_mode="Markdown"
     )
+    return ConversationHandler.END
 
+
+async def toggle_image_gen(update: Update, context: CallbackContext) -> int:
+    """Toggle Nano Banana 3 image generation & editing tools on/off immediately from the Owner Menu."""
+    query = update.callback_query
+    user_id = update.effective_user.id if update.effective_user else None
+    if not _is_bot_owner(user_id):
+        await query.answer("Only the bot owner can toggle image generation.", show_alert=True)
+        return ConversationHandler.END
+
+    config = await db.get_config()
+    current_enabled = _is_image_gen_enabled(config)
+    new_enabled = not current_enabled
+
+    try:
+        await db.update_config(image_gen_enabled=new_enabled)
+    except Exception as e:
+        logger.error("Failed to toggle image_gen_enabled: %s", e)
+        await query.answer(f"Database update failed: {e}", show_alert=True)
+        return ConversationHandler.END
+
+    updated_config = await db.get_config()
+    toast = (
+        "🎨 Image generation & editing ENABLED."
+        if new_enabled
+        else "🚫 Image generation & editing DISABLED."
+    )
+    await query.answer(toast)
+
+    welcome_text, reply_markup = _build_owner_main_menu(updated_config, is_owner=True)
     await query.edit_message_text(
         welcome_text, reply_markup=reply_markup, parse_mode="Markdown"
     )
@@ -903,6 +956,7 @@ def get_config_conversation_handler() -> ConversationHandler:
             CommandHandler("start", start),
             CallbackQueryHandler(group_menu, pattern="^group_menu$"),
             CallbackQueryHandler(back_to_main, pattern="^back_main$"),
+            CallbackQueryHandler(toggle_image_gen, pattern="^toggle_image_gen$"),
             CallbackQueryHandler(check_permissions, pattern="^check_perms$"),
             CallbackQueryHandler(manage_channel_admins, pattern="^manage_channel_admins$"),
             CallbackQueryHandler(prompt_add_channel_admin, pattern="^add_channel_admin$"),

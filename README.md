@@ -2,7 +2,7 @@
 
 [@symmcitybot](https://t.me/symmcitybot) | [symm.city](https://symm.city)
 
-A powerful, modular Telegram bot designed for the **symm.city** community. Built with Python, `python-telegram-bot` (v22+), FastAPI, PostgreSQL (`asyncpg`), and Google Gemini (`gemini-4-hydrogen` for translations).
+A powerful, modular Telegram bot designed for the **symm.city** community. Built with Python, `python-telegram-bot` (v22+), FastAPI, PostgreSQL (`asyncpg` + `pgvector`), and Google Gemini (`gemini-3.5-flash-lite`, `gemini-nano-banana-3`, & `gemini-embedding-2`).
 
 ---
 
@@ -28,10 +28,17 @@ A powerful, modular Telegram bot designed for the **symm.city** community. Built
 - **Contests**: Admins can use `/setcontest` to define a specific date range for special events, trackable via `/contest` (`/event`).
 - **Mini-Games & Trivia**: Users can use `/steal` (`/s`, `/rob`, `/yoink`, `/heist`) to steal up to 25-100 CXP (1-hour cooldown), `/gamble <amount>` (`/g`, `/bet`, `/slots`, `/spin`) to play the 5-line CXP slot machine, or DM `/question` (`/trivia`, `/quiz`, `/q`) to host CXP trivia questions in the group (`/answer` / `/ans` / `/guess` / `/a`, `/cancel` / `/abort`).
 
+### 🤖 Continual-Memory AI & Image Studio (`/ask`, `/?`, & Direct Replies)
+- **Seamless Reply Conversations**: Members can use `/ask <prompt>` (or shortcuts `/?`, `/ai`, `/chat`, `/symm`, `/bot`), mention `@symmcitybot`, or simply reply directly to *anything* the bot says to chat naturally.
+- **Contextual Image Generation & Editing (`gemini-nano-banana-3`)**: No separate image commands needed — describe a scene to generate an image, or attach/reply/refer to any photo in chat to edit, restyle, combine, or inspect it across multiple turns.
+- **100-Message Floating Context Window**: Injects the ~100 most recent conversational messages from the group chat so `/ask` understands ongoing threads, jokes, and multi-turn replies.
+- **Continuous Long-Term Memory & Member Profiles**: Continuously digests group chat history into PostgreSQL (`group_chat_messages`, `user_memory_profiles`, `memory_documents`, `memory_keyword_index`, and `768`-dim `pgvector` embeddings via `gemini-embedding-2`), learning about members, projects, gear, and community lore over time.
+- **Agentic Archive Search**: Uses `gemini-3.5-flash-lite` via the Interactions API with live database tools (`search_chat_history`, `get_member_memories`, `remember_fact`, `generate_or_edit_image`, `inspect_chat_image`) plus core knowledge of symm's projects and community rules.
+
 ### 🌐 Translation & Internationalization
 - **Quick Translation**: Start or reply to a message with a language code command to instantly translate it (e.g. `/en`, `/es`, `/fr`, `/de`, `/it`, `/nl`, `/pt`, `/ru`, `/uk`, `/el`, `/sk`, `/tr`, `/fa`, `/id`, `/hi`, `/da`, `/ja`, `/ar`).
 - **Interactive Menu**: Reply to any message with `/translate` to open an inline button menu with language options.
-- **Smart Formatting**: Powered by `gemini-4-hydrogen`, preserving Telegram HTML tags and original author attribution.
+- **Smart Formatting**: Powered by `gemini-3.5-flash-lite`, preserving Telegram HTML tags and original author attribution.
 
 ### ⏰ Time Zone Management
 - **Check Times**: Easily check the exact time for a specific location (`/time London`), symm.city default (`/time`), or another user (`/time @username`).
@@ -43,7 +50,7 @@ A powerful, modular Telegram bot designed for the **symm.city** community. Built
 
 ### 👑 Owner DM Navigation Panel
 - **Setup Wizard**: When the bot owner first DMs the bot (`/start`), they are guided through an interactive setup process to link their main group, announcement channel, and admin topic.
-- **Bot Configuration**: Inline menu to change group mappings, customize the welcome message, rules, and verify bot permissions across chats.
+- **Bot Configuration**: Inline menu to change group mappings, customize the welcome message, rules, verify bot permissions across chats, and toggle Nano Banana 3 AI image generation & editing on or off on the fly.
 - **Channel Admin & Blacklist Management**: Add/remove authorized channel post authors and leaderboard blacklist entries.
 
 ---
@@ -51,9 +58,9 @@ A powerful, modular Telegram bot designed for the **symm.city** community. Built
 ## 🛠 Prerequisites
 
 - **Python 3.14+** & [Poetry](https://python-poetry.org/docs/#installation)
-- **PostgreSQL Database**
+- **PostgreSQL Database** (`pgvector` supported)
 - **Telegram Bot Token** (obtain from [@BotFather](https://t.me/BotFather))
-- **Google Gemini API Key** (for `gemini-4-hydrogen` translation features)
+- **Google Gemini API Key** (for `gemini-3.5-flash-lite` AI chat, continuous memory digestion, & translations, plus `gemini-nano-banana-3` image generation & editing)
 
 ---
 

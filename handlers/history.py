@@ -776,6 +776,7 @@ def build_cxp_history_report(
             "count": 0,
             "wins": 0,
             "losses": 0,
+            "pushes": 0,
             "wagered": 0,
             "best_win": 0,
         },
@@ -826,11 +827,13 @@ def build_cxp_history_report(
         bucket["count"] += 1
 
         if cat_key == "gamble":
-            if sub == "win" or d > 0:
+            if d > 0 or (d == 0 and sub == "win"):
                 bucket["wins"] += 1
                 if d > bucket["best_win"]:
                     bucket["best_win"] = d
-            elif sub == "loss" or d < 0:
+            elif d == 0 and sub == "push":
+                bucket["pushes"] += 1
+            elif d < 0 or sub in ("loss", "partial"):
                 bucket["losses"] += 1
             bucket["wagered"] += int(meta.get("bet") or abs(d))
         elif cat_key == "steal":
@@ -1387,8 +1390,9 @@ def format_history_caption_html(target_name: str, report: dict) -> str:
     if g["count"] > 0:
         won_str = f"+{g['gained']:,}" if g["gained"] > 0 else "0"
         lost_str = f"{g['lost']:,}" if g["lost"] < 0 else "0"
+        push_suffix = f"-{g['pushes']}P" if g.get("pushes", 0) > 0 else ""
         gamble_detail = (
-            f" <i>({won_str} won / {lost_str} lost • {g['wins']}W-{g['losses']}L)</i>"
+            f" <i>({won_str} won / {lost_str} lost • {g['wins']}W-{g['losses']}L{push_suffix})</i>"
         )
     else:
         gamble_detail = ""

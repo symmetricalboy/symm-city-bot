@@ -42,25 +42,36 @@ ANSWER_ALLOWED_RE = re.compile(r"^[a-zA-Z0-9 ]+$")
 # Slot machine symbols: (emoji, 3-of-a-kind multiplier, label)
 SLOT_SYMBOLS = [
     ("🍒", 1.5, "Cherries"),
-    ("🍋", 2.0, "Lemons"),
-    ("🍊", 2.5, "Oranges"),
-    ("🍇", 3.5, "Grapes"),
-    ("🔔", 5.0, "Bells"),
-    ("🍀", 8.0, "Clovers"),
-    ("💎", 14.0, "Diamonds"),
-    ("7️⃣", 25.0, "Jackpot Sevens"),
+    ("🍋", 1.75, "Lemons"),
+    ("🍊", 2.0, "Oranges"),
+    ("🍇", 2.5, "Grapes"),
+    ("🔔", 3.5, "Bells"),
+    ("🍀", 5.0, "Clovers"),
+    ("💎", 9.0, "Diamonds"),
+    ("7️⃣", 16.0, "Jackpot Sevens"),
 ]
 
 # Adjacent 2-of-a-kind multipliers on ANY of the 5 paylines (3 rows + 2 diagonals)
 LINE_PAIR_MULTIPLIERS = {
-    0: 1.15,  # 🍒🍒
-    6: 1.5,   # 💎💎
-    7: 2.0,   # 7️⃣7️⃣
+    0: 1.0,   # 🍒🍒 (push on single pair; profit when stacked)
+    1: 0.2,   # 🍋🍋 (partial save; stacks across lines)
+    2: 0.2,   # 🍊🍊 (partial save; stacks across lines)
+    3: 0.4,   # 🍇🍇 (partial save; stacks across lines)
+    4: 0.6,   # 🔔🔔 (60% save; stacks to push/profit)
+    5: 1.0,   # 🍀🍀 (push on single pair; profit when stacked)
+    6: 1.2,   # 💎💎
+    7: 1.6,   # 7️⃣7️⃣
 }
 
-SLOT_BASE_WEIGHTS = [21.0, 21.5, 19.5, 15.5, 10.5, 6.2, 3.6, 2.2]
-SLOT_HIGH_WEIGHTS = [20.0, 20.0, 18.0, 15.5, 11.5, 7.2, 4.6, 3.2]
-SLOT_ALIGN_WEIGHTS = [34.0, 27.0, 19.0, 11.0, 5.5, 2.2, 0.9, 0.4]
+# Non-adjacent ("split") 2-of-a-kind multipliers (col 1 == col 3, e.g. 🍊 │ 🍒 │ 🍊): 50% of adjacent pair
+LINE_SPLIT_PAIR_MULTIPLIERS = {
+    sym_idx: round(mult * 0.5, 4)
+    for sym_idx, mult in LINE_PAIR_MULTIPLIERS.items()
+}
+
+SLOT_BASE_WEIGHTS = [13.0, 19.8, 18.8, 16.4, 13.8, 9.3, 5.4, 3.5]
+SLOT_HIGH_WEIGHTS = [14.8, 18.0, 17.0, 15.8, 14.1, 10.1, 6.1, 4.1]
+SLOT_ALIGN_WEIGHTS = [34.0, 25.5, 18.8, 11.4, 5.6, 2.7, 1.3, 0.7]
 
 
 def _get_bot_owner_id() -> int | None:
@@ -260,17 +271,23 @@ def spin_slot_machine(bet: int) -> dict:
         [(0, 0), (1, 1), (2, 2)],  # Diagonal ↘
         [(0, 2), (1, 1), (2, 0)],  # Diagonal ↗
     ]
-    if random.random() < (0.05 + 0.11 * luck):
-        num_lines = 2 if random.random() < (0.18 + 0.24 * luck) else 1
+    if random.random() < (0.001 + 0.008 * luck):
+        num_lines = 2 if random.random() < (0.08 + 0.12 * luck) else 1
         sym = random.choices(range(len(SLOT_SYMBOLS)), weights=SLOT_ALIGN_WEIGHTS, k=1)[0]
-        for coords in random.sample(line_coords, k=num_lines):
-            saved = [reels[c][r] for c, r in coords]
-            for c, r in coords:
-                reels[c][r] = sym
-            # Revert if placing sym accidentally formed a vertical 3-in-a-column
-            if any(reels[c][0] == reels[c][1] == reels[c][2] for c, _ in coords):
-                for (c, r), old in zip(coords, saved):
-                    reels[c][r] = old
+        chosen_lines = random.sample(line_coords, k=num_lines)
+        forced_cells = {(c, r) for coords in chosen_lines for c, r in coords}
+        for c, r in forced_cells:
+            reels[c][r] = sym
+        # If placing sym formed a vertical 3-in-a-column, nudge an off-payline row in that column
+        # instead of reverting the forced winning payline.
+        for c in range(3):
+            if reels[c][0] == reels[c][1] == reels[c][2]:
+                off_rows = [r for r in range(3) if (c, r) not in forced_cells]
+                if off_rows:
+                    r_off = random.choice(off_rows)
+                    alt_syms = [s for s in range(len(SLOT_SYMBOLS)) if s != sym]
+                    alt_weights = [weights[s] for s in alt_syms]
+                    reels[c][r_off] = random.choices(alt_syms, weights=alt_weights, k=1)[0]
 
     # Convert reels[col][row] -> grid[row][col]
     grid_idx = [[reels[col][row] for col in range(3)] for row in range(3)]
@@ -304,11 +321,26 @@ def spin_slot_machine(bet: int) -> dict:
                 pair_mult = LINE_PAIR_MULTIPLIERS[pair_sym]
                 total_multiplier += pair_mult
                 winning_lines.append((f"{line_name} Pair", f"{emoji} {emoji}", pair_mult))
+            elif line_syms[0] == line_syms[2] and line_syms[0] in LINE_SPLIT_PAIR_MULTIPLIERS:
+                split_sym = line_syms[0]
+                emoji = SLOT_SYMBOLS[split_sym][0]
+                split_mult = LINE_SPLIT_PAIR_MULTIPLIERS[split_sym]
+                total_multiplier += split_mult
+                winning_lines.append((f"{line_name} Split Pair", f"{emoji} · {emoji}", split_mult))
 
-    if total_multiplier > 0:
+    total_multiplier = round(total_multiplier, 4)
+    if total_multiplier <= 0:
+        payout = 0
+    elif abs(total_multiplier - 1.0) < 1e-9:
+        payout = bet
+    elif total_multiplier > 1.0:
         payout = max(bet + 1, int(math.ceil(bet * total_multiplier)))
     else:
-        payout = 0
+        # Guarantee at least 1 CXP returned whenever any pair hits (even on a 1 CXP bet)
+        if bet == 1:
+            payout = 1
+        else:
+            payout = max(1, min(bet - 1, int(round(bet * total_multiplier))))
 
     return {
         "grid": grid_emoji,
@@ -376,13 +408,16 @@ async def gamble_cmd(update: Update, context: CallbackContext):
     if not context.args:
         help_text = (
             "🎰 <b>symm.city Slot Machine</b>\n\n"
-            "<b>Usage:</b> <code>/gamble &lt;amount&gt;</code> (e.g. <code>/gamble 50</code> — 1-hour cooldown)\n"
+            "<b>Usage:</b> <code>/gamble &lt;amount|all&gt;</code> (e.g. <code>/gamble 50</code> — 1-hour cooldown)\n"
             "<i>All 3 horizontal rows &amp; both diagonals pay out — and multiple winning lines stack! "
             "Higher bets unlock better symbol odds &amp; multi-line luck!</i>\n\n"
             "<b>3-in-a-Row Paytable (Any Row or Diagonal):</b>\n"
-            "🍒 <code>1.5x</code>  •  🍋 <code>2x</code>  •  🍊 <code>2.5x</code>  •  🍇 <code>3.5x</code>\n"
-            "🔔 <code>5x</code>  •  🍀 <code>8x</code>  •  💎 <code>14x</code>  •  7️⃣ <code>25x</code>\n"
-            "<i>Adjacent pairs of</i> 🍒 <i>(1.15x),</i> 💎 <i>(1.5x), or</i> 7️⃣ <i>(2x) on any row or diagonal also pay out!</i>"
+            "🍒 <code>1.5x</code>  •  🍋 <code>1.75x</code>  •  🍊 <code>2x</code>  •  🍇 <code>2.5x</code>\n"
+            "🔔 <code>3.5x</code>  •  🍀 <code>5x</code>  •  💎 <code>9x</code>  •  7️⃣ <code>16x</code>\n\n"
+            "<b>Adjacent Pair Paytable (Any Row or Diagonal):</b>\n"
+            "🍋 <code>0.2x</code>  •  🍊 <code>0.2x</code>  •  🍇 <code>0.4x</code>  •  🔔 <code>0.6x</code>\n"
+            "🍒 <code>1x</code>  •  🍀 <code>1x</code>  •  💎 <code>1.2x</code>  •  7️⃣ <code>1.6x</code>\n"
+            "<i>Split pairs (<code>X │ · │ X</code>) on any row or diagonal also pay <b>50%</b> of the pair rate!</i>"
         )
         await context.bot.send_message(
             chat_id=update.effective_chat.id,
@@ -518,18 +553,37 @@ async def gamble_cmd(update: Update, context: CallbackContext):
             for line_name, icons, mult in winning_lines
         )
         total_mult_str = _format_multiplier(round(spin["total_multiplier"], 4))
-        if spin["total_multiplier"] >= 14.0:
-            header = "🚨 <b>JACKPOT!! SYMM SLOTS</b> 🚨"
-        elif len(winning_lines) >= 2:
-            header = f"🎰 <b>SYMM SLOTS — {len(winning_lines)}x MULTI-LINE WIN!</b> 🎰"
-        else:
-            header = "🎰 <b>SYMM SLOTS — WINNER!</b> 🎰"
-
         multi_note = (
             f"🔥 <b>Combined Multiplier:</b> <code>{total_mult_str}</code> ({len(winning_lines)} winning lines!)\n"
             if len(winning_lines) >= 2
             else ""
         )
+
+        if net_delta > 0:
+            if spin["total_multiplier"] >= 14.0:
+                header = "🚨 <b>JACKPOT!! SYMM SLOTS</b> 🚨"
+            elif len(winning_lines) >= 2:
+                header = f"🎰 <b>SYMM SLOTS — {len(winning_lines)}x MULTI-LINE WIN!</b> 🎰"
+            else:
+                header = "🎰 <b>SYMM SLOTS — WINNER!</b> 🎰"
+            outcome_line = (
+                f"🏆 <b>Payout:</b> <code>{payout:,} CXP</code> (Net: <code>+{net_delta:,} CXP</code>)\n"
+            )
+        elif net_delta == 0:
+            header = (
+                f"🎰 <b>SYMM SLOTS — {len(winning_lines)}x MULTI-LINE PUSH!</b> 🎰"
+                if len(winning_lines) >= 2
+                else "🎰 <b>SYMM SLOTS — PUSH!</b> 🎰"
+            )
+            outcome_line = (
+                f"🔄 <b>Push!</b> Bet returned: <code>{payout:,} CXP</code> (Net: <code>0 CXP</code>)\n"
+            )
+        else:
+            header = "🎰 <b>SYMM SLOTS — PARTIAL SAVE!</b> 🎰"
+            outcome_line = (
+                f"🛟 <b>Partial Return:</b> <code>{payout:,} CXP</code> (Net: <code>{net_delta:,} CXP</code>)\n"
+            )
+
         msg = (
             f"{header}\n"
             f"👤 <b>{safe_name}</b> bet <code>{bet:,} CXP</code>\n"
@@ -538,7 +592,7 @@ async def gamble_cmd(update: Update, context: CallbackContext):
             f"━━━━━━━━━\n"
             f"{lines_summary}\n\n"
             f"{multi_note}"
-            f"🏆 <b>Payout:</b> <code>{payout:,} CXP</code> (Net: <code>+{net_delta:,} CXP</code>)\n"
+            f"{outcome_line}"
             f"💰 <b>Balance:</b> <code>{new_cxp:,} CXP</code>"
         )
     else:

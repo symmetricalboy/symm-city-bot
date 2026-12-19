@@ -15,3 +15,4 @@ dist-ssr/
 .vscode/
 training-data/
 chat export*/
+chat-history/
