@@ -417,17 +417,18 @@ export function DuelBoardView({
           </div>
           <div className="player-hand-row">
             {myHand.map((card) => (
-              <TriadCardView
-                key={card.instance_id}
-                card={card}
-                ownerSide={mySide}
-                mySide={mySide}
-                selected={selectedCardId === card.instance_id}
-                onClick={() => {
-                  triggerHaptic('select')
-                  setSelectedCardId(card.instance_id)
-                }}
-              />
+              <div key={card.instance_id} className="deck-slot-cell">
+                <TriadCardView
+                  card={card}
+                  ownerSide={mySide}
+                  mySide={mySide}
+                  selected={selectedCardId === card.instance_id}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setSelectedCardId(card.instance_id)
+                  }}
+                />
+              </div>
             ))}
           </div>
         </div>

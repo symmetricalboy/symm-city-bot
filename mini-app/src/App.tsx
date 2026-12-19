@@ -316,7 +316,7 @@ export function App() {
     }
   }
 
-  const handleSwapDeckCard = async (newInstanceId: number) => {
+  const handleSwapDeckCard = async (newInstanceId: number, explicitSlot?: number) => {
     if (!boot) return
     const cur = [...boot.profile.deck_card_ids]
     if (cur.includes(newInstanceId)) {
@@ -324,7 +324,22 @@ export function App() {
       setSelectedDeckSlot(selectedDeckSlot === idx ? null : idx)
       return
     }
-    const slot = selectedDeckSlot !== null ? selectedDeckSlot : 4
+    let slot = explicitSlot ?? selectedDeckSlot
+    if (slot === null || slot === undefined) {
+      // Replace the weakest currently-equipped slot by default
+      let weakestIdx = 4
+      let weakestScore = Infinity
+      cur.forEach((cid, i) => {
+        const ow = ownedById.get(cid)
+        const ct = ow ? catalogByKey.get(ow.card_key) : null
+        const sc = (ct?.rarity ?? 0) * 100 + (ct?.stat_sum ?? 0)
+        if (sc <= weakestScore) {
+          weakestScore = sc
+          weakestIdx = i
+        }
+      })
+      slot = weakestIdx
+    }
     cur[slot] = newInstanceId
     try {
       setBusyAction(true)
@@ -1213,7 +1228,6 @@ export function App() {
                           disabled={busyAction}
                           onClick={() => {
                             setInspectedOwned(null)
-                            setSelectedDeckSlot(4)
                             void handleSwapDeckCard(inst.instance_id)
                           }}
                         >
