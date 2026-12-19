@@ -514,16 +514,16 @@ def main() -> None:
         await application.initialize()
         await application.start()
 
-        # Set DM persistent WebApp menu button ("🃏 Symm Triad") automatically
+        # Keep DM persistent WebApp menu button on the generic "Open" label
         try:
             await application.bot.set_chat_menu_button(
                 menu_button=MenuButtonWebApp(
-                    text="🃏 Symm Triad",
+                    text="Open",
                     web_app=WebAppInfo(url=get_mini_app_url()),
                 )
             )
         except Exception as menu_err:
-            logger.warning("Could not configure Symm Triad chat menu button: %s", menu_err)
+            logger.warning("Could not configure WebApp chat menu button: %s", menu_err)
 
         using_polling = True
         if PUBLIC_DOMAIN:

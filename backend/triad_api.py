@@ -69,17 +69,15 @@ def build_mini_app_launch_url(match_id: int | None = None) -> str:
 
 def build_group_deep_link(bot_username: str | None, match_id: int | None = None) -> str:
     """
-    Build a clickable link safe for group-chat InlineKeyboardButtons (where `web_app=` is disallowed by Telegram).
-    If `MINI_APP_SHORT_NAME` is configured via @BotFather `/newapp`, uses direct Mini App link;
-    otherwise uses universal `?start=triad_<match_id>` bot deep-link requiring zero BotFather setup!
+    Build a 1-click Main Mini App direct link (`?startapp=...`) safe for group-chat InlineKeyboardButtons,
+    opening the Mini App sheet directly over the group chat without redirecting users to bot DMs!
     """
     uname = (bot_username or "symmcitybot").lstrip("@")
+    param = f"match_{int(match_id)}" if match_id else "triad"
     short_name = (os.getenv("MINI_APP_SHORT_NAME") or "").strip().strip("/")
     if short_name:
-        param = f"match_{int(match_id)}" if match_id else "arena"
         return f"https://t.me/{uname}/{short_name}?startapp={param}"
-    param = f"triad_{int(match_id)}" if match_id else "triad"
-    return f"https://t.me/{uname}?start={param}"
+    return f"https://t.me/{uname}?startapp={param}"
 
 
 def _get_match_lock(match_id: int) -> asyncio.Lock:
