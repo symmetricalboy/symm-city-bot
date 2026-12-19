@@ -238,11 +238,36 @@ dialog::backdrop {
   text-align: center;
 }
 
+.hud-back-btn {
+  flex: none;
+  border: 1px solid var(--card-border);
+  background: var(--elevated-bg);
+  color: var(--text-primary);
+  border-radius: 0.65rem;
+  padding: 0.36rem 0.62rem;
+  font-size: 0.75rem;
+  font-weight: 800;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.hud-back-btn:active {
+  transform: scale(0.97);
+}
+
+.hud-title-block {
+  min-inline-size: 0;
+}
+
 .main-scroll-area {
   flex: 1;
   inline-size: 100%;
   min-inline-size: 0;
   padding: 0.7rem 0.65rem calc(4.8rem + env(safe-area-inset-bottom));
+}
+
+.main-scroll-area.main-scroll-no-tabs {
+  padding-bottom: calc(1.1rem + env(safe-area-inset-bottom));
 }
 
 .main-scroll-area.duel-viewport-main {
@@ -1813,7 +1838,172 @@ div.triad-card {
   max-inline-size: 32rem;
   margin: 0 auto;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+/* =====================================================================
+   ROOT HOME HUB — LARGE SECTION CARDS (MODERN WEB GUIDANCE CARD PATTERN)
+   ===================================================================== */
+.hub-home-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+  padding-top: 0.15rem;
+}
+
+.hub-section-card {
+  position: relative;
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.72rem;
+  padding: 1.15rem 1.1rem;
+  border-radius: 1.15rem;
+  background: var(--card-bg);
+  border: 1.5px solid var(--card-border);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.16);
+  transition:
+    border-color 0.16s ease,
+    transform 0.14s ease,
+    box-shadow 0.16s ease;
+}
+
+.hub-card-games {
+  background: radial-gradient(
+    circle at 95% 10%,
+    rgba(34, 211, 238, 0.15),
+    var(--card-bg) 62%
+  );
+  border-color: color-mix(in srgb, #22d3ee 36%, var(--card-border));
+}
+
+.hub-card-graphs {
+  background: radial-gradient(
+    circle at 95% 10%,
+    rgba(52, 211, 153, 0.15),
+    var(--card-bg) 62%
+  );
+  border-color: color-mix(in srgb, #34d399 36%, var(--card-border));
+}
+
+.hub-card-leaderboards {
+  background: radial-gradient(
+    circle at 95% 10%,
+    rgba(251, 191, 36, 0.16),
+    var(--card-bg) 62%
+  );
+  border-color: color-mix(in srgb, #fbbf24 38%, var(--card-border));
+}
+
+.hub-section-card:has(.hub-stretched-btn:hover) {
+  border-color: var(--accent);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.24);
+}
+
+.hub-section-card:has(.hub-stretched-btn:active) {
+  transform: scale(0.988);
+}
+
+.hub-section-card:has(.hub-stretched-btn:focus-visible) {
+  outline: 2.5px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.hub-card-header {
+  display: grid;
+  grid-template-columns: 3.35rem minmax(0, 1fr);
+  gap: 0.85rem;
+  align-items: center;
+}
+
+.hub-card-orb {
+  inline-size: 3.35rem;
+  block-size: 3.35rem;
+  border-radius: 0.95rem;
+  background: var(--elevated-bg);
+  border: 1px solid var(--card-border);
+  display: grid;
+  place-items: center;
+  font-size: 1.75rem;
+}
+
+.hub-card-heading-wrap {
+  display: grid;
+  gap: 0.18rem;
+  min-inline-size: 0;
+}
+
+.hub-card-title {
+  margin: 0;
+  font-size: 1.22rem;
+  font-weight: 850;
+  letter-spacing: -0.015em;
+}
+
+.hub-stretched-btn {
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.hub-stretched-btn:focus-visible {
+  outline: none;
+}
+
+.hub-stretched-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.hub-chevron {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.hub-card-tagline {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 750;
+  color: var(--accent);
+}
+
+.hub-card-desc {
+  margin: 0;
+  font-size: 0.83rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.hub-card-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.42rem;
+}
+
+.hub-card-chips span {
+  padding: 0.24rem 0.56rem;
+  border-radius: 999px;
+  background: var(--elevated-bg);
+  border: 1px solid var(--card-border);
+  font-size: 0.71rem;
+  font-weight: 750;
+  color: var(--text-primary);
+}
+
+.community-source-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
 }
 
 .hud-cxp-btn {

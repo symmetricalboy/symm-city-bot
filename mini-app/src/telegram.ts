@@ -13,6 +13,14 @@ export interface TelegramHapticFeedback {
   selectionChanged: () => void
 }
 
+export interface TelegramBackButton {
+  isVisible: boolean
+  show: () => void
+  hide: () => void
+  onClick: (callback: () => void) => void
+  offClick: (callback: () => void) => void
+}
+
 export interface TelegramWebApp {
   initData: string
   initDataUnsafe: {
@@ -25,6 +33,7 @@ export interface TelegramWebApp {
   themeParams: Record<string, string | undefined>
   isExpanded: boolean
   HapticFeedback?: TelegramHapticFeedback
+  BackButton?: TelegramBackButton
   ready: () => void
   expand: () => void
   close: () => void

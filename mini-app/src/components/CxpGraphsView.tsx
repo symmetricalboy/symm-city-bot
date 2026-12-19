@@ -9,6 +9,8 @@ import type {
   CxpUserHistorySeries,
 } from '../types'
 
+export type CxpGraphsTab = 'balance' | 'race' | 'daily' | 'sources'
+
 export const SERIES_PALETTE = [
   '#22d3ee', // Cyan
   '#34d399', // Emerald
@@ -46,9 +48,8 @@ const ALL_CATEGORY_KEYS: CxpCategoryKey[] = [
   'legacy',
 ]
 
-type ChartMode = 'balance' | 'race' | 'pct' | 'daily' | 'sources'
-
 interface CxpGraphsViewProps {
+  activePage: CxpGraphsTab
   myUserId: number
   comparedUserIds: number[]
   onChangeComparedUserIds: (ids: number[]) => void
@@ -103,6 +104,7 @@ function symlog(val: number): number {
 }
 
 export function CxpGraphsView({
+  activePage,
   myUserId,
   comparedUserIds,
   onChangeComparedUserIds,
@@ -122,7 +124,8 @@ export function CxpGraphsView({
     new Date().toISOString().slice(0, 10),
   )
 
-  const [chartMode, setChartMode] = useState<ChartMode>('balance')
+  // Balance page sub-mode: absolute CXP balance vs % growth
+  const [balanceMetric, setBalanceMetric] = useState<'balance' | 'pct'>('balance')
   const [useLogScale, setUseLogScale] = useState(false)
   const [stepCurve, setStepCurve] = useState(false)
   const [showAreaFill, setShowAreaFill] = useState(true)
@@ -143,6 +146,11 @@ export function CxpGraphsView({
 
   const [scrubFraction, setScrubFraction] = useState<number | null>(null)
   const svgRef = useRef<SVGSVGElement | null>(null)
+
+  // Clear scrub crosshair when switching bottom tabs
+  useEffect(() => {
+    setScrubFraction(null)
+  }, [activePage])
 
   const loadHistory = useCallback(
     async (opts?: { preset?: 'me_top3' | 'top5' | 'rivals'; overrideIds?: number[] }) => {
@@ -175,7 +183,6 @@ export function CxpGraphsView({
     void loadHistory()
   }, [loadHistory])
 
-  // Auto-switch to Relative Race when comparing 2+ users with >10x balance gap on first multi-add
   const toggleCategory = (cat: CxpCategoryKey) => {
     triggerHaptic('select')
     setEnabledCats((prev) => {
@@ -198,9 +205,6 @@ export function CxpGraphsView({
       }
       return new Set([cat])
     })
-    if (chartMode === 'balance') {
-      setChartMode('race')
-    }
   }
 
   const filteredDirectory = useMemo(() => {
@@ -227,7 +231,10 @@ export function CxpGraphsView({
     }
   }
 
-  // Build plotted curves for line modes ('balance' | 'race' | 'pct')
+  // Active line mode depends on which bottom tab we're viewing ('balance' vs 'race')
+  const effectiveLineMode: 'balance' | 'pct' | 'race' =
+    activePage === 'race' ? 'race' : balanceMetric
+
   const linePlotData = useMemo(() => {
     if (!payload || payload.series.length === 0) return null
     const minT = payload.min_ts
@@ -237,8 +244,7 @@ export function CxpGraphsView({
       const color = SERIES_PALETTE[idx % SERIES_PALETTE.length]
       let pts: Array<{ t: number; v: number }> = []
 
-      if (chartMode === 'race' && !allCatsEnabled) {
-        // Reconstruct filtered-source cumulative net curve from daily_series!
+      if (effectiveLineMode === 'race' && !allCatsEnabled) {
         let cum = 0
         pts.push({ t: minT, v: 0 })
         for (const day of s.daily_series) {
@@ -259,8 +265,8 @@ export function CxpGraphsView({
         const startB = s.summary.start_balance
         pts = s.trajectory.map((pt) => {
           let val = pt.b
-          if (chartMode === 'race') val = pt.d
-          else if (chartMode === 'pct') {
+          if (effectiveLineMode === 'race') val = pt.d
+          else if (effectiveLineMode === 'pct') {
             val = startB > 0 ? ((pt.b - startB) / startB) * 100 : pt.d > 0 ? 100 : 0
           }
           return { t: pt.t, v: val }
@@ -281,13 +287,14 @@ export function CxpGraphsView({
       rawMinV = 0
       rawMaxV = 100
     }
-    if (chartMode === 'race' || chartMode === 'pct') {
+    if (effectiveLineMode === 'race' || effectiveLineMode === 'pct') {
       rawMinV = Math.min(rawMinV, 0)
       rawMaxV = Math.max(rawMaxV, 0)
     }
     if (rawMaxV === rawMinV) {
       rawMaxV += 50
-      rawMinV = chartMode === 'balance' ? Math.max(0, rawMinV - 50) : rawMinV - 50
+      rawMinV =
+        effectiveLineMode === 'balance' ? Math.max(0, rawMinV - 50) : rawMinV - 50
     }
 
     const mapYValue = (v: number) => (useLogScale ? symlog(v) : v)
@@ -305,9 +312,8 @@ export function CxpGraphsView({
       mapYValue,
       curves,
     }
-  }, [payload, chartMode, allCatsEnabled, enabledCats, useLogScale])
+  }, [payload, effectiveLineMode, allCatsEnabled, enabledCats, useLogScale])
 
-  // Build daily bar chart data across all compared users & active categories
   const dailyBarData = useMemo(() => {
     if (!payload || payload.series.length === 0) return []
     const allDatesSet = new Set<string>()
@@ -354,7 +360,6 @@ export function CxpGraphsView({
     const svg = svgRef.current
     if (!svg) return
     const rect = svg.getBoundingClientRect()
-    // Plot area inside viewBox 0..600 is x = 56..586
     const plotLeft = rect.left + (56 / 600) * rect.width
     const plotWidth = ((586 - 56) / 600) * rect.width
     const frac = Math.max(0, Math.min(1, (clientX - plotLeft) / Math.max(1, plotWidth)))
@@ -374,14 +379,392 @@ export function CxpGraphsView({
     ['custom', '📅 Custom'],
   ]
 
+  const renderSourceFilterBar = () => (
+    <div className="control-group-block">
+      <div className="row-between">
+        <span className="control-group-label">
+          Filter CXP Sources (tap to toggle, double-tap to solo):
+        </span>
+        {!allCatsEnabled && (
+          <button
+            type="button"
+            className="btn-text"
+            onClick={() => setEnabledCats(new Set(ALL_CATEGORY_KEYS))}
+          >
+            Reset All
+          </button>
+        )}
+      </div>
+      <div className="filter-scroll-row">
+        {ALL_CATEGORY_KEYS.map((ck) => {
+          const meta = CATEGORY_META[ck]
+          const on = enabledCats.has(ck)
+          return (
+            <button
+              key={ck}
+              type="button"
+              aria-pressed={on}
+              className={`mini-filter-btn ${on ? 'active' : ''}`}
+              onClick={() => toggleCategory(ck)}
+              onDoubleClick={() => soloCategory(ck)}
+            >
+              {meta.icon} {meta.short}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+
+  const renderLineChartStage = () => {
+    if (!linePlotData) return null
+    const spanMs = linePlotData.maxT - linePlotData.minT
+    const activeTs =
+      scrubFraction !== null
+        ? linePlotData.minT + scrubFraction * spanMs
+        : linePlotData.maxT
+
+    return (
+      <div className="chart-canvas-box">
+        <div className="chart-scrub-readout">
+          <span className="scrub-date-tag">
+            {scrubFraction !== null
+              ? `📍 ${new Date(activeTs).toLocaleString([], {
+                  month: 'short',
+                  day: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}`
+              : 'Touch / drag chart to inspect any moment:'}
+          </span>
+          <div className="scrub-values-wrap">
+            {linePlotData.curves.map((c) => {
+              const val = sampleSeriesAt(c.pts, activeTs, stepCurve)
+              const formatted =
+                effectiveLineMode === 'pct'
+                  ? `${val >= 0 ? '+' : ''}${val.toFixed(1)}%`
+                  : formatCompactCxp(val, effectiveLineMode === 'race')
+              return (
+                <span
+                  key={c.series.user.user_id}
+                  className="scrub-val-pill"
+                  style={{ color: c.color }}
+                >
+                  ● {c.series.user.display_name}: <strong>{formatted}</strong>
+                </span>
+              )
+            })}
+          </div>
+        </div>
+
+        <svg
+          ref={svgRef}
+          className="cxp-line-svg"
+          viewBox="0 0 600 285"
+          role="img"
+          aria-label={`CXP ${effectiveLineMode} comparison chart for ${linePlotData.curves
+            .map((c) => c.series.user.display_name)
+            .join(', ')}`}
+          onPointerDown={(e) => handlePointerScrub(e.clientX)}
+          onPointerMove={(e) => {
+            if (e.buttons > 0 || e.pointerType === 'mouse') {
+              handlePointerScrub(e.clientX)
+            }
+          }}
+          onPointerLeave={() => setScrubFraction(null)}
+        >
+          {(() => {
+            const L = 56
+            const R = 586
+            const T = 18
+            const B = 248
+            const W = R - L
+            const H = B - T
+            const { minT, maxT, yMin, yMax, rawMinV, rawMaxV, mapYValue, curves } =
+              linePlotData
+            const spanT = Math.max(1, maxT - minT)
+            const spanY = Math.max(1e-6, yMax - yMin)
+
+            const toX = (ts: number) => L + ((ts - minT) / spanT) * W
+            const toY = (val: number) => B - ((mapYValue(val) - yMin) / spanY) * H
+
+            const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => {
+              const rawVal = rawMinV + f * (rawMaxV - rawMinV)
+              return {
+                val: rawVal,
+                y: useLogScale ? B - f * H : toY(rawVal),
+              }
+            })
+
+            const zeroY =
+              (effectiveLineMode === 'race' || effectiveLineMode === 'pct') &&
+              rawMinV <= 0 &&
+              rawMaxV >= 0
+                ? toY(0)
+                : null
+
+            const xTicks = [0, 0.33, 0.67, 1].map((f) => ({
+              ts: minT + f * spanT,
+              x: L + f * W,
+            }))
+
+            const scrubTs =
+              scrubFraction !== null ? minT + scrubFraction * spanT : null
+            const scrubX = scrubTs !== null ? toX(scrubTs) : null
+
+            return (
+              <>
+                {yTicks.map((tk, i) => (
+                  <g key={i}>
+                    <line
+                      x1={L}
+                      y1={tk.y}
+                      x2={R}
+                      y2={tk.y}
+                      stroke="rgba(148, 163, 184, 0.14)"
+                      strokeDasharray="3 4"
+                    />
+                    <text
+                      x={L - 6}
+                      y={tk.y + 4}
+                      textAnchor="end"
+                      className="svg-axis-label"
+                    >
+                      {useLogScale
+                        ? i === 0
+                          ? formatCompactCxp(rawMinV)
+                          : i === 4
+                            ? formatCompactCxp(rawMaxV)
+                            : ''
+                        : effectiveLineMode === 'pct'
+                          ? `${tk.val >= 0 ? '+' : ''}${Math.round(tk.val)}%`
+                          : formatCompactCxp(tk.val, effectiveLineMode === 'race')}
+                    </text>
+                  </g>
+                ))}
+
+                {zeroY !== null && (
+                  <line
+                    x1={L}
+                    y1={zeroY}
+                    x2={R}
+                    y2={zeroY}
+                    stroke="rgba(255, 255, 255, 0.35)"
+                    strokeWidth="1.2"
+                  />
+                )}
+
+                {xTicks.map((xt, i) => (
+                  <text
+                    key={i}
+                    x={xt.x}
+                    y={272}
+                    textAnchor={
+                      i === 0 ? 'start' : i === xTicks.length - 1 ? 'end' : 'middle'
+                    }
+                    className="svg-axis-label"
+                  >
+                    {formatShortDate(xt.ts, spanT)}
+                  </text>
+                ))}
+
+                {curves.map((c) => {
+                  if (c.pts.length === 0) return null
+                  const coords: Array<[number, number]> = []
+                  c.pts.forEach((p, idx) => {
+                    const px = toX(p.t)
+                    const py = toY(p.v)
+                    if (stepCurve && idx > 0) {
+                      const prevY = coords[coords.length - 1][1]
+                      coords.push([px, prevY])
+                    }
+                    coords.push([px, py])
+                  })
+
+                  const linePath = coords
+                    .map(
+                      ([px, py], idx) =>
+                        `${idx === 0 ? 'M' : 'L'} ${px.toFixed(1)} ${py.toFixed(1)}`,
+                    )
+                    .join(' ')
+
+                  const baseLineY = zeroY !== null ? zeroY : B
+                  const areaPath = `${linePath} L ${coords[
+                    coords.length - 1
+                  ][0].toFixed(1)} ${baseLineY.toFixed(1)} L ${coords[0][0].toFixed(
+                    1,
+                  )} ${baseLineY.toFixed(1)} Z`
+
+                  const hiPt =
+                    showPeakPins && effectiveLineMode === 'balance'
+                      ? c.pts.reduce((acc, p) => (p.v > acc.v ? p : acc), c.pts[0])
+                      : null
+                  const loPt =
+                    showPeakPins &&
+                    effectiveLineMode === 'balance' &&
+                    curves.length <= 2
+                      ? c.pts.reduce((acc, p) => (p.v < acc.v ? p : acc), c.pts[0])
+                      : null
+
+                  return (
+                    <g key={c.series.user.user_id}>
+                      {showAreaFill && (
+                        <path
+                          d={areaPath}
+                          fill={c.color}
+                          fillOpacity={curves.length === 1 ? 0.17 : 0.08}
+                        />
+                      )}
+                      <path
+                        d={linePath}
+                        fill="none"
+                        stroke={c.color}
+                        strokeWidth={curves.length === 1 ? 2.6 : 2.2}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                      />
+                      {hiPt && (
+                        <circle
+                          cx={toX(hiPt.t)}
+                          cy={toY(hiPt.v)}
+                          r="3.6"
+                          fill={c.color}
+                          stroke="#090d16"
+                          strokeWidth="1.2"
+                        />
+                      )}
+                      {loPt && loPt.v !== hiPt?.v && (
+                        <circle
+                          cx={toX(loPt.t)}
+                          cy={toY(loPt.v)}
+                          r="3.2"
+                          fill="#090d16"
+                          stroke={c.color}
+                          strokeWidth="1.5"
+                        />
+                      )}
+                    </g>
+                  )
+                })}
+
+                {scrubX !== null && scrubTs !== null && (
+                  <g>
+                    <line
+                      x1={scrubX}
+                      y1={T}
+                      x2={scrubX}
+                      y2={B}
+                      stroke="rgba(255, 255, 255, 0.55)"
+                      strokeWidth="1.2"
+                      strokeDasharray="3 3"
+                    />
+                    {curves.map((c) => {
+                      const val = sampleSeriesAt(c.pts, scrubTs, stepCurve)
+                      return (
+                        <circle
+                          key={c.series.user.user_id}
+                          cx={scrubX}
+                          cy={toY(val)}
+                          r="4.6"
+                          fill={c.color}
+                          stroke="#ffffff"
+                          strokeWidth="1.6"
+                        />
+                      )
+                    })}
+                  </g>
+                )}
+              </>
+            )
+          })()}
+        </svg>
+      </div>
+    )
+  }
+
+  const renderComparisonSummaryCards = () => {
+    if (!payload || payload.series.length === 0) return null
+    return (
+      <section className="panel-card">
+        <h3 className="sub-heading">📋 Period Comparison ({payload.window_label})</h3>
+        <div className="compare-summary-grid">
+          {payload.series.map((s: CxpUserHistorySeries, idx: number) => {
+            const color = SERIES_PALETTE[idx % SERIES_PALETTE.length]
+            const bestCat = ALL_CATEGORY_KEYS.map(
+              (k) => [k, s.categories[k]?.net ?? 0] as const,
+            ).sort((a, b) => b[1] - a[1])[0]
+            const worstCat = ALL_CATEGORY_KEYS.map(
+              (k) => [k, s.categories[k]?.net ?? 0] as const,
+            ).sort((a, b) => a[1] - b[1])[0]
+
+            return (
+              <div
+                key={s.user.user_id}
+                className="compare-user-stat-card"
+                style={{ borderTop: `3px solid ${color}` }}
+              >
+                <div className="row-between">
+                  <strong className="cmp-name" style={{ color }}>
+                    {s.user.display_name}
+                  </strong>
+                  <span className="muted-tag">Lvl {s.user.level}</span>
+                </div>
+                <div className="cmp-balance-big">
+                  {s.user.current_cxp.toLocaleString()} CXP
+                </div>
+                <div
+                  className={`cmp-delta-line ${
+                    s.summary.net_change > 0
+                      ? 'pos-txt'
+                      : s.summary.net_change < 0
+                        ? 'neg-txt'
+                        : ''
+                  }`}
+                >
+                  {formatCompactCxp(s.summary.net_change, true)} (
+                  {s.summary.pct_change >= 0 ? '+' : ''}
+                  {s.summary.pct_change}%)
+                </div>
+                <div className="cmp-hi-lo">
+                  <span>▲ {formatCompactCxp(s.summary.high_balance)}</span>
+                  <span>▼ {formatCompactCxp(s.summary.low_balance)}</span>
+                  <span>⚡ {s.summary.event_count}</span>
+                </div>
+                <div className="cmp-sources-mini">
+                  {bestCat && bestCat[1] > 0 && (
+                    <span className="pos-txt">
+                      Top: {CATEGORY_META[bestCat[0]].icon}{' '}
+                      {formatCompactCxp(bestCat[1], true)}
+                    </span>
+                  )}
+                  {worstCat && worstCat[1] < 0 && (
+                    <span className="neg-txt">
+                      Leak: {CATEGORY_META[worstCat[0]].icon}{' '}
+                      {formatCompactCxp(worstCat[1], true)}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+    )
+  }
+
   return (
     <div className="tab-panel-inner">
-      {/* 1. Compared Users & Quick Presets Card */}
+      {/* Shared Top Control Card: Plotted Members & Timeframe */}
       <section className="panel-card">
         <div className="row-between">
           <div>
-            <span className="pill-badge">Up to 6 Users • Head-to-Head</span>
-            <h2 className="section-heading">📈 CXP History &amp; Compare</h2>
+            <span className="pill-badge">Compare 1–6 Members</span>
+            <h2 className="section-heading">
+              {activePage === 'balance' && '📈 Balance & Growth'}
+              {activePage === 'race' && '🏁 Net CXP Race (Δ 0)'}
+              {activePage === 'daily' && '📊 Daily Activity Bars'}
+              {activePage === 'sources' && '🧩 CXP Economy Sources'}
+            </h2>
           </div>
           <button
             type="button"
@@ -392,11 +775,11 @@ export function CxpGraphsView({
               setShowPicker((v) => !v)
             }}
           >
-            {showPicker ? '✕ Done' : '➕ Add / Search User'}
+            {showPicker ? '✕ Done' : '➕ Add User'}
           </button>
         </div>
 
-        {/* Quick Preset Pills */}
+        {/* Presets */}
         <div className="filter-scroll-row">
           <button
             type="button"
@@ -473,7 +856,7 @@ export function CxpGraphsView({
           })}
         </div>
 
-        {/* Expandable Searchable Member Picker */}
+        {/* Expandable Member Directory Picker */}
         {showPicker && (
           <div className="user-picker-drawer">
             <label htmlFor={searchInputId} className="field-label">
@@ -511,10 +894,7 @@ export function CxpGraphsView({
             </div>
           </div>
         )}
-      </section>
 
-      {/* 2. Interactive Controls & Chart Panel */}
-      <section className="panel-card">
         {/* Timeframe Selector */}
         <div className="control-group-block">
           <div className="control-group-label">Timeframe: {payload?.window_label}</div>
@@ -557,687 +937,417 @@ export function CxpGraphsView({
             </div>
           )}
         </div>
-
-        {/* Chart Type Toggles */}
-        <div className="control-group-block">
-          <div className="control-group-label">Graph View</div>
-          <div className="filter-scroll-row">
-            {(
-              [
-                ['balance', '📈 Balance'],
-                ['race', '🏁 Net Race (Δ 0)'],
-                ['pct', '📐 % Growth'],
-                ['daily', '📊 Daily Bars'],
-                ['sources', '🧩 Sources'],
-              ] as const
-            ).map(([mKey, mLabel]) => (
-              <button
-                key={mKey}
-                type="button"
-                className={`mini-filter-btn ${chartMode === mKey ? 'active' : ''}`}
-                onClick={() => {
-                  triggerHaptic('select')
-                  setChartMode(mKey)
-                  setScrubFraction(null)
-                }}
-              >
-                {mLabel}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Display Options Toggles (context-sensitive to active chart mode!) */}
-        {(chartMode === 'balance' || chartMode === 'race' || chartMode === 'pct') && (
-          <div className="display-toggles-strip">
-            <button
-              type="button"
-              aria-pressed={useLogScale}
-              className={`micro-toggle-chip ${useLogScale ? 'on' : ''}`}
-              onClick={() => {
-                triggerHaptic('light')
-                setUseLogScale((v) => !v)
-              }}
-            >
-              Scale: {useLogScale ? 'Log₁₀' : 'Linear'}
-            </button>
-            <button
-              type="button"
-              aria-pressed={stepCurve}
-              className={`micro-toggle-chip ${stepCurve ? 'on' : ''}`}
-              onClick={() => {
-                triggerHaptic('light')
-                setStepCurve((v) => !v)
-              }}
-            >
-              Line: {stepCurve ? 'Step' : 'Linear'}
-            </button>
-            <button
-              type="button"
-              aria-pressed={showAreaFill}
-              className={`micro-toggle-chip ${showAreaFill ? 'on' : ''}`}
-              onClick={() => {
-                triggerHaptic('light')
-                setShowAreaFill((v) => !v)
-              }}
-            >
-              Fill: {showAreaFill ? 'On' : 'Off'}
-            </button>
-            {chartMode === 'balance' && (
-              <button
-                type="button"
-                aria-pressed={showPeakPins}
-                className={`micro-toggle-chip ${showPeakPins ? 'on' : ''}`}
-                onClick={() => {
-                  triggerHaptic('light')
-                  setShowPeakPins((v) => !v)
-                }}
-              >
-                Peaks: {showPeakPins ? '▲/▼ On' : 'Off'}
-              </button>
-            )}
-          </div>
-        )}
-
-        {chartMode === 'daily' && (
-          <div className="display-toggles-strip">
-            <button
-              type="button"
-              aria-pressed={dailySplitMode === 'net'}
-              className={`micro-toggle-chip ${dailySplitMode === 'net' ? 'on' : ''}`}
-              onClick={() => setDailySplitMode('net')}
-            >
-              Daily Net (Δ)
-            </button>
-            <button
-              type="button"
-              aria-pressed={dailySplitMode === 'diverging'}
-              className={`micro-toggle-chip ${dailySplitMode === 'diverging' ? 'on' : ''}`}
-              onClick={() => setDailySplitMode('diverging')}
-            >
-              +Earned vs -Spent
-            </button>
-          </div>
-        )}
-
-        {/* Source Category Toggles (filters Net Race, Daily Bars & Source Breakdown!) */}
-        {chartMode !== 'balance' && chartMode !== 'pct' && (
-          <div className="control-group-block">
-            <div className="row-between">
-              <span className="control-group-label">
-                Filter CXP Sources (tap to toggle, double-click to solo):
-              </span>
-              {!allCatsEnabled && (
-                <button
-                  type="button"
-                  className="btn-text"
-                  onClick={() => setEnabledCats(new Set(ALL_CATEGORY_KEYS))}
-                >
-                  Reset All
-                </button>
-              )}
-            </div>
-            <div className="filter-scroll-row">
-              {ALL_CATEGORY_KEYS.map((ck) => {
-                const meta = CATEGORY_META[ck]
-                const on = enabledCats.has(ck)
-                return (
-                  <button
-                    key={ck}
-                    type="button"
-                    aria-pressed={on}
-                    className={`mini-filter-btn ${on ? 'active' : ''}`}
-                    onClick={() => toggleCategory(ck)}
-                    onDoubleClick={() => soloCategory(ck)}
-                  >
-                    {meta.icon} {meta.short}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        )}
-
-        {err && <div className="error-note">⚠️ {err}</div>}
-
-        {/* ================= LINE / RACE / PCT INTERACTIVE SVG CHART ================= */}
-        {(chartMode === 'balance' || chartMode === 'race' || chartMode === 'pct') &&
-          linePlotData && (
-            <div className="chart-canvas-box">
-              {/* Live Scrub / Latest Readout Header */}
-              {(() => {
-                const spanMs = linePlotData.maxT - linePlotData.minT
-                const activeTs =
-                  scrubFraction !== null
-                    ? linePlotData.minT + scrubFraction * spanMs
-                    : linePlotData.maxT
-                return (
-                  <div className="chart-scrub-readout">
-                    <span className="scrub-date-tag">
-                      {scrubFraction !== null
-                        ? `📍 ${new Date(activeTs).toLocaleString([], {
-                            month: 'short',
-                            day: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}`
-                        : 'Touch / drag chart to inspect any moment:'}
-                    </span>
-                    <div className="scrub-values-wrap">
-                      {linePlotData.curves.map((c) => {
-                        const val = sampleSeriesAt(c.pts, activeTs, stepCurve)
-                        const formatted =
-                          chartMode === 'pct'
-                            ? `${val >= 0 ? '+' : ''}${val.toFixed(1)}%`
-                            : formatCompactCxp(val, chartMode === 'race')
-                        return (
-                          <span
-                            key={c.series.user.user_id}
-                            className="scrub-val-pill"
-                            style={{ color: c.color }}
-                          >
-                            ● {c.series.user.display_name}: <strong>{formatted}</strong>
-                          </span>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )
-              })()}
-
-              <svg
-                ref={svgRef}
-                className="cxp-line-svg"
-                viewBox="0 0 600 285"
-                role="img"
-                aria-label={`CXP ${chartMode} comparison chart for ${linePlotData.curves
-                  .map((c) => c.series.user.display_name)
-                  .join(', ')}`}
-                onPointerDown={(e) => handlePointerScrub(e.clientX)}
-                onPointerMove={(e) => {
-                  if (e.buttons > 0 || e.pointerType === 'mouse') {
-                    handlePointerScrub(e.clientX)
-                  }
-                }}
-                onPointerLeave={() => setScrubFraction(null)}
-              >
-                {(() => {
-                  const L = 56
-                  const R = 586
-                  const T = 18
-                  const B = 248
-                  const W = R - L
-                  const H = B - T
-                  const { minT, maxT, yMin, yMax, rawMinV, rawMaxV, mapYValue, curves } =
-                    linePlotData
-                  const spanT = Math.max(1, maxT - minT)
-                  const spanY = Math.max(1e-6, yMax - yMin)
-
-                  const toX = (ts: number) => L + ((ts - minT) / spanT) * W
-                  const toY = (val: number) =>
-                    B - ((mapYValue(val) - yMin) / spanY) * H
-
-                  // 5 Y-axis gridlines
-                  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => {
-                    const rawVal = rawMinV + f * (rawMaxV - rawMinV)
-                    return {
-                      val: rawVal,
-                      y: useLogScale ? B - f * H : toY(rawVal),
-                    }
-                  })
-
-                  const zeroY =
-                    (chartMode === 'race' || chartMode === 'pct') &&
-                    rawMinV <= 0 &&
-                    rawMaxV >= 0
-                      ? toY(0)
-                      : null
-
-                  const xTicks = [0, 0.33, 0.67, 1].map((f) => ({
-                    ts: minT + f * spanT,
-                    x: L + f * W,
-                  }))
-
-                  const scrubTs =
-                    scrubFraction !== null ? minT + scrubFraction * spanT : null
-                  const scrubX = scrubTs !== null ? toX(scrubTs) : null
-
-                  return (
-                    <>
-                      {/* Gridlines & Y Labels */}
-                      {yTicks.map((tk, i) => (
-                        <g key={i}>
-                          <line
-                            x1={L}
-                            y1={tk.y}
-                            x2={R}
-                            y2={tk.y}
-                            stroke="rgba(148, 163, 184, 0.14)"
-                            strokeDasharray="3 4"
-                          />
-                          <text
-                            x={L - 6}
-                            y={tk.y + 4}
-                            textAnchor="end"
-                            className="svg-axis-label"
-                          >
-                            {useLogScale
-                              ? i === 0
-                                ? formatCompactCxp(rawMinV)
-                                : i === 4
-                                  ? formatCompactCxp(rawMaxV)
-                                  : ''
-                              : chartMode === 'pct'
-                                ? `${tk.val >= 0 ? '+' : ''}${Math.round(tk.val)}%`
-                                : formatCompactCxp(tk.val, chartMode === 'race')}
-                          </text>
-                        </g>
-                      ))}
-
-                      {/* Zero Baseline in Race / % Mode */}
-                      {zeroY !== null && (
-                        <line
-                          x1={L}
-                          y1={zeroY}
-                          x2={R}
-                          y2={zeroY}
-                          stroke="rgba(255, 255, 255, 0.35)"
-                          strokeWidth="1.2"
-                        />
-                      )}
-
-                      {/* X-Axis Date Labels */}
-                      {xTicks.map((xt, i) => (
-                        <text
-                          key={i}
-                          x={xt.x}
-                          y={272}
-                          textAnchor={
-                            i === 0 ? 'start' : i === xTicks.length - 1 ? 'end' : 'middle'
-                          }
-                          className="svg-axis-label"
-                        >
-                          {formatShortDate(xt.ts, spanT)}
-                        </text>
-                      ))}
-
-                      {/* Series Areas & Polylines */}
-                      {curves.map((c) => {
-                        if (c.pts.length === 0) return null
-                        const coords: Array<[number, number]> = []
-                        c.pts.forEach((p, idx) => {
-                          const px = toX(p.t)
-                          const py = toY(p.v)
-                          if (stepCurve && idx > 0) {
-                            const prevY = coords[coords.length - 1][1]
-                            coords.push([px, prevY])
-                          }
-                          coords.push([px, py])
-                        })
-
-                        const linePath = coords
-                          .map(
-                            ([px, py], idx) =>
-                              `${idx === 0 ? 'M' : 'L'} ${px.toFixed(1)} ${py.toFixed(1)}`,
-                          )
-                          .join(' ')
-
-                        const baseLineY = zeroY !== null ? zeroY : B
-                        const areaPath = `${linePath} L ${coords[
-                          coords.length - 1
-                        ][0].toFixed(1)} ${baseLineY.toFixed(1)} L ${coords[0][0].toFixed(
-                          1,
-                        )} ${baseLineY.toFixed(1)} Z`
-
-                        // High & Low peak markers in Balance mode
-                        const hiPt =
-                          showPeakPins && chartMode === 'balance'
-                            ? c.pts.reduce((acc, p) => (p.v > acc.v ? p : acc), c.pts[0])
-                            : null
-                        const loPt =
-                          showPeakPins &&
-                          chartMode === 'balance' &&
-                          curves.length <= 2
-                            ? c.pts.reduce((acc, p) => (p.v < acc.v ? p : acc), c.pts[0])
-                            : null
-
-                        return (
-                          <g key={c.series.user.user_id}>
-                            {showAreaFill && (
-                              <path
-                                d={areaPath}
-                                fill={c.color}
-                                fillOpacity={curves.length === 1 ? 0.17 : 0.08}
-                              />
-                            )}
-                            <path
-                              d={linePath}
-                              fill="none"
-                              stroke={c.color}
-                              strokeWidth={curves.length === 1 ? 2.6 : 2.2}
-                              strokeLinejoin="round"
-                              strokeLinecap="round"
-                            />
-                            {hiPt && (
-                              <circle
-                                cx={toX(hiPt.t)}
-                                cy={toY(hiPt.v)}
-                                r="3.6"
-                                fill={c.color}
-                                stroke="#090d16"
-                                strokeWidth="1.2"
-                              />
-                            )}
-                            {loPt && loPt.v !== hiPt?.v && (
-                              <circle
-                                cx={toX(loPt.t)}
-                                cy={toY(loPt.v)}
-                                r="3.2"
-                                fill="#090d16"
-                                stroke={c.color}
-                                strokeWidth="1.5"
-                              />
-                            )}
-                          </g>
-                        )
-                      })}
-
-                      {/* Interactive Crosshair & Snapped Dots */}
-                      {scrubX !== null && scrubTs !== null && (
-                        <g>
-                          <line
-                            x1={scrubX}
-                            y1={T}
-                            x2={scrubX}
-                            y2={B}
-                            stroke="rgba(255, 255, 255, 0.55)"
-                            strokeWidth="1.2"
-                            strokeDasharray="3 3"
-                          />
-                          {curves.map((c) => {
-                            const val = sampleSeriesAt(c.pts, scrubTs, stepCurve)
-                            return (
-                              <circle
-                                key={c.series.user.user_id}
-                                cx={scrubX}
-                                cy={toY(val)}
-                                r="4.6"
-                                fill={c.color}
-                                stroke="#ffffff"
-                                strokeWidth="1.6"
-                              />
-                            )
-                          })}
-                        </g>
-                      )}
-                    </>
-                  )
-                })()}
-              </svg>
-            </div>
-          )}
-
-        {/* ================= DAILY BARS MODE ================= */}
-        {chartMode === 'daily' && (
-          <div className="daily-bars-stage">
-            {dailyBarData.length === 0 ? (
-              <p className="empty-hint">No daily CXP activity recorded in this window.</p>
-            ) : (
-              (() => {
-                let maxMag = 10
-                for (const d of dailyBarData) {
-                  for (const u of d.perUser) {
-                    if (dailySplitMode === 'net') {
-                      maxMag = Math.max(maxMag, Math.abs(u.net))
-                    } else {
-                      maxMag = Math.max(maxMag, u.gained, u.lost)
-                    }
-                  }
-                }
-                return (
-                  <div className="daily-bars-list">
-                    {dailyBarData
-                      .slice()
-                      .reverse()
-                      .slice(0, 18)
-                      .map((row) => (
-                        <div key={row.date} className="daily-bar-row">
-                          <span className="daily-date-col">{row.date.slice(5)}</span>
-                          <div className="daily-user-bars-stack">
-                            {row.perUser.map((u) => {
-                              if (dailySplitMode === 'net') {
-                                const pct = Math.min(
-                                  100,
-                                  (Math.abs(u.net) / maxMag) * 100,
-                                )
-                                return (
-                                  <div key={u.userId} className="daily-bar-track">
-                                    <div
-                                      className={`daily-bar-fill ${
-                                        u.net >= 0 ? 'pos' : 'neg'
-                                      }`}
-                                      style={{
-                                        width: `${Math.max(2, pct)}%`,
-                                        background:
-                                          (payload?.series.length ?? 1) > 1
-                                            ? u.color
-                                            : undefined,
-                                      }}
-                                    />
-                                    <span className="daily-bar-val">
-                                      {(payload?.series.length ?? 1) > 1
-                                        ? `${u.name.slice(0, 8)}: `
-                                        : ''}
-                                      {formatCompactCxp(u.net, true)}
-                                    </span>
-                                  </div>
-                                )
-                              }
-                              const gainPct = Math.min(100, (u.gained / maxMag) * 100)
-                              const lossPct = Math.min(100, (u.lost / maxMag) * 100)
-                              return (
-                                <div key={u.userId} className="daily-diverging-pair">
-                                  <span className="div-loss-num">
-                                    {u.lost > 0 ? `-${formatCompactCxp(u.lost)}` : ''}
-                                  </span>
-                                  <div className="div-half div-left">
-                                    {u.lost > 0 && (
-                                      <div
-                                        className="div-bar-loss"
-                                        style={{ width: `${Math.max(3, lossPct)}%` }}
-                                      />
-                                    )}
-                                  </div>
-                                  <div className="div-half div-right">
-                                    {u.gained > 0 && (
-                                      <div
-                                        className="div-bar-gain"
-                                        style={{
-                                          width: `${Math.max(3, gainPct)}%`,
-                                          background:
-                                            (payload?.series.length ?? 1) > 1
-                                              ? u.color
-                                              : undefined,
-                                        }}
-                                      />
-                                    )}
-                                  </div>
-                                  <span className="div-gain-num">
-                                    {u.gained > 0 ? `+${formatCompactCxp(u.gained)}` : ''}
-                                  </span>
-                                </div>
-                              )
-                            })}
-                          </div>
-                        </div>
-                      ))}
-                  </div>
-                )
-              })()
-            )}
-          </div>
-        )}
-
-        {/* ================= SOURCES BREAKDOWN MODE ================= */}
-        {chartMode === 'sources' && payload && (
-          <div className="sources-breakdown-list">
-            {ALL_CATEGORY_KEYS.filter((ck) => enabledCats.has(ck)).map((ck) => {
-              const meta = CATEGORY_META[ck]
-              const hasAny = payload.series.some((s) => {
-                const b = s.categories[ck]
-                return b && (b.gained > 0 || b.lost > 0 || b.net !== 0)
-              })
-              if (!hasAny) return null
-
-              let maxCatMag = 10
-              for (const s of payload.series) {
-                const b = s.categories[ck]
-                if (b) maxCatMag = Math.max(maxCatMag, b.gained, b.lost, Math.abs(b.net))
-              }
-
-              return (
-                <div key={ck} className="source-cat-card">
-                  <div className="source-cat-header">
-                    <strong>
-                      {meta.icon} {meta.label}
-                    </strong>
-                  </div>
-                  <div className="source-users-stack">
-                    {payload.series.map((s, idx) => {
-                      const b = s.categories[ck] ?? {
-                        net: 0,
-                        gained: 0,
-                        lost: 0,
-                        count: 0,
-                      }
-                      const color = SERIES_PALETTE[idx % SERIES_PALETTE.length]
-                      const gainW = Math.min(100, (b.gained / maxCatMag) * 100)
-                      const lossW = Math.min(100, (b.lost / maxCatMag) * 100)
-                      return (
-                        <div key={s.user.user_id} className="source-user-row">
-                          <div className="row-between">
-                            <span className="source-u-name" style={{ color }}>
-                              ● {s.user.display_name}{' '}
-                              <span className="muted-tag">({b.count}×)</span>
-                            </span>
-                            <span
-                              className={`source-net-num ${
-                                b.net > 0 ? 'pos-txt' : b.net < 0 ? 'neg-txt' : ''
-                              }`}
-                            >
-                              {formatCompactCxp(b.net, true)} CXP
-                            </span>
-                          </div>
-                          <div className="source-dual-bars">
-                            {b.gained > 0 && (
-                              <div className="src-bar-line">
-                                <span className="src-tag pos-txt">+Earned</span>
-                                <div className="src-track">
-                                  <div
-                                    className="src-fill-gain"
-                                    style={{ width: `${Math.max(3, gainW)}%` }}
-                                  />
-                                </div>
-                                <span className="src-amt">
-                                  +{b.gained.toLocaleString()}
-                                </span>
-                              </div>
-                            )}
-                            {b.lost > 0 && (
-                              <div className="src-bar-line">
-                                <span className="src-tag neg-txt">-Spent</span>
-                                <div className="src-track">
-                                  <div
-                                    className="src-fill-loss"
-                                    style={{ width: `${Math.max(3, lossW)}%` }}
-                                  />
-                                </div>
-                                <span className="src-amt">
-                                  -{b.lost.toLocaleString()}
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        )}
-
-        {loading && <div className="tiny-hint">Updating CXP trajectories...</div>}
       </section>
 
-      {/* 3. Side-by-Side Player Comparison Summary Cards */}
-      {payload && payload.series.length > 0 && (
-        <section className="panel-card">
-          <h3 className="sub-heading">📋 Period Comparison ({payload.window_label})</h3>
-          <div className="compare-summary-grid">
-            {payload.series.map((s: CxpUserHistorySeries, idx: number) => {
-              const color = SERIES_PALETTE[idx % SERIES_PALETTE.length]
-              const bestCat = ALL_CATEGORY_KEYS.map(
-                (k) => [k, s.categories[k]?.net ?? 0] as const,
-              ).sort((a, b) => b[1] - a[1])[0]
-              const worstCat = ALL_CATEGORY_KEYS.map(
-                (k) => [k, s.categories[k]?.net ?? 0] as const,
-              ).sort((a, b) => a[1] - b[1])[0]
-
-              return (
-                <div
-                  key={s.user.user_id}
-                  className="compare-user-stat-card"
-                  style={{ borderTop: `3px solid ${color}` }}
+      {/* ================= PAGE 1: BALANCE & % GROWTH ================= */}
+      <div
+        role="tabpanel"
+        aria-labelledby="graphs-tab-balance"
+        hidden={activePage !== 'balance'}
+      >
+        {activePage === 'balance' && (
+          <div className="tab-panel-inner">
+            <section className="panel-card">
+              <div className="display-toggles-strip">
+                <button
+                  type="button"
+                  aria-pressed={balanceMetric === 'balance'}
+                  className={`micro-toggle-chip ${balanceMetric === 'balance' ? 'on' : ''}`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setBalanceMetric('balance')
+                  }}
                 >
-                  <div className="row-between">
-                    <strong className="cmp-name" style={{ color }}>
-                      {s.user.display_name}
-                    </strong>
-                    <span className="muted-tag">Lvl {s.user.level}</span>
-                  </div>
-                  <div className="cmp-balance-big">
-                    {s.user.current_cxp.toLocaleString()} CXP
-                  </div>
-                  <div
-                    className={`cmp-delta-line ${
-                      s.summary.net_change > 0
-                        ? 'pos-txt'
-                        : s.summary.net_change < 0
-                          ? 'neg-txt'
-                          : ''
-                    }`}
+                  💰 CXP Balance
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={balanceMetric === 'pct'}
+                  className={`micro-toggle-chip ${balanceMetric === 'pct' ? 'on' : ''}`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setBalanceMetric('pct')
+                  }}
+                >
+                  📐 % Growth
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={useLogScale}
+                  className={`micro-toggle-chip ${useLogScale ? 'on' : ''}`}
+                  onClick={() => {
+                    triggerHaptic('light')
+                    setUseLogScale((v) => !v)
+                  }}
+                >
+                  Scale: {useLogScale ? 'Log₁₀' : 'Linear'}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={stepCurve}
+                  className={`micro-toggle-chip ${stepCurve ? 'on' : ''}`}
+                  onClick={() => {
+                    triggerHaptic('light')
+                    setStepCurve((v) => !v)
+                  }}
+                >
+                  Line: {stepCurve ? 'Step' : 'Linear'}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={showAreaFill}
+                  className={`micro-toggle-chip ${showAreaFill ? 'on' : ''}`}
+                  onClick={() => {
+                    triggerHaptic('light')
+                    setShowAreaFill((v) => !v)
+                  }}
+                >
+                  Fill: {showAreaFill ? 'On' : 'Off'}
+                </button>
+                {balanceMetric === 'balance' && (
+                  <button
+                    type="button"
+                    aria-pressed={showPeakPins}
+                    className={`micro-toggle-chip ${showPeakPins ? 'on' : ''}`}
+                    onClick={() => {
+                      triggerHaptic('light')
+                      setShowPeakPins((v) => !v)
+                    }}
                   >
-                    {formatCompactCxp(s.summary.net_change, true)} (
-                    {s.summary.pct_change >= 0 ? '+' : ''}
-                    {s.summary.pct_change}%)
-                  </div>
-                  <div className="cmp-hi-lo">
-                    <span>▲ {formatCompactCxp(s.summary.high_balance)}</span>
-                    <span>▼ {formatCompactCxp(s.summary.low_balance)}</span>
-                    <span>⚡ {s.summary.event_count}</span>
-                  </div>
-                  <div className="cmp-sources-mini">
-                    {bestCat && bestCat[1] > 0 && (
-                      <span className="pos-txt">
-                        Top: {CATEGORY_META[bestCat[0]].icon}{' '}
-                        {formatCompactCxp(bestCat[1], true)}
-                      </span>
-                    )}
-                    {worstCat && worstCat[1] < 0 && (
-                      <span className="neg-txt">
-                        Leak: {CATEGORY_META[worstCat[0]].icon}{' '}
-                        {formatCompactCxp(worstCat[1], true)}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )
-            })}
+                    Peaks: {showPeakPins ? '▲/▼ On' : 'Off'}
+                  </button>
+                )}
+              </div>
+
+              {err && <div className="error-note">⚠️ {err}</div>}
+              {renderLineChartStage()}
+              {loading && <div className="tiny-hint">Updating CXP trajectories...</div>}
+            </section>
+
+            {renderComparisonSummaryCards()}
           </div>
-        </section>
-      )}
+        )}
+      </div>
+
+      {/* ================= PAGE 2: HEAD-TO-HEAD NET RACE (Δ 0) ================= */}
+      <div
+        role="tabpanel"
+        aria-labelledby="graphs-tab-race"
+        hidden={activePage !== 'race'}
+      >
+        {activePage === 'race' && (
+          <div className="tab-panel-inner">
+            <section className="panel-card">
+              <p className="tiny-hint">
+                Every plotted member starts at <strong>0 CXP</strong> at the beginning of
+                the window — toggle sources below to race members on specific games or
+                chat!
+              </p>
+
+              {renderSourceFilterBar()}
+
+              <div className="display-toggles-strip">
+                <button
+                  type="button"
+                  aria-pressed={useLogScale}
+                  className={`micro-toggle-chip ${useLogScale ? 'on' : ''}`}
+                  onClick={() => {
+                    triggerHaptic('light')
+                    setUseLogScale((v) => !v)
+                  }}
+                >
+                  Scale: {useLogScale ? 'Log₁₀' : 'Linear'}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={stepCurve}
+                  className={`micro-toggle-chip ${stepCurve ? 'on' : ''}`}
+                  onClick={() => {
+                    triggerHaptic('light')
+                    setStepCurve((v) => !v)
+                  }}
+                >
+                  Line: {stepCurve ? 'Step' : 'Linear'}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={showAreaFill}
+                  className={`micro-toggle-chip ${showAreaFill ? 'on' : ''}`}
+                  onClick={() => {
+                    triggerHaptic('light')
+                    setShowAreaFill((v) => !v)
+                  }}
+                >
+                  Fill: {showAreaFill ? 'On' : 'Off'}
+                </button>
+              </div>
+
+              {err && <div className="error-note">⚠️ {err}</div>}
+              {renderLineChartStage()}
+              {loading && <div className="tiny-hint">Updating net race curves...</div>}
+            </section>
+
+            {renderComparisonSummaryCards()}
+          </div>
+        )}
+      </div>
+
+      {/* ================= PAGE 3: DAILY ACTIVITY BARS ================= */}
+      <div
+        role="tabpanel"
+        aria-labelledby="graphs-tab-daily"
+        hidden={activePage !== 'daily'}
+      >
+        {activePage === 'daily' && (
+          <div className="tab-panel-inner">
+            <section className="panel-card">
+              <div className="display-toggles-strip">
+                <button
+                  type="button"
+                  aria-pressed={dailySplitMode === 'net'}
+                  className={`micro-toggle-chip ${dailySplitMode === 'net' ? 'on' : ''}`}
+                  onClick={() => setDailySplitMode('net')}
+                >
+                  📊 Daily Net (Δ)
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={dailySplitMode === 'diverging'}
+                  className={`micro-toggle-chip ${dailySplitMode === 'diverging' ? 'on' : ''}`}
+                  onClick={() => setDailySplitMode('diverging')}
+                >
+                  ⚖️ +Earned vs -Spent
+                </button>
+              </div>
+
+              {renderSourceFilterBar()}
+
+              {err && <div className="error-note">⚠️ {err}</div>}
+
+              <div className="daily-bars-stage">
+                {dailyBarData.length === 0 ? (
+                  <p className="empty-hint">
+                    No daily CXP activity recorded in this window.
+                  </p>
+                ) : (
+                  (() => {
+                    let maxMag = 10
+                    for (const d of dailyBarData) {
+                      for (const u of d.perUser) {
+                        if (dailySplitMode === 'net') {
+                          maxMag = Math.max(maxMag, Math.abs(u.net))
+                        } else {
+                          maxMag = Math.max(maxMag, u.gained, u.lost)
+                        }
+                      }
+                    }
+                    return (
+                      <div className="daily-bars-list">
+                        {dailyBarData
+                          .slice()
+                          .reverse()
+                          .slice(0, 22)
+                          .map((row) => (
+                            <div key={row.date} className="daily-bar-row">
+                              <span className="daily-date-col">{row.date.slice(5)}</span>
+                              <div className="daily-user-bars-stack">
+                                {row.perUser.map((u) => {
+                                  if (dailySplitMode === 'net') {
+                                    const pct = Math.min(
+                                      100,
+                                      (Math.abs(u.net) / maxMag) * 100,
+                                    )
+                                    return (
+                                      <div key={u.userId} className="daily-bar-track">
+                                        <div
+                                          className={`daily-bar-fill ${
+                                            u.net >= 0 ? 'pos' : 'neg'
+                                          }`}
+                                          style={{
+                                            width: `${Math.max(2, pct)}%`,
+                                            background:
+                                              (payload?.series.length ?? 1) > 1
+                                                ? u.color
+                                                : undefined,
+                                          }}
+                                        />
+                                        <span className="daily-bar-val">
+                                          {(payload?.series.length ?? 1) > 1
+                                            ? `${u.name.slice(0, 8)}: `
+                                            : ''}
+                                          {formatCompactCxp(u.net, true)}
+                                        </span>
+                                      </div>
+                                    )
+                                  }
+                                  const gainPct = Math.min(
+                                    100,
+                                    (u.gained / maxMag) * 100,
+                                  )
+                                  const lossPct = Math.min(100, (u.lost / maxMag) * 100)
+                                  return (
+                                    <div key={u.userId} className="daily-diverging-pair">
+                                      <span className="div-loss-num">
+                                        {u.lost > 0
+                                          ? `-${formatCompactCxp(u.lost)}`
+                                          : ''}
+                                      </span>
+                                      <div className="div-half div-left">
+                                        {u.lost > 0 && (
+                                          <div
+                                            className="div-bar-loss"
+                                            style={{ width: `${Math.max(3, lossPct)}%` }}
+                                          />
+                                        )}
+                                      </div>
+                                      <div className="div-half div-right">
+                                        {u.gained > 0 && (
+                                          <div
+                                            className="div-bar-gain"
+                                            style={{
+                                              width: `${Math.max(3, gainPct)}%`,
+                                              background:
+                                                (payload?.series.length ?? 1) > 1
+                                                  ? u.color
+                                                  : undefined,
+                                            }}
+                                          />
+                                        )}
+                                      </div>
+                                      <span className="div-gain-num">
+                                        {u.gained > 0
+                                          ? `+${formatCompactCxp(u.gained)}`
+                                          : ''}
+                                      </span>
+                                    </div>
+                                  )
+                                })}
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    )
+                  })()
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+      </div>
+
+      {/* ================= PAGE 4: ECONOMY SOURCES BREAKDOWN ================= */}
+      <div
+        role="tabpanel"
+        aria-labelledby="graphs-tab-sources"
+        hidden={activePage !== 'sources'}
+      >
+        {activePage === 'sources' && (
+          <div className="tab-panel-inner">
+            <section className="panel-card">
+              {renderSourceFilterBar()}
+              {err && <div className="error-note">⚠️ {err}</div>}
+
+              {payload && (
+                <div className="sources-breakdown-list">
+                  {ALL_CATEGORY_KEYS.filter((ck) => enabledCats.has(ck)).map((ck) => {
+                    const meta = CATEGORY_META[ck]
+                    const hasAny = payload.series.some((s) => {
+                      const b = s.categories[ck]
+                      return b && (b.gained > 0 || b.lost > 0 || b.net !== 0)
+                    })
+                    if (!hasAny) return null
+
+                    let maxCatMag = 10
+                    for (const s of payload.series) {
+                      const b = s.categories[ck]
+                      if (b) {
+                        maxCatMag = Math.max(
+                          maxCatMag,
+                          b.gained,
+                          b.lost,
+                          Math.abs(b.net),
+                        )
+                      }
+                    }
+
+                    return (
+                      <div key={ck} className="source-cat-card">
+                        <div className="source-cat-header">
+                          <strong>
+                            {meta.icon} {meta.label}
+                          </strong>
+                        </div>
+                        <div className="source-users-stack">
+                          {payload.series.map((s, idx) => {
+                            const b = s.categories[ck] ?? {
+                              net: 0,
+                              gained: 0,
+                              lost: 0,
+                              count: 0,
+                            }
+                            const color = SERIES_PALETTE[idx % SERIES_PALETTE.length]
+                            const gainW = Math.min(100, (b.gained / maxCatMag) * 100)
+                            const lossW = Math.min(100, (b.lost / maxCatMag) * 100)
+                            return (
+                              <div key={s.user.user_id} className="source-user-row">
+                                <div className="row-between">
+                                  <span className="source-u-name" style={{ color }}>
+                                    ● {s.user.display_name}{' '}
+                                    <span className="muted-tag">({b.count}×)</span>
+                                  </span>
+                                  <span
+                                    className={`source-net-num ${
+                                      b.net > 0 ? 'pos-txt' : b.net < 0 ? 'neg-txt' : ''
+                                    }`}
+                                  >
+                                    {formatCompactCxp(b.net, true)} CXP
+                                  </span>
+                                </div>
+                                <div className="source-dual-bars">
+                                  {b.gained > 0 && (
+                                    <div className="src-bar-line">
+                                      <span className="src-tag pos-txt">+Earned</span>
+                                      <div className="src-track">
+                                        <div
+                                          className="src-fill-gain"
+                                          style={{ width: `${Math.max(3, gainW)}%` }}
+                                        />
+                                      </div>
+                                      <span className="src-amt">
+                                        +{b.gained.toLocaleString()}
+                                      </span>
+                                    </div>
+                                  )}
+                                  {b.lost > 0 && (
+                                    <div className="src-bar-line">
+                                      <span className="src-tag neg-txt">-Spent</span>
+                                      <div className="src-track">
+                                        <div
+                                          className="src-fill-loss"
+                                          style={{ width: `${Math.max(3, lossW)}%` }}
+                                        />
+                                      </div>
+                                      <span className="src-amt">
+                                        -{b.lost.toLocaleString()}
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </section>
+
+            {renderComparisonSummaryCards()}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

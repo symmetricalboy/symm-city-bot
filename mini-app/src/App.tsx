@@ -6,8 +6,15 @@ import {
   extractStartParam,
   triadApi,
 } from './api'
-import { CxpGraphsView } from './components/CxpGraphsView'
-import { CxpLeaderboardView } from './components/CxpLeaderboardView'
+import {
+  CxpGraphsView,
+  type CxpGraphsTab,
+  formatCompactCxp,
+} from './components/CxpGraphsView'
+import {
+  CxpLeaderboardView,
+  type CxpLeaderboardTab,
+} from './components/CxpLeaderboardView'
 import { DuelBoardView } from './components/DuelBoardView'
 import { TriadCardView } from './components/TriadCardView'
 import { triggerHaptic } from './telegram'
@@ -21,9 +28,8 @@ import type {
   TriadMatch,
 } from './types'
 
-type TopSection = 'games' | 'graphs' | 'leaderboard'
-type ActiveGame = 'triad' | null
-type ActiveTab = 'arena' | 'deck' | 'shop' | 'ranks'
+type AppView = 'home' | 'games' | 'triad' | 'graphs' | 'leaderboard'
+type TriadTab = 'arena' | 'deck' | 'shop' | 'ranks'
 
 const RARITY_LABELS: Record<number, string> = {
   0: 'Recruit',
@@ -34,29 +40,34 @@ const RARITY_LABELS: Record<number, string> = {
   5: 'Legendary',
 }
 
+function getInitialAppView(): AppView {
+  const sp = extractStartParam()
+  if (
+    extractRequestedMatchId() !== null ||
+    sp.startsWith('triad') ||
+    sp.startsWith('match_')
+  ) {
+    return 'triad'
+  }
+  if (sp === 'games') return 'games'
+  if (sp === 'graphs' || sp === 'history' || sp === 'chart') return 'graphs'
+  if (sp === 'leaderboard' || sp === 'ranks' || sp === 'lb') return 'leaderboard'
+  return 'home'
+}
+
 export function App() {
+  // -------------------------------------------------------------------
+  // ALL HOOKS UNCONDITIONALLY AT TOP OF COMPONENT (NEVER BELOW GUARDS)
+  // -------------------------------------------------------------------
   const [boot, setBoot] = useState<BootstrapPayload | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
-  const [topSection, setTopSection] = useState<TopSection>(() => {
-    const sp = extractStartParam()
-    if (sp === 'graphs' || sp === 'history' || sp === 'chart') return 'graphs'
-    if (sp === 'leaderboard' || sp === 'ranks' || sp === 'lb') return 'leaderboard'
-    return 'games'
-  })
-  const [activeGame, setActiveGame] = useState<ActiveGame>(() => {
-    const sp = extractStartParam()
-    if (
-      extractRequestedMatchId() !== null ||
-      sp.startsWith('triad') ||
-      sp.startsWith('match_')
-    ) {
-      return 'triad'
-    }
-    return null
-  })
-  const [tab, setTab] = useState<ActiveTab>('arena')
+  const [appView, setAppView] = useState<AppView>(getInitialAppView)
+  const [triadTab, setTriadTab] = useState<TriadTab>('arena')
+  const [graphsTab, setGraphsTab] = useState<CxpGraphsTab>('balance')
+  const [lbTab, setLbTab] = useState<CxpLeaderboardTab>('podium')
+
   const [currentMatch, setCurrentMatch] = useState<TriadMatch | null>(null)
   const [busyAction, setBusyAction] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
@@ -67,7 +78,7 @@ export function App() {
   const [cxpDirectory, setCxpDirectory] = useState<CxpDirectoryMember[]>([])
   const [contestActive, setContestActive] = useState(false)
 
-  // Deck & Collection filters
+  // Symm Triad Deck & Collection filters
   const [selectedDeckSlot, setSelectedDeckSlot] = useState<number | null>(null)
   const [binderView, setBinderView] = useState<'owned' | 'all'>('owned')
   const [rarityFilter, setRarityFilter] = useState<number | 'ALL'>('ALL')
@@ -95,7 +106,61 @@ export function App() {
     }, 3400)
   }, [])
 
-  // Sync Telegram WebApp viewport & theme
+  const navigateTo = useCallback((nextView: AppView) => {
+    setAppView((prev) => {
+      if (prev !== nextView) {
+        try {
+          window.history.pushState({ appView: nextView }, '')
+        } catch {
+          // Ignore in restricted webviews
+        }
+        window.scrollTo({ top: 0, behavior: 'auto' })
+      }
+      return nextView
+    })
+  }, [])
+
+  const navigateBack = useCallback(() => {
+    triggerHaptic('select')
+    setAppView((cur) => {
+      const parent: AppView = cur === 'triad' ? 'games' : 'home'
+      try {
+        window.history.replaceState({ appView: parent }, '')
+      } catch {
+        // Ignore
+      }
+      window.scrollTo({ top: 0, behavior: 'auto' })
+      return parent
+    })
+  }, [])
+
+  // Sync browser history popstate for OS swipe-back / browser back button
+  useEffect(() => {
+    try {
+      window.history.replaceState({ appView }, '')
+    } catch {
+      // Ignore
+    }
+    const onPopState = (ev: PopStateEvent) => {
+      const target = ev.state?.appView as AppView | undefined
+      if (
+        target === 'home' ||
+        target === 'games' ||
+        target === 'triad' ||
+        target === 'graphs' ||
+        target === 'leaderboard'
+      ) {
+        setAppView(target)
+      } else {
+        setAppView('home')
+      }
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Sync Telegram WebApp viewport, theme, & native BackButton
   useEffect(() => {
     const tg = window.Telegram?.WebApp
     if (!tg) return
@@ -110,6 +175,32 @@ export function App() {
     tg.onEvent('themeChanged', syncTheme)
     return () => tg.offEvent('themeChanged', syncTheme)
   }, [])
+
+  useEffect(() => {
+    const bb = window.Telegram?.WebApp?.BackButton
+    if (!bb) return
+    if (appView === 'home') {
+      bb.hide()
+      return
+    }
+    bb.show()
+    bb.onClick(navigateBack)
+    return () => {
+      bb.offClick(navigateBack)
+    }
+  }, [appView, navigateBack])
+
+  // Keep document.title descriptive for active section
+  useEffect(() => {
+    const titles: Record<AppView, string> = {
+      home: 'symm.city Mini App',
+      games: 'Games | symm.city',
+      triad: 'Symm Triad | symm.city',
+      graphs: 'CXP Graphs | symm.city',
+      leaderboard: 'Leaderboards | symm.city',
+    }
+    document.title = titles[appView]
+  }, [appView])
 
   const catalogByKey = useMemo(() => {
     const map = new Map<string, CatalogCard>()
@@ -138,8 +229,8 @@ export function App() {
           data.active_match &&
           ['active', 'claiming'].includes(data.active_match.status)
         ) {
-          setTopSection('games')
-          setActiveGame('triad')
+          setAppView('triad')
+          setTriadTab('arena')
         }
         setComparedUserIds((prev) =>
           prev.length > 0 ? prev : [data.profile.user.user_id],
@@ -157,9 +248,8 @@ export function App() {
 
   useEffect(() => {
     void refreshBootstrap()
-    // Preload member directory silently so CXP Graphs user picker works immediately
     void cxpApi
-      .leaderboard({ limit: 80 })
+      .leaderboard({ limit: 120 })
       .then((res) => {
         setCxpDirectory(res.directory)
         setContestActive(res.contest.active)
@@ -167,7 +257,7 @@ export function App() {
       .catch(() => {})
   }, [refreshBootstrap])
 
-  // Handle incoming group-chat deep link (`?match=42` or `start_param=match_42`)!
+  // Handle incoming group-chat deep link (`?match=42` or `start_param=match_42`)
   useEffect(() => {
     if (!boot || handledDeepLinkRef.current) return
     const reqMatchId = extractRequestedMatchId()
@@ -177,8 +267,8 @@ export function App() {
     void (async () => {
       try {
         setBusyAction(true)
-        setTopSection('games')
-        setActiveGame('triad')
+        navigateTo('triad')
+        setTriadTab('arena')
         const snap = await triadApi.getMatch(reqMatchId)
         const m = snap.match
         const myId = boot.profile.user.user_id
@@ -186,11 +276,9 @@ export function App() {
           const joined = await triadApi.joinMatch(reqMatchId)
           triggerHaptic('success')
           setCurrentMatch(joined.match)
-          setTab('arena')
           showToast(`⚔️ Joined Match #${reqMatchId} vs. ${joined.match.challenger_name}!`)
         } else {
           setCurrentMatch(m)
-          setTab('arena')
         }
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Match unavailable.')
@@ -198,7 +286,7 @@ export function App() {
         setBusyAction(false)
       }
     })()
-  }, [boot, showToast])
+  }, [boot, navigateTo, showToast])
 
   // Subscribe to WebSocket room + fallback 3.5s polling while in an open/active/claiming match
   useEffect(() => {
@@ -248,13 +336,7 @@ export function App() {
 
   // Poll open lobby matches every 8s when idling on Symm Triad Arena tab
   useEffect(() => {
-    if (
-      !boot ||
-      topSection !== 'games' ||
-      activeGame !== 'triad' ||
-      tab !== 'arena' ||
-      currentMatch
-    ) {
+    if (!boot || appView !== 'triad' || triadTab !== 'arena' || currentMatch) {
       return
     }
     const id = window.setInterval(async () => {
@@ -281,7 +363,7 @@ export function App() {
       }
     }, 8000)
     return () => window.clearInterval(id)
-  }, [boot, topSection, activeGame, tab, currentMatch])
+  }, [boot, appView, triadTab, currentMatch])
 
   // Sync native <dialog> modals
   useEffect(() => {
@@ -341,17 +423,14 @@ export function App() {
     [],
   )
 
-  const handleToggleCompareUser = useCallback(
-    (uid: number) => {
-      setComparedUserIds((prev) => {
-        if (prev.includes(uid)) {
-          return prev.length <= 1 ? prev : prev.filter((x) => x !== uid)
-        }
-        return prev.length >= 6 ? prev : [...prev, uid]
-      })
-    },
-    [],
-  )
+  const handleToggleCompareUser = useCallback((uid: number) => {
+    setComparedUserIds((prev) => {
+      if (prev.includes(uid)) {
+        return prev.length <= 1 ? prev : prev.filter((x) => x !== uid)
+      }
+      return prev.length >= 6 ? prev : [...prev, uid]
+    })
+  }, [])
 
   const leadDeckCard = useMemo(() => {
     const cards = boot?.profile.cards ?? []
@@ -411,7 +490,6 @@ export function App() {
     }
     let slot = explicitSlot ?? selectedDeckSlot
     if (slot === null || slot === undefined) {
-      // Replace the weakest currently-equipped slot by default
       let weakestIdx = 4
       let weakestScore = Infinity
       cur.forEach((cid, i) => {
@@ -460,7 +538,6 @@ export function App() {
       if (sb !== sa) return sb - sa
       return Number(b.is_foil) - Number(a.is_foil)
     })
-    // Prefer 5 distinct card_keys first when available!
     const picked: number[] = []
     const seenKeys = new Set<string>()
     for (const c of sorted) {
@@ -495,7 +572,10 @@ export function App() {
     }
   }
 
-  const handleBuyPack = async (packType: 'street' | 'harmonic' | 'vault', packName: string) => {
+  const handleBuyPack = async (
+    packType: 'street' | 'harmonic' | 'vault',
+    packName: string,
+  ) => {
     try {
       setBusyAction(true)
       triggerHaptic('heavy')
@@ -557,7 +637,7 @@ export function App() {
   }
 
   // -------------------------------------------------------------------
-  // LOADING / AUTH ERROR STATES
+  // LOADING / AUTH ERROR STATES (NO HOOKS BELOW THIS LINE!)
   // -------------------------------------------------------------------
   if (loading) {
     return (
@@ -576,7 +656,7 @@ export function App() {
           <h1>symm.city</h1>
           <p className="muted-copy">
             {loadErr ||
-              'Launch the symm.city Mini App inside Telegram via @symmcitybot to view live CXP graphs, leaderboards, and play Symm Triad.'}
+              'Launch the symm.city Mini App inside Telegram via @symmcitybot to explore Games, CXP Graphs, and Leaderboards.'}
           </p>
           <a
             className="btn-primary btn-wide"
@@ -602,20 +682,72 @@ export function App() {
     return true
   })
 
-  const isInTriad = topSection === 'games' && activeGame === 'triad'
+  const isInTriad = appView === 'triad'
   const isFullScreenDuel = Boolean(
-    isInTriad && currentMatch && tab === 'arena' && currentMatch.status !== 'open',
+    isInTriad &&
+      currentMatch &&
+      triadTab === 'arena' &&
+      currentMatch.status !== 'open',
   )
+
+  // Bottom tab bar ONLY shows inside a sub-app ('triad', 'graphs', 'leaderboard') and NEVER on 'home' or 'games' menus!
+  const hasBottomTabBar =
+    !isFullScreenDuel &&
+    (appView === 'triad' || appView === 'graphs' || appView === 'leaderboard')
+
+  const headerTitle =
+    appView === 'home'
+      ? 'symm.city'
+      : appView === 'games'
+        ? 'Games'
+        : appView === 'triad'
+          ? 'Symm Triad'
+          : appView === 'graphs'
+            ? 'CXP Graphs'
+            : 'Leaderboards'
+
+  const headerIcon =
+    appView === 'home'
+      ? '🏙️'
+      : appView === 'games'
+        ? '🎮'
+        : appView === 'triad'
+          ? '🃏'
+          : appView === 'graphs'
+            ? '📈'
+            : '🏆'
+
+  const backButtonLabel = appView === 'triad' ? '← Games' : '← Home'
+  const backButtonAria =
+    appView === 'triad' ? 'Back to Games menu' : 'Back to symm.city Home'
 
   return (
     <div className={`miniapp-root ${isFullScreenDuel ? 'in-live-duel' : ''}`}>
-      {/* Persistent Top Community Hub HUD (hidden during live full-screen duel to fit 100dvh cleanly) */}
+      {/* Persistent Top Header (hidden during live full-screen duel so 3x3 board fits 100dvh) */}
       {!isFullScreenDuel && (
         <header className="hud-header">
           <div className="hud-identity">
-            <span className="hud-logo">🏙️</span>
-            <div>
-              <div className="hud-title">symm.city</div>
+            {appView !== 'home' ? (
+              <button
+                type="button"
+                className="hud-back-btn"
+                aria-label={backButtonAria}
+                onClick={navigateBack}
+              >
+                {backButtonLabel}
+              </button>
+            ) : (
+              <span className="hud-logo" aria-hidden="true">
+                🏙️
+              </span>
+            )}
+            <div className="hud-title-block">
+              <div className="hud-title">
+                {appView !== 'home' && (
+                  <span aria-hidden="true">{headerIcon} </span>
+                )}
+                {headerTitle}
+              </div>
               <div className="hud-sub">
                 {profile.user.display_name || profile.user.username || 'Member'} • Lvl{' '}
                 {profile.level}
@@ -625,16 +757,14 @@ export function App() {
 
           <div className="hud-stats">
             {isInTriad && (
-              <span className="hud-chip">
-                🃏 {uniqueCollectibleCount}/128
-              </span>
+              <span className="hud-chip">🃏 {uniqueCollectibleCount}/128</span>
             )}
             <button
               type="button"
               className="hud-cxp-pill hud-cxp-btn"
               onClick={() => {
                 triggerHaptic('select')
-                setTopSection('graphs')
+                navigateTo('graphs')
               }}
             >
               ✨ {profile.user.cxp.toLocaleString()} CXP
@@ -650,26 +780,13 @@ export function App() {
         </div>
       )}
 
-      {/* 1. LIVE DUEL VIEW (when inside Games -> Symm Triad -> Arena with an open/active/completed match) */}
-      {isInTriad && currentMatch && tab === 'arena' ? (
+      {/* 1. LIVE DUEL VIEW (when inside Symm Triad -> Arena with an open/active/completed match) */}
+      {isInTriad && currentMatch && triadTab === 'arena' ? (
         <main
-          className={`main-scroll-area ${isFullScreenDuel ? 'duel-viewport-main' : ''}`}
+          className={`main-scroll-area ${
+            isFullScreenDuel ? 'duel-viewport-main' : ''
+          }`}
         >
-          {!isFullScreenDuel && (
-            <div className="triad-subnav-bar">
-              <button
-                type="button"
-                className="back-games-btn"
-                onClick={() => {
-                  triggerHaptic('select')
-                  setActiveGame(null)
-                }}
-              >
-                ← Games
-              </button>
-              <span className="triad-subnav-title">🃏 Symm Triad Lobby</span>
-            </div>
-          )}
           <DuelBoardView
             match={currentMatch}
             myUserId={myUserId}
@@ -710,7 +827,9 @@ export function App() {
                 setCurrentMatch((m) => (m ? { ...m, group_message_id: 1 } : m))
                 showToast('📢 Open Duel Invite posted to @symmcity!')
               } catch (err) {
-                showToast(err instanceof Error ? err.message : 'Could not post invite.')
+                showToast(
+                  err instanceof Error ? err.message : 'Could not post invite.',
+                )
               } finally {
                 setBusyAction(false)
               }
@@ -748,16 +867,20 @@ export function App() {
           />
         </main>
       ) : (
-        <main className="main-scroll-area">
-          {/* Global Active Match Resume Banner whenever browsing outside the active board */}
+        <main
+          className={`main-scroll-area ${
+            hasBottomTabBar ? '' : 'main-scroll-no-tabs'
+          }`}
+        >
+          {/* Global Active Match Resume Banner whenever browsing outside the active duel board */}
           {currentMatch && currentMatch.status !== 'completed' && (
             <button
               type="button"
               className="resume-duel-banner"
               onClick={() => {
-                setTopSection('games')
-                setActiveGame('triad')
-                setTab('arena')
+                triggerHaptic('medium')
+                navigateTo('triad')
+                setTriadTab('arena')
               }}
             >
               ⚔️ Symm Triad Match #{currentMatch.id} is{' '}
@@ -765,19 +888,167 @@ export function App() {
             </button>
           )}
 
-          {/* ================= TOP SECTION 1: GAMES MENU & NESTED SYMM TRIAD ================= */}
-          {topSection === 'games' && activeGame === null && (
+          {/* ================= ROOT HOME MENU (3 LARGE SECTION CARDS, NO BOTTOM TAB BAR) ================= */}
+          {appView === 'home' && (
+            <div className="hub-home-grid">
+              {/* Large Card 1: GAMES */}
+              <article className="hub-section-card hub-card-games">
+                <header className="hub-card-header">
+                  <span className="hub-card-orb" aria-hidden="true">
+                    🎮
+                  </span>
+                  <div className="hub-card-heading-wrap">
+                    <div className="row-between">
+                      <h2 className="hub-card-title">
+                        <button
+                          type="button"
+                          className="hub-stretched-btn"
+                          onClick={() => {
+                            triggerHaptic('medium')
+                            navigateTo('games')
+                          }}
+                        >
+                          Games
+                        </button>
+                      </h2>
+                      {boot.open_matches.length > 0 ? (
+                        <span className="open-duels-live-pill">
+                          ⚔️ {boot.open_matches.length} Open!
+                        </span>
+                      ) : (
+                        <span className="hub-chevron" aria-hidden="true">
+                          →
+                        </span>
+                      )}
+                    </div>
+                    <p className="hub-card-tagline">
+                      Community Arcade • Symm Triad &amp; Prizes
+                    </p>
+                  </div>
+                </header>
+
+                <p className="hub-card-desc">
+                  Challenge <strong>@symmcity</strong> members in 3×3 tactical card
+                  duels, open CXP card packs, steal opponent cards for keeps, and earn
+                  hefty CXP payouts.
+                </p>
+
+                <div className="hub-card-chips">
+                  <span>🃏 Symm Triad</span>
+                  <span>📚 {uniqueCollectibleCount}/128 Cards</span>
+                  <span>
+                    ⚔️ {profile.stats.pvp_wins}W-{profile.stats.pvp_losses}L
+                  </span>
+                </div>
+              </article>
+
+              {/* Large Card 2: CXP GRAPHS */}
+              <article className="hub-section-card hub-card-graphs">
+                <header className="hub-card-header">
+                  <span className="hub-card-orb" aria-hidden="true">
+                    📈
+                  </span>
+                  <div className="hub-card-heading-wrap">
+                    <div className="row-between">
+                      <h2 className="hub-card-title">
+                        <button
+                          type="button"
+                          className="hub-stretched-btn"
+                          onClick={() => {
+                            triggerHaptic('medium')
+                            navigateTo('graphs')
+                          }}
+                        >
+                          CXP Graphs
+                        </button>
+                      </h2>
+                      <span className="hub-chevron" aria-hidden="true">
+                        →
+                      </span>
+                    </div>
+                    <p className="hub-card-tagline">
+                      Multi-Member Trajectories &amp; Economy Explorer
+                    </p>
+                  </div>
+                </header>
+
+                <p className="hub-card-desc">
+                  Plot &amp; compare up to 6 members side-by-side across CXP Balance,
+                  Head-to-Head Net Races, Daily Activity Bars, and Economy Source
+                  breakdowns.
+                </p>
+
+                <div className="hub-card-chips">
+                  <span>✨ {formatCompactCxp(profile.user.cxp)} CXP</span>
+                  <span>🏁 1–6 User Race</span>
+                  <span>🧩 9 Sources</span>
+                </div>
+              </article>
+
+              {/* Large Card 3: LEADERBOARDS */}
+              <article className="hub-section-card hub-card-leaderboards">
+                <header className="hub-card-header">
+                  <span className="hub-card-orb" aria-hidden="true">
+                    🏆
+                  </span>
+                  <div className="hub-card-heading-wrap">
+                    <div className="row-between">
+                      <h2 className="hub-card-title">
+                        <button
+                          type="button"
+                          className="hub-stretched-btn"
+                          onClick={() => {
+                            triggerHaptic('medium')
+                            navigateTo('leaderboard')
+                          }}
+                        >
+                          Leaderboards
+                        </button>
+                      </h2>
+                      {contestActive ? (
+                        <span className="open-duels-live-pill">🏁 Contest Live</span>
+                      ) : (
+                        <span className="hub-chevron" aria-hidden="true">
+                          →
+                        </span>
+                      )}
+                    </div>
+                    <p className="hub-card-tagline">
+                      Podiums, Source Standings &amp; Top Movers
+                    </p>
+                  </div>
+                </header>
+
+                <p className="hub-card-desc">
+                  Explore all-time and seasonal community rankings, filter leaders by
+                  chat, slots, heists, trivia, or Symm Triad, and track the biggest
+                  climbers.
+                </p>
+
+                <div className="hub-card-chips">
+                  <span>
+                    👥 {cxpDirectory.length > 0 ? `${cxpDirectory.length} Ranked` : 'All Members'}
+                  </span>
+                  <span>🥇 Podium &amp; Table</span>
+                  <span>⚡ Movers</span>
+                </div>
+              </article>
+            </div>
+          )}
+
+          {/* ================= GAMES MENU (GAME CHOOSER, NO BOTTOM TAB BAR) ================= */}
+          {appView === 'games' && (
             <div className="tab-panel-inner">
               <section className="panel-card hero-duel-card">
                 <span className="pill-badge">symm.city Arcade</span>
-                <h2 className="section-heading">🎮 Community Games</h2>
+                <h2 className="section-heading">🎮 Select a Game</h2>
                 <p className="muted-copy">
-                  Play tactical games with members of <strong>@symmcity</strong>, win
-                  hefty CXP payouts, and collect rare trophies.
+                  Compete with members of <strong>@symmcity</strong>, win CXP rewards,
+                  and build your collection.
                 </p>
 
-                {/* Flagship Game Entry: Symm Triad */}
-                <div className="game-launcher-card">
+                {/* Flagship Game Card: Symm Triad */}
+                <article className="game-launcher-card">
                   <div className="game-launcher-top">
                     {leadDeckCard && (
                       <div className="game-launcher-thumb">
@@ -813,11 +1084,11 @@ export function App() {
                     className="btn-primary btn-wide"
                     onClick={() => {
                       triggerHaptic('medium')
-                      setActiveGame('triad')
-                      setTab('arena')
+                      setTriadTab('arena')
+                      navigateTo('triad')
                     }}
                   >
-                    ⚔️ Enter Symm Triad Arena
+                    ⚔️ Play Symm Triad
                   </button>
 
                   <div className="game-quick-shortcuts">
@@ -826,8 +1097,8 @@ export function App() {
                       className="btn-secondary btn-compact"
                       onClick={() => {
                         triggerHaptic('select')
-                        setActiveGame('triad')
-                        setTab('deck')
+                        setTriadTab('deck')
+                        navigateTo('triad')
                       }}
                     >
                       🃏 Deck &amp; Binder
@@ -837,8 +1108,8 @@ export function App() {
                       className="btn-secondary btn-compact"
                       onClick={() => {
                         triggerHaptic('select')
-                        setActiveGame('triad')
-                        setTab('shop')
+                        setTriadTab('shop')
+                        navigateTo('triad')
                       }}
                     >
                       📦 Pack Shop
@@ -848,16 +1119,15 @@ export function App() {
                       className="btn-secondary btn-compact"
                       onClick={() => {
                         triggerHaptic('select')
-                        setActiveGame('triad')
-                        setTab('ranks')
+                        setTriadTab('ranks')
+                        navigateTo('triad')
                       }}
                     >
                       🏆 Duelists
                     </button>
                   </div>
-                </div>
+                </article>
 
-                {/* Future Games Teaser */}
                 <div className="game-coming-soon-card">
                   <span className="coming-soon-icon" aria-hidden="true">
                     🕹️
@@ -865,8 +1135,9 @@ export function App() {
                   <div>
                     <strong>More symm.city Games Coming Soon</strong>
                     <p className="tiny-hint">
-                      Chat arcade classics (`🎰 /gamble`, `🥷 /steal`, `❓ /trivia`)
-                      also report directly into the CXP Graphs &amp; Leaderboards tabs!
+                      Chat arcade classics (<code>/gamble</code>, <code>/steal</code>,{' '}
+                      <code>/trivia</code>) also report directly into CXP Graphs &amp;
+                      Leaderboards!
                     </p>
                   </div>
                 </div>
@@ -874,536 +1145,537 @@ export function App() {
             </div>
           )}
 
-          {/* Nested Symm Triad Sub-Navigation + 4 Sub-Tabs */}
+          {/* ================= SUB-APP 1: SYMM TRIAD (USES ITS OWN 4-TAB BOTTOM BAR) ================= */}
           {isInTriad && (
             <>
-              <div className="triad-subnav-bar">
-                <button
-                  type="button"
-                  className="back-games-btn"
-                  onClick={() => {
-                    triggerHaptic('select')
-                    setActiveGame(null)
-                  }}
-                >
-                  ← Games
-                </button>
-                <div
-                  className="triad-sub-tablist"
-                  role="tablist"
-                  aria-label="Symm Triad sections"
-                >
-                  {(
-                    [
-                      ['arena', '⚔️ Arena'],
-                      ['deck', '🃏 Deck'],
-                      ['shop', '📦 Packs'],
-                      ['ranks', '🏆 Ranks'],
-                    ] as const
-                  ).map(([tKey, tLbl]) => (
+              {/* TRIAD TAB 1: ARENA */}
+              <div
+                role="tabpanel"
+                aria-labelledby="triad-tab-arena"
+                hidden={triadTab !== 'arena'}
+              >
+                <div className="tab-panel-inner">
+                  <section className="panel-card hero-duel-card">
+                    <div className="hero-top-row">
+                      <div>
+                        <span className="pill-badge">PvP High-Stakes Arena</span>
+                        <h2 className="section-heading">Challenge @symmcity</h2>
+                      </div>
+                      <div className="record-mini">
+                        {profile.stats.pvp_wins}W-{profile.stats.pvp_losses}L
+                        {profile.stats.pvp_draws ? `-${profile.stats.pvp_draws}D` : ''}
+                      </div>
+                    </div>
+                    <p className="muted-copy">
+                      Winner steals <strong>1 card for keeps</strong> from the
+                      opponent&apos;s match deck and earns{' '}
+                      <strong>+1,200 to +2,000 CXP</strong>{' '}
+                      <em>(+350 CXP runner-up reward)</em>!
+                    </p>
+
+                    <div className="cta-stack">
+                      <button
+                        type="button"
+                        className="btn-primary btn-wide"
+                        disabled={busyAction}
+                        onClick={() =>
+                          void handleStartMatch({ mode: 'pvp', postToGroup: true })
+                        }
+                      >
+                        📢 Post Open Invite to @symmcity Chat
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary btn-wide"
+                        disabled={busyAction}
+                        onClick={() =>
+                          void handleStartMatch({ mode: 'pvp', postToGroup: false })
+                        }
+                      >
+                        ➕ Create Lobby Invite (In-App Only)
+                      </button>
+                    </div>
+                  </section>
+
+                  {/* Open Community Challenges */}
+                  <section className="panel-card">
+                    <div className="row-between">
+                      <h3 className="sub-heading">
+                        ⚔️ Open Duel Invites ({boot.open_matches.length})
+                      </h3>
+                      <button
+                        type="button"
+                        className="btn-text"
+                        onClick={() => void refreshBootstrap()}
+                      >
+                        ↻ Refresh
+                      </button>
+                    </div>
+
+                    {boot.open_matches.length === 0 ? (
+                      <p className="empty-hint">
+                        No open invites waiting right now — tap{' '}
+                        <strong>Post Open Invite</strong> above to rally the chat!
+                      </p>
+                    ) : (
+                      <div className="open-invites-list">
+                        {boot.open_matches.map((m) => {
+                          const anom = boot.anomalies[m.anomaly]
+                          const isMine =
+                            Number(m.challenger_id) === Number(myUserId)
+                          return (
+                            <div key={m.id} className="invite-row-item">
+                              <div>
+                                <div className="invite-host">
+                                  {m.challenger_name}{' '}
+                                  <span className="muted-tag">#{m.id}</span>
+                                </div>
+                                <div className="invite-anom">
+                                  🌀 {anom?.name ?? m.anomaly} ({anom?.short})
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                className="btn-primary btn-compact"
+                                disabled={busyAction}
+                                onClick={() =>
+                                  isMine
+                                    ? setCurrentMatch(m)
+                                    : void handleJoinOpenMatch(m.id)
+                                }
+                              >
+                                {isMine ? 'Open' : '⚔️ Accept'}
+                              </button>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Solo Practice vs. City Bot */}
+                  <section className="panel-card">
+                    <span className="pill-badge">
+                      No Card Loss • Earn Practice CXP
+                    </span>
+                    <h3 className="sub-heading">🤖 Solo Practice vs. City Bot</h3>
+                    <p className="muted-copy">
+                      Sharpen your Symmetry Flips anytime without risking your cards,
+                      and earn CXP on every completed match:
+                    </p>
+                    <div className="practice-tier-grid">
+                      <button
+                        type="button"
+                        className="practice-card-btn"
+                        disabled={busyAction}
+                        onClick={() =>
+                          void handleStartMatch({
+                            mode: 'practice',
+                            npcDifficulty: 'casual',
+                          })
+                        }
+                      >
+                        <strong>Cadet Bot</strong>
+                        <span>★1–★2 Deck</span>
+                        <span className="prac-reward">+120 / +40 CXP</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="practice-card-btn"
+                        disabled={busyAction}
+                        onClick={() =>
+                          void handleStartMatch({
+                            mode: 'practice',
+                            npcDifficulty: 'tactician',
+                          })
+                        }
+                      >
+                        <strong>Tactician Bot</strong>
+                        <span>★2–★4 Deck</span>
+                        <span className="prac-reward">+175 / +50 CXP</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="practice-card-btn"
+                        disabled={busyAction}
+                        onClick={() =>
+                          void handleStartMatch({
+                            mode: 'practice',
+                            npcDifficulty: 'architect',
+                          })
+                        }
+                      >
+                        <strong>Architect Bot</strong>
+                        <span>★3–★5 Minimax</span>
+                        <span className="prac-reward">+250 / +65 CXP</span>
+                      </button>
+                    </div>
+                  </section>
+
+                  {/* Collapsible Rules Guide */}
+                  <section className="panel-card">
                     <button
-                      key={tKey}
-                      id={`tab-btn-${tKey}`}
                       type="button"
-                      role="tab"
-                      aria-selected={tab === tKey}
-                      className="triad-subtab-btn"
-                      onClick={() => {
-                        triggerHaptic('select')
-                        setTab(tKey)
-                      }}
+                      className="rules-toggle-btn"
+                      onClick={() => setShowRules((v) => !v)}
                     >
-                      {tLbl}
+                      <span>📖 How Symm Triad Works</span>
+                      <span>{showRules ? '▲' : '▼'}</span>
                     </button>
-                  ))}
+                    {showRules && (
+                      <ul className="rules-list">
+                        <li>
+                          <strong>Basic Capture:</strong> Place a card on the 3×3
+                          grid. Any adjacent opponent card whose touching number is
+                          lower than yours flips to your color (`A` = 10).
+                        </li>
+                        <li>
+                          <strong>✦ Symmetry Flip + Ripple Combo:</strong> If your
+                          placed card matches equal numbers (
+                          <code>Your Edge == Neighbor Edge</code>) on{' '}
+                          <strong>2 or more</strong> touching sides, matching opponent
+                          cards flip instantly — and trigger a chain-reaction{' '}
+                          <strong>Ripple Combo</strong>!
+                        </li>
+                        <li>
+                          <strong>↔ / ↕ Axis Resonance:</strong> Horizontally
+                          symmetric cards (<code>Left == Right</code>) gain{' '}
+                          <code>+1</code> Left/Right in the center column; vertically
+                          symmetric cards (<code>Top == Bottom</code>) gain{' '}
+                          <code>+1</code> Top/Bottom in the center row!
+                        </li>
+                        <li>
+                          <strong>10-Point Score &amp; Overtime:</strong> Second
+                          player&apos;s unplayed 5th card counts as 1 point (scores
+                          total 10). A <code>5–5</code> tie launches 1 round of{' '}
+                          <strong>Sudden Symmetry Overtime</strong>!
+                        </li>
+                      </ul>
+                    )}
+                  </section>
                 </div>
               </div>
 
-          {/* TAB 1: ARENA */}
-          <div
-            role="tabpanel"
-            aria-labelledby="tab-btn-arena"
-            hidden={tab !== 'arena'}
-          >
-            <div className="tab-panel-inner">
-              {/* Primary PvP Challenge Card */}
-              <section className="panel-card hero-duel-card">
-                <div className="hero-top-row">
-                  <div>
-                    <span className="pill-badge">PvP High-Stakes Arena</span>
-                    <h2 className="section-heading">Challenge @symmcity</h2>
-                  </div>
-                  <div className="record-mini">
-                    {profile.stats.pvp_wins}W-{profile.stats.pvp_losses}L
-                    {profile.stats.pvp_draws ? `-${profile.stats.pvp_draws}D` : ''}
-                  </div>
-                </div>
-                <p className="muted-copy">
-                  Winner steals <strong>1 card for keeps</strong> from the opponent&apos;s
-                  match deck and earns <strong>+1,200 to +2,000 CXP</strong>{' '}
-                  <em>(+350 CXP runner-up reward)</em>!
-                </p>
-
-                <div className="cta-stack">
-                  <button
-                    type="button"
-                    className="btn-primary btn-wide"
-                    disabled={busyAction}
-                    onClick={() =>
-                      void handleStartMatch({ mode: 'pvp', postToGroup: true })
-                    }
-                  >
-                    📢 Post Open Invite to @symmcity Chat
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-secondary btn-wide"
-                    disabled={busyAction}
-                    onClick={() =>
-                      void handleStartMatch({ mode: 'pvp', postToGroup: false })
-                    }
-                  >
-                    ➕ Create Lobby Invite (In-App Only)
-                  </button>
-                </div>
-              </section>
-
-              {/* Open Community Challenges */}
-              <section className="panel-card">
-                <div className="row-between">
-                  <h3 className="sub-heading">
-                    ⚔️ Open Duel Invites ({boot.open_matches.length})
-                  </h3>
-                  <button
-                    type="button"
-                    className="btn-text"
-                    onClick={() => void refreshBootstrap()}
-                  >
-                    ↻ Refresh
-                  </button>
-                </div>
-
-                {boot.open_matches.length === 0 ? (
-                  <p className="empty-hint">
-                    No open invites waiting right now — tap{' '}
-                    <strong>Post Open Invite</strong> above to rally the chat!
-                  </p>
-                ) : (
-                  <div className="open-invites-list">
-                    {boot.open_matches.map((m) => {
-                      const anom = boot.anomalies[m.anomaly]
-                      const isMine = Number(m.challenger_id) === Number(myUserId)
-                      return (
-                        <div key={m.id} className="invite-row-item">
-                          <div>
-                            <div className="invite-host">
-                              {m.challenger_name}{' '}
-                              <span className="muted-tag">#{m.id}</span>
-                            </div>
-                            <div className="invite-anom">
-                              🌀 {anom?.name ?? m.anomaly} ({anom?.short})
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            className="btn-primary btn-compact"
-                            disabled={busyAction}
-                            onClick={() =>
-                              isMine
-                                ? setCurrentMatch(m)
-                                : void handleJoinOpenMatch(m.id)
-                            }
-                          >
-                            {isMine ? 'Open' : '⚔️ Accept'}
-                          </button>
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
-              </section>
-
-              {/* Solo Practice vs. City Bot */}
-              <section className="panel-card">
-                <span className="pill-badge">No Card Loss • Earn Practice CXP</span>
-                <h3 className="sub-heading">🤖 Solo Practice vs. City Bot</h3>
-                <p className="muted-copy">
-                  Sharpen your Symmetry Flips anytime without risking your cards, and
-                  earn CXP on every completed match:
-                </p>
-                <div className="practice-tier-grid">
-                  <button
-                    type="button"
-                    className="practice-card-btn"
-                    disabled={busyAction}
-                    onClick={() =>
-                      void handleStartMatch({
-                        mode: 'practice',
-                        npcDifficulty: 'casual',
-                      })
-                    }
-                  >
-                    <strong>Cadet Bot</strong>
-                    <span>★1–★2 Deck</span>
-                    <span className="prac-reward">+120 / +40 CXP</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="practice-card-btn"
-                    disabled={busyAction}
-                    onClick={() =>
-                      void handleStartMatch({
-                        mode: 'practice',
-                        npcDifficulty: 'tactician',
-                      })
-                    }
-                  >
-                    <strong>Tactician Bot</strong>
-                    <span>★2–★4 Deck</span>
-                    <span className="prac-reward">+175 / +50 CXP</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="practice-card-btn"
-                    disabled={busyAction}
-                    onClick={() =>
-                      void handleStartMatch({
-                        mode: 'practice',
-                        npcDifficulty: 'architect',
-                      })
-                    }
-                  >
-                    <strong>Architect Bot</strong>
-                    <span>★3–★5 Minimax</span>
-                    <span className="prac-reward">+250 / +65 CXP</span>
-                  </button>
-                </div>
-              </section>
-
-              {/* Collapsible Rules Guide */}
-              <section className="panel-card">
-                <button
-                  type="button"
-                  className="rules-toggle-btn"
-                  onClick={() => setShowRules((v) => !v)}
-                >
-                  <span>📖 How Symm Triad Works</span>
-                  <span>{showRules ? '▲' : '▼'}</span>
-                </button>
-                {showRules && (
-                  <ul className="rules-list">
-                    <li>
-                      <strong>Basic Capture:</strong> Place a card on the 3×3 grid. Any
-                      adjacent opponent card whose touching number is lower than yours
-                      flips to your color (`A` = 10).
-                    </li>
-                    <li>
-                      <strong>✦ Symmetry Flip + Ripple Combo:</strong> If your placed
-                      card matches equal numbers (`Your Edge == Neighbor Edge`) on{' '}
-                      <strong>2 or more</strong> touching sides, matching opponent cards
-                      flip instantly — and trigger a chain-reaction{' '}
-                      <strong>Ripple Combo</strong>!
-                    </li>
-                    <li>
-                      <strong>↔ / ↕ Axis Resonance:</strong> Horizontally symmetric
-                      cards (`Left == Right`) gain <code>+1</code> Left/Right in the
-                      center column; vertically symmetric cards (`Top == Bottom`) gain{' '}
-                      <code>+1</code> Top/Bottom in the center row!
-                    </li>
-                    <li>
-                      <strong>10-Point Score &amp; Overtime:</strong> Second player&apos;s
-                      unplayed 5th card counts as 1 point (scores total 10). A{' '}
-                      <code>5–5</code> tie launches 1 round of{' '}
-                      <strong>Sudden Symmetry Overtime</strong>!
-                    </li>
-                  </ul>
-                )}
-              </section>
-            </div>
-          </div>
-
-          {/* TAB 2: DECK & 128-CARD BINDER */}
-          <div
-            role="tabpanel"
-            aria-labelledby="tab-btn-deck"
-            hidden={tab !== 'deck'}
-          >
-            <div className="tab-panel-inner">
-              <section className="panel-card">
-                <div className="row-between">
-                  <div>
-                    <h3 className="sub-heading">⚔️ Active 5-Card Match Deck</h3>
-                    <p className="tiny-hint">
-                      {selectedDeckSlot !== null
-                        ? `Tap any owned card below to swap into Slot ${selectedDeckSlot + 1}:`
-                        : 'Tap a deck card to view & swap it, or tap Auto-Best 5:'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn-secondary btn-compact"
-                    disabled={busyAction}
-                    onClick={() => void handleAutoBestDeck()}
-                  >
-                    ⚡ Auto-Best 5
-                  </button>
-                </div>
-
-                {selectedDeckSlot !== null && (() => {
-                  const selInst = ownedById.get(deckIds[selectedDeckSlot])
-                  const selCat = selInst ? catalogByKey.get(selInst.card_key) : null
-                  if (!selCat) return null
-                  return (
-                    <div className="selected-card-hero deck-selected-hero">
-                      <span className="peek-owner-tag">SLOT {selectedDeckSlot + 1}</span>
-                      <span className="selected-card-big-title">{selCat.name}</span>
-                      <span className="selected-card-big-stars" aria-hidden="true">
-                        {selCat.rarity > 0 ? '★'.repeat(selCat.rarity) : '◇'}
-                      </span>
-                    </div>
-                  )
-                })()}
-
-                <div className="active-deck-strip">
-                  {deckIds.map((instId, idx) => {
-                    const owned = ownedById.get(instId)
-                    const cat = owned ? catalogByKey.get(owned.card_key) : null
-                    if (!owned || !cat) return null
-                    return (
-                      <div key={instId} className="deck-slot-cell">
-                        <TriadCardView
-                          card={{ ...cat, is_foil: owned.is_foil }}
-                          selected={selectedDeckSlot === idx}
-                          onClick={() => {
-                            triggerHaptic('select')
-                            setSelectedDeckSlot(selectedDeckSlot === idx ? null : idx)
-                          }}
-                        />
+              {/* TRIAD TAB 2: DECK & 128-CARD BINDER */}
+              <div
+                role="tabpanel"
+                aria-labelledby="triad-tab-deck"
+                hidden={triadTab !== 'deck'}
+              >
+                <div className="tab-panel-inner">
+                  <section className="panel-card">
+                    <div className="row-between">
+                      <div>
+                        <h3 className="sub-heading">⚔️ Active 5-Card Match Deck</h3>
+                        <p className="tiny-hint">
+                          {selectedDeckSlot !== null
+                            ? `Tap any owned card below to swap into Slot ${
+                                selectedDeckSlot + 1
+                              }:`
+                            : 'Tap a deck card to view & swap it, or tap Auto-Best 5:'}
+                        </p>
                       </div>
-                    )
-                  })}
-                </div>
-              </section>
-
-              {/* Collection Filters & 128-Card Binder */}
-              <section className="panel-card">
-                <div className="row-between">
-                  <h3 className="sub-heading">
-                    📚 Card Binder ({uniqueCollectibleCount}/128 Unique •{' '}
-                    {profile.cards.length} Owned)
-                  </h3>
-                  <div className="toggle-pill-group">
-                    <button
-                      type="button"
-                      className={`mini-filter-btn ${binderView === 'owned' ? 'active' : ''}`}
-                      onClick={() => setBinderView('owned')}
-                    >
-                      Owned
-                    </button>
-                    <button
-                      type="button"
-                      className={`mini-filter-btn ${binderView === 'all' ? 'active' : ''}`}
-                      onClick={() => setBinderView('all')}
-                    >
-                      All 128
-                    </button>
-                  </div>
-                </div>
-
-                <div className="filter-scroll-row">
-                  {(['ALL', 5, 4, 3, 2, 1] as const).map((r) => (
-                    <button
-                      key={String(r)}
-                      type="button"
-                      className={`mini-filter-btn ${rarityFilter === r ? 'active' : ''}`}
-                      onClick={() => setRarityFilter(r)}
-                    >
-                      {r === 'ALL' ? 'All ★' : `${'★'.repeat(r)}`}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="filter-scroll-row">
-                  {(['ALL', 'GEOMETRY', 'SYNTH', 'ARCADE', 'CYBER', 'LORE'] as const).map(
-                    (th) => (
                       <button
-                        key={th}
                         type="button"
-                        className={`mini-filter-btn ${themeFilter === th ? 'active' : ''}`}
-                        onClick={() => setThemeFilter(th)}
+                        className="btn-secondary btn-compact"
+                        disabled={busyAction}
+                        onClick={() => void handleAutoBestDeck()}
                       >
-                        {th === 'ALL' ? 'All Themes' : th}
+                        ⚡ Auto-Best 5
                       </button>
-                    ),
-                  )}
-                </div>
+                    </div>
 
-                <div className="binder-card-grid">
-                  {filteredBinderCards.map((cat) => {
-                    const copies = groupedOwnedByKey.get(cat.card_key) ?? []
-                    const isOwned = copies.length > 0
-                    const hasFoil = copies.some((c) => c.is_foil)
-                    const equippedCopy = copies.find((c) =>
-                      deckIds.includes(c.instance_id),
-                    )
-
-                    if (!isOwned) {
-                      return (
-                        <div key={cat.card_key} className="unowned-dex-slot">
-                          <span className="dex-num">
-                            #{String(cat.card_number).padStart(3, '0')}
-                          </span>
-                          <span className="dex-stars">{'★'.repeat(cat.rarity)}</span>
-                          <span className="dex-unknown">???</span>
-                          <span className="dex-theme">{cat.theme}</span>
-                        </div>
-                      )
-                    }
-
-                    // Pick an unequipped copy if swapping into deck, else first copy
-                    const swapCandidate =
-                      copies.find((c) => !deckIds.includes(c.instance_id)) ?? copies[0]
-
-                    return (
-                      <div key={cat.card_key} className="binder-grid-cell">
-                        <TriadCardView
-                          card={{ ...cat, is_foil: hasFoil }}
-                          countBadge={copies.length}
-                          inDeck={Boolean(equippedCopy)}
-                          onClick={() => {
-                            if (selectedDeckSlot !== null) {
-                              void handleSwapDeckCard(swapCandidate.instance_id)
-                            } else {
-                              triggerHaptic('light')
-                              setInspectedOwned({ cat, instances: copies })
-                            }
-                          }}
-                        />
-                      </div>
-                    )
-                  })}
-                </div>
-              </section>
-            </div>
-          </div>
-
-          {/* TAB 3: PACK SHOP */}
-          <div
-            role="tabpanel"
-            aria-labelledby="tab-btn-shop"
-            hidden={tab !== 'shop'}
-          >
-            <div className="tab-panel-inner">
-              <section className="panel-card">
-                <span className="pill-badge">128 Season-1 Collectibles • 6–12% Foil Rate</span>
-                <h2 className="section-heading">📦 CXP Card Pack Shop</h2>
-                <p className="muted-copy">
-                  Spend CXP to expand your arsenal! Extra duplicates protect your prized
-                  cards in PvP or fuse 3-into-1 Prismatic Foil + Rarity Upgrade.
-                </p>
-
-                <div className="pack-shop-list">
-                  {boot.packs.map((p) => {
-                    const canAfford = profile.user.cxp >= p.cost_cxp
-                    return (
-                      <div
-                        key={p.pack_type}
-                        className={`pack-tier-card pack-${p.pack_type}`}
-                      >
-                        <div className="pack-visual-icon">
-                          {p.pack_type === 'vault'
-                            ? '✨'
-                            : p.pack_type === 'harmonic'
-                              ? '💠'
-                              : '📦'}
-                        </div>
-                        <div className="pack-info">
-                          <div className="pack-title-row">
-                            <h4>{p.name}</h4>
-                            <span className="pack-count-pill">
-                              {p.card_count} Cards
+                    {selectedDeckSlot !== null &&
+                      (() => {
+                        const selInst = ownedById.get(deckIds[selectedDeckSlot])
+                        const selCat = selInst
+                          ? catalogByKey.get(selInst.card_key)
+                          : null
+                        if (!selCat) return null
+                        return (
+                          <div className="selected-card-hero deck-selected-hero">
+                            <span className="peek-owner-tag">
+                              SLOT {selectedDeckSlot + 1}
+                            </span>
+                            <span className="selected-card-big-title">
+                              {selCat.name}
+                            </span>
+                            <span
+                              className="selected-card-big-stars"
+                              aria-hidden="true"
+                            >
+                              {selCat.rarity > 0 ? '★'.repeat(selCat.rarity) : '◇'}
                             </span>
                           </div>
-                          <p className="pack-desc">{p.description}</p>
-                          {p.pack_type === 'vault' && (
-                            <div className="pity-meter">
-                              ★5 Pity Counter: {profile.stats.vault_pity}/12 Vaults
-                            </div>
-                          )}
-                          <button
-                            type="button"
-                            className="btn-primary btn-wide"
-                            disabled={busyAction || !canAfford}
-                            onClick={() => void handleBuyPack(p.pack_type, p.name)}
-                          >
-                            {canAfford
-                              ? `Open for ${p.cost_cxp.toLocaleString()} CXP`
-                              : `Need ${p.cost_cxp.toLocaleString()} CXP`}
-                          </button>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              </section>
-            </div>
-          </div>
+                        )
+                      })()}
 
-          {/* TAB 4: COMMUNITY RANKINGS */}
-          <div
-            role="tabpanel"
-            aria-labelledby="tab-btn-ranks"
-            hidden={tab !== 'ranks'}
-          >
-            <div className="tab-panel-inner">
-              <section className="panel-card">
-                <h2 className="section-heading">🏆 Symm Triad Duelists</h2>
-                <p className="muted-copy">
-                  Your Stats: <strong>{profile.stats.pvp_wins}W</strong> /{' '}
-                  <strong>{profile.stats.pvp_losses}L</strong> •{' '}
-                  <strong>{profile.stats.cards_stolen}</strong> Cards Stolen •{' '}
-                  <strong>{uniqueCollectibleCount}/128</strong> Dex
-                </p>
+                    <div className="active-deck-strip">
+                      {deckIds.map((instId, idx) => {
+                        const owned = ownedById.get(instId)
+                        const cat = owned ? catalogByKey.get(owned.card_key) : null
+                        if (!owned || !cat) return null
+                        return (
+                          <div key={instId} className="deck-slot-cell">
+                            <TriadCardView
+                              card={{ ...cat, is_foil: owned.is_foil }}
+                              selected={selectedDeckSlot === idx}
+                              onClick={() => {
+                                triggerHaptic('select')
+                                setSelectedDeckSlot(
+                                  selectedDeckSlot === idx ? null : idx,
+                                )
+                              }}
+                            />
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </section>
 
-                <div className="leaderboard-list">
-                  {boot.leaderboard.map((row, idx) => (
-                    <div
-                      key={row.user_id}
-                      className={`lb-row ${Number(row.user_id) === Number(myUserId) ? 'lb-me' : ''}`}
-                    >
-                      <span className="lb-rank">
-                        {idx === 0
-                          ? '🥇'
-                          : idx === 1
-                            ? '🥈'
-                            : idx === 2
-                              ? '🥉'
-                              : `#${idx + 1}`}
-                      </span>
-                      <div className="lb-user">
-                        <div className="lb-name">{row.display_name}</div>
-                        <div className="lb-sub">
-                          🃏 {row.cards_stolen} stolen • 📚 {row.unique_cards}/128 cards
-                        </div>
-                      </div>
-                      <div className="lb-record">
-                        <strong>
-                          {row.pvp_wins}W-{row.pvp_losses}L
-                        </strong>
-                        <span>{row.practice_wins} bot W</span>
+                  <section className="panel-card">
+                    <div className="row-between">
+                      <h3 className="sub-heading">
+                        📚 Card Binder ({uniqueCollectibleCount}/128 Unique •{' '}
+                        {profile.cards.length} Owned)
+                      </h3>
+                      <div className="toggle-pill-group">
+                        <button
+                          type="button"
+                          className={`mini-filter-btn ${
+                            binderView === 'owned' ? 'active' : ''
+                          }`}
+                          onClick={() => setBinderView('owned')}
+                        >
+                          Owned
+                        </button>
+                        <button
+                          type="button"
+                          className={`mini-filter-btn ${
+                            binderView === 'all' ? 'active' : ''
+                          }`}
+                          onClick={() => setBinderView('all')}
+                        >
+                          All 128
+                        </button>
                       </div>
                     </div>
-                  ))}
+
+                    <div className="filter-scroll-row">
+                      {(['ALL', 5, 4, 3, 2, 1] as const).map((r) => (
+                        <button
+                          key={String(r)}
+                          type="button"
+                          className={`mini-filter-btn ${
+                            rarityFilter === r ? 'active' : ''
+                          }`}
+                          onClick={() => setRarityFilter(r)}
+                        >
+                          {r === 'ALL' ? 'All ★' : `${'★'.repeat(r)}`}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="filter-scroll-row">
+                      {(
+                        [
+                          'ALL',
+                          'GEOMETRY',
+                          'SYNTH',
+                          'ARCADE',
+                          'CYBER',
+                          'LORE',
+                        ] as const
+                      ).map((th) => (
+                        <button
+                          key={th}
+                          type="button"
+                          className={`mini-filter-btn ${
+                            themeFilter === th ? 'active' : ''
+                          }`}
+                          onClick={() => setThemeFilter(th)}
+                        >
+                          {th === 'ALL' ? 'All Themes' : th}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="binder-card-grid">
+                      {filteredBinderCards.map((cat) => {
+                        const copies = groupedOwnedByKey.get(cat.card_key) ?? []
+                        const isOwned = copies.length > 0
+                        const hasFoil = copies.some((c) => c.is_foil)
+                        const equippedCopy = copies.find((c) =>
+                          deckIds.includes(c.instance_id),
+                        )
+
+                        if (!isOwned) {
+                          return (
+                            <div key={cat.card_key} className="unowned-dex-slot">
+                              <span className="dex-num">
+                                #{String(cat.card_number).padStart(3, '0')}
+                              </span>
+                              <span className="dex-stars">
+                                {'★'.repeat(cat.rarity)}
+                              </span>
+                              <span className="dex-unknown">???</span>
+                              <span className="dex-theme">{cat.theme}</span>
+                            </div>
+                          )
+                        }
+
+                        const swapCandidate =
+                          copies.find((c) => !deckIds.includes(c.instance_id)) ??
+                          copies[0]
+
+                        return (
+                          <div key={cat.card_key} className="binder-grid-cell">
+                            <TriadCardView
+                              card={{ ...cat, is_foil: hasFoil }}
+                              countBadge={copies.length}
+                              inDeck={Boolean(equippedCopy)}
+                              onClick={() => {
+                                if (selectedDeckSlot !== null) {
+                                  void handleSwapDeckCard(swapCandidate.instance_id)
+                                } else {
+                                  triggerHaptic('light')
+                                  setInspectedOwned({ cat, instances: copies })
+                                }
+                              }}
+                            />
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </section>
                 </div>
-              </section>
-            </div>
-          </div>
+              </div>
+
+              {/* TRIAD TAB 3: PACK SHOP */}
+              <div
+                role="tabpanel"
+                aria-labelledby="triad-tab-shop"
+                hidden={triadTab !== 'shop'}
+              >
+                <div className="tab-panel-inner">
+                  <section className="panel-card">
+                    <span className="pill-badge">
+                      128 Season-1 Collectibles • 6–12% Foil Rate
+                    </span>
+                    <h2 className="section-heading">📦 CXP Card Pack Shop</h2>
+                    <p className="muted-copy">
+                      Spend CXP to expand your arsenal! Extra duplicates protect your
+                      prized cards in PvP or fuse 3-into-1 Prismatic Foil + Rarity
+                      Upgrade.
+                    </p>
+
+                    <div className="pack-shop-list">
+                      {boot.packs.map((p) => {
+                        const canAfford = profile.user.cxp >= p.cost_cxp
+                        return (
+                          <div
+                            key={p.pack_type}
+                            className={`pack-tier-card pack-${p.pack_type}`}
+                          >
+                            <div className="pack-visual-icon">
+                              {p.pack_type === 'vault'
+                                ? '✨'
+                                : p.pack_type === 'harmonic'
+                                  ? '💠'
+                                  : '📦'}
+                            </div>
+                            <div className="pack-info">
+                              <div className="pack-title-row">
+                                <h4>{p.name}</h4>
+                                <span className="pack-count-pill">
+                                  {p.card_count} Cards
+                                </span>
+                              </div>
+                              <p className="pack-desc">{p.description}</p>
+                              {p.pack_type === 'vault' && (
+                                <div className="pity-meter">
+                                  ★5 Pity Counter: {profile.stats.vault_pity}/12
+                                  Vaults
+                                </div>
+                              )}
+                              <button
+                                type="button"
+                                className="btn-primary btn-wide"
+                                disabled={busyAction || !canAfford}
+                                onClick={() => void handleBuyPack(p.pack_type, p.name)}
+                              >
+                                {canAfford
+                                  ? `Open for ${p.cost_cxp.toLocaleString()} CXP`
+                                  : `Need ${p.cost_cxp.toLocaleString()} CXP`}
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </section>
+                </div>
+              </div>
+
+              {/* TRIAD TAB 4: DUELIST RANKINGS */}
+              <div
+                role="tabpanel"
+                aria-labelledby="triad-tab-ranks"
+                hidden={triadTab !== 'ranks'}
+              >
+                <div className="tab-panel-inner">
+                  <section className="panel-card">
+                    <h2 className="section-heading">🏆 Symm Triad Duelists</h2>
+                    <p className="muted-copy">
+                      Your Stats: <strong>{profile.stats.pvp_wins}W</strong> /{' '}
+                      <strong>{profile.stats.pvp_losses}L</strong> •{' '}
+                      <strong>{profile.stats.cards_stolen}</strong> Cards Stolen •{' '}
+                      <strong>{uniqueCollectibleCount}/128</strong> Dex
+                    </p>
+
+                    <div className="leaderboard-list">
+                      {boot.leaderboard.map((row, idx) => (
+                        <div
+                          key={row.user_id}
+                          className={`lb-row ${
+                            Number(row.user_id) === Number(myUserId) ? 'lb-me' : ''
+                          }`}
+                        >
+                          <span className="lb-rank">
+                            {idx === 0
+                              ? '🥇'
+                              : idx === 1
+                                ? '🥈'
+                                : idx === 2
+                                  ? '🥉'
+                                  : `#${idx + 1}`}
+                          </span>
+                          <div className="lb-user">
+                            <div className="lb-name">{row.display_name}</div>
+                            <div className="lb-sub">
+                              🃏 {row.cards_stolen} stolen • 📚 {row.unique_cards}/128
+                              cards
+                            </div>
+                          </div>
+                          <div className="lb-record">
+                            <strong>
+                              {row.pvp_wins}W-{row.pvp_losses}L
+                            </strong>
+                            <span>{row.practice_wins} bot W</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                </div>
+              </div>
             </>
           )}
 
-          {/* ================= TOP SECTION 2: INTERACTIVE CXP GRAPHS & COMPARE ================= */}
-          {topSection === 'graphs' && (
+          {/* ================= SUB-APP 2: INTERACTIVE CXP GRAPHS (USES ITS OWN 4-TAB BOTTOM BAR) ================= */}
+          {appView === 'graphs' && (
             <CxpGraphsView
+              activePage={graphsTab}
               myUserId={myUserId}
               comparedUserIds={comparedUserIds}
               onChangeComparedUserIds={setComparedUserIds}
@@ -1412,9 +1684,10 @@ export function App() {
             />
           )}
 
-          {/* ================= TOP SECTION 3: INTERACTIVE CXP LEADERBOARDS ================= */}
-          {topSection === 'leaderboard' && (
+          {/* ================= SUB-APP 3: INTERACTIVE CXP LEADERBOARDS (USES ITS OWN 4-TAB BOTTOM BAR) ================= */}
+          {appView === 'leaderboard' && (
             <CxpLeaderboardView
+              activePage={lbTab}
               myUserId={myUserId}
               comparedUserIds={comparedUserIds}
               onToggleCompareUser={handleToggleCompareUser}
@@ -1422,7 +1695,10 @@ export function App() {
                 if (ids && ids.length > 0) {
                   setComparedUserIds(ids.slice(0, 6))
                 }
-                setTopSection('graphs')
+                if ((ids?.length ?? comparedUserIds.length) >= 2) {
+                  setGraphsTab('race')
+                }
+                navigateTo('graphs')
               }}
               onDirectoryLoaded={handleDirectoryLoaded}
             />
@@ -1430,31 +1706,109 @@ export function App() {
         </main>
       )}
 
-      {/* Bottom Accessible Top-Level Navigation Bar (Games | CXP Graphs | Leaderboards) */}
-      {!isFullScreenDuel && (
-        <nav className="bottom-tabbar-shell" aria-label="symm.city Mini App sections">
+      {/* ================= DEDICATED PER-SUB-APP BOTTOM TAB BARS ================= */}
+      {/* Symm Triad Sub-App Bottom Tab Bar */}
+      {appView === 'triad' && !isFullScreenDuel && (
+        <nav className="bottom-tabbar-shell" aria-label="Symm Triad sections">
           <div
-            className="bottom-tablist top-three-tablist"
+            className="bottom-tablist"
             role="tablist"
-            aria-label="symm.city Mini App sections"
+            aria-label="Symm Triad sections"
           >
             {(
               [
-                ['games', '🎮', 'Games'],
-                ['graphs', '📈', 'CXP Graphs'],
-                ['leaderboard', '🏆', 'Leaderboards'],
+                ['arena', '⚔️', 'Arena'],
+                ['deck', '🃏', 'Deck'],
+                ['shop', '📦', 'Packs'],
+                ['ranks', '🏆', 'Ranks'],
               ] as const
             ).map(([key, icon, label]) => (
               <button
                 key={key}
-                id={`top-nav-${key}`}
+                id={`triad-tab-${key}`}
                 type="button"
                 role="tab"
-                aria-selected={topSection === key}
+                aria-selected={triadTab === key}
                 className="bottom-tab-btn"
                 onClick={() => {
                   triggerHaptic('select')
-                  setTopSection(key)
+                  setTriadTab(key)
+                }}
+              >
+                <span className="tab-icon" aria-hidden="true">
+                  {icon}
+                </span>
+                <span className="tab-label">{label}</span>
+              </button>
+            ))}
+          </div>
+        </nav>
+      )}
+
+      {/* CXP Graphs Sub-App Bottom Tab Bar */}
+      {appView === 'graphs' && (
+        <nav className="bottom-tabbar-shell" aria-label="CXP Graphs pages">
+          <div
+            className="bottom-tablist"
+            role="tablist"
+            aria-label="CXP Graphs pages"
+          >
+            {(
+              [
+                ['balance', '📈', 'Balance'],
+                ['race', '🏁', 'Net Race'],
+                ['daily', '📊', 'Daily'],
+                ['sources', '🧩', 'Sources'],
+              ] as const
+            ).map(([key, icon, label]) => (
+              <button
+                key={key}
+                id={`graphs-tab-${key}`}
+                type="button"
+                role="tab"
+                aria-selected={graphsTab === key}
+                className="bottom-tab-btn"
+                onClick={() => {
+                  triggerHaptic('select')
+                  setGraphsTab(key)
+                }}
+              >
+                <span className="tab-icon" aria-hidden="true">
+                  {icon}
+                </span>
+                <span className="tab-label">{label}</span>
+              </button>
+            ))}
+          </div>
+        </nav>
+      )}
+
+      {/* Leaderboards Sub-App Bottom Tab Bar */}
+      {appView === 'leaderboard' && (
+        <nav className="bottom-tabbar-shell" aria-label="CXP Leaderboards pages">
+          <div
+            className="bottom-tablist"
+            role="tablist"
+            aria-label="CXP Leaderboards pages"
+          >
+            {(
+              [
+                ['podium', '🥇', 'Podium'],
+                ['sources', '🧩', 'Sources'],
+                ['movers', '⚡', 'Movers'],
+                ['table', '📋', 'Table'],
+              ] as const
+            ).map(([key, icon, label]) => (
+              <button
+                key={key}
+                id={`lb-tab-${key}`}
+                type="button"
+                role="tab"
+                aria-selected={lbTab === key}
+                className="bottom-tab-btn"
+                onClick={() => {
+                  triggerHaptic('select')
+                  setLbTab(key)
                 }}
               >
                 <span className="tab-icon" aria-hidden="true">
@@ -1520,7 +1874,6 @@ export function App() {
               </div>
             )}
 
-            {/* Provenance of owned copies */}
             <div className="copies-list">
               <div className="copies-heading">
                 Owned Copies ({inspectedOwned.instances.length}):
