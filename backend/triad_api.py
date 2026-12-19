@@ -527,16 +527,18 @@ async def _watchdog_loop() -> None:
                 continue
 
             now_utc = datetime.now(timezone.utc)
+            claim_cutoff = now_utc - timedelta(seconds=2)
+            turn_cutoff = now_utc - timedelta(seconds=5)
             async with db.pool.acquire() as conn:
                 expired_claims = await conn.fetch(
                     """
                     SELECT id FROM triad_matches
                     WHERE status = 'claiming'
                       AND claim_deadline_at IS NOT NULL
-                      AND claim_deadline_at < ($1 - INTERVAL '2 seconds')
+                      AND claim_deadline_at < $1
                     LIMIT 20
                     """,
-                    now_utc,
+                    claim_cutoff,
                 )
                 expired_turns = await conn.fetch(
                     """
@@ -544,10 +546,10 @@ async def _watchdog_loop() -> None:
                     WHERE status = 'active'
                       AND mode = 'pvp'
                       AND turn_deadline_at IS NOT NULL
-                      AND turn_deadline_at < ($1 - INTERVAL '5 seconds')
+                      AND turn_deadline_at < $1
                     LIMIT 20
                     """,
-                    now_utc,
+                    turn_cutoff,
                 )
 
             for row in expired_claims:
