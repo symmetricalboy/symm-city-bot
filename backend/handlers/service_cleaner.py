@@ -172,26 +172,53 @@ async def ensure_app_perma_pin(
         logger.warning("Could not inspect main_group_id chat pin state: %s", err)
         top_pin = None
 
+    bot_uname = (bot.username or "").lstrip("@")
+    if not bot_uname:
+        me = await bot.get_me()
+        bot_uname = (me.username or "symmcitybot").lstrip("@")
+
+    # Single inline Main Mini App direct-link button so Telegram renders it right inside the sticky top Pinned Bar!
+    direct_app_url = f"https://t.me/{bot_uname}?startapp"
+    text = "Explore the symm.city Mini App for games, prizes, info, & more!"
+    kb = InlineKeyboardMarkup(
+        [[InlineKeyboardButton("Open", url=direct_app_url)]]
+    )
+
     if existing_pin_id and not force_repost:
-        if top_pin and int(top_pin.message_id) == int(existing_pin_id):
-            return int(existing_pin_id)
-        # Try re-pinning the existing message without posting a duplicate message
+        msg_still_exists = True
         try:
-            await bot.pin_chat_message(
+            await bot.edit_message_text(
                 chat_id=main_group_id,
                 message_id=int(existing_pin_id),
-                disable_notification=True,
+                text=text,
+                reply_markup=kb,
             )
-            return int(existing_pin_id)
-        except BadRequest as br:
-            logger.info(
-                "Stored app_pinned_message_id #%s can no longer be pinned (%s); posting a fresh perma-pin.",
-                existing_pin_id,
-                br,
-            )
-        except TelegramError as te:
-            logger.warning("Could not re-pin existing app perma-pin #%s: %s", existing_pin_id, te)
-            return int(existing_pin_id)
+        except BadRequest as edit_br:
+            if "message is not modified" not in str(edit_br).lower():
+                msg_still_exists = False
+        except TelegramError:
+            pass
+
+        if msg_still_exists:
+            if top_pin and int(top_pin.message_id) == int(existing_pin_id):
+                return int(existing_pin_id)
+            # Try re-pinning the existing message without posting a duplicate message
+            try:
+                await bot.pin_chat_message(
+                    chat_id=main_group_id,
+                    message_id=int(existing_pin_id),
+                    disable_notification=True,
+                )
+                return int(existing_pin_id)
+            except BadRequest as br:
+                logger.info(
+                    "Stored app_pinned_message_id #%s can no longer be pinned (%s); posting a fresh perma-pin.",
+                    existing_pin_id,
+                    br,
+                )
+            except TelegramError as te:
+                logger.warning("Could not re-pin existing app perma-pin #%s: %s", existing_pin_id, te)
+                return int(existing_pin_id)
 
     if existing_pin_id and force_repost:
         try:
@@ -201,25 +228,9 @@ async def ensure_app_perma_pin(
         except TelegramError:
             pass
 
-    bot_uname = (bot.username or "").lstrip("@")
-    if not bot_uname:
-        me = await bot.get_me()
-        bot_uname = (me.username or "symmcitybot").lstrip("@")
-
-    # Single inline Main Mini App direct-link button so Telegram renders it right inside the sticky top Pinned Bar!
-    direct_app_url = f"https://t.me/{bot_uname}?startapp"
-    text = (
-        "🏙️ <b>symm.city Mini App</b>\n"
-        "Play <b>Symm Triad</b>, open CXP card packs, &amp; launch community apps in one tap!"
-    )
-    kb = InlineKeyboardMarkup(
-        [[InlineKeyboardButton("Open App", url=direct_app_url)]]
-    )
-
     sent = await bot.send_message(
         chat_id=main_group_id,
         text=text,
-        parse_mode=ParseMode.HTML,
         reply_markup=kb,
         disable_notification=True,
     )
