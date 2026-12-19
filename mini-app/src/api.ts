@@ -1,4 +1,12 @@
-import type { BootstrapPayload, OwnedCard, TriadMatch } from './types'
+import type {
+  BootstrapPayload,
+  CxpCategoryKey,
+  CxpHistoryPayload,
+  CxpLeaderboardMetric,
+  CxpLeaderboardPayload,
+  OwnedCard,
+  TriadMatch,
+} from './types'
 
 const DEFAULT_BACKEND_URL = 'https://symm-city-bot-production.up.railway.app'
 
@@ -23,9 +31,20 @@ export function extractRequestedMatchId(): number | null {
     window.Telegram?.WebApp?.initDataUnsafe?.start_param ||
     params.get('tgWebAppStartParam') ||
     ''
-  const m = /^match_(\d+)$/i.exec(startParam.trim())
+  const m = /^(?:match|triad)_(\d+)$/i.exec(startParam.trim())
   if (m) return Number(m[1])
   return null
+}
+
+export function extractStartParam(): string {
+  const params = new URLSearchParams(window.location.search)
+  return (
+    window.Telegram?.WebApp?.initDataUnsafe?.start_param ||
+    params.get('tgWebAppStartParam') ||
+    ''
+  )
+    .trim()
+    .toLowerCase()
 }
 
 async function requestJson<T>(
@@ -174,6 +193,50 @@ export const triadApi = {
       `/api/triad/matches/${matchId}/forfeit`,
       { method: 'POST' },
     ),
+}
+
+export const cxpApi = {
+  leaderboard: (opts: {
+    timeframe?: string
+    startDate?: string
+    endDate?: string
+    category?: 'all' | CxpCategoryKey
+    metric?: CxpLeaderboardMetric
+    sortDir?: 'desc' | 'asc'
+    includeAdmins?: boolean
+    limit?: number
+  }) => {
+    const q = new URLSearchParams()
+    if (opts.timeframe) q.set('timeframe', opts.timeframe)
+    if (opts.startDate) q.set('start_date', opts.startDate)
+    if (opts.endDate) q.set('end_date', opts.endDate)
+    if (opts.category) q.set('category', opts.category)
+    if (opts.metric) q.set('metric', opts.metric)
+    if (opts.sortDir) q.set('sort_dir', opts.sortDir)
+    if (opts.includeAdmins !== undefined) {
+      q.set('include_admins', String(opts.includeAdmins))
+    }
+    if (opts.limit) q.set('limit', String(opts.limit))
+    return requestJson<CxpLeaderboardPayload>(`/api/cxp/leaderboard?${q.toString()}`)
+  },
+
+  history: (opts: {
+    userIds?: number[]
+    preset?: 'me_top3' | 'top5' | 'rivals'
+    timeframe?: string
+    startDate?: string
+    endDate?: string
+  }) => {
+    const q = new URLSearchParams()
+    if (opts.preset) q.set('preset', opts.preset)
+    else if (opts.userIds && opts.userIds.length > 0) {
+      q.set('user_ids', opts.userIds.join(','))
+    }
+    if (opts.timeframe) q.set('timeframe', opts.timeframe)
+    if (opts.startDate) q.set('start_date', opts.startDate)
+    if (opts.endDate) q.set('end_date', opts.endDate)
+    return requestJson<CxpHistoryPayload>(`/api/cxp/history?${q.toString()}`)
+  },
 }
 
 export function connectMatchWebSocket(

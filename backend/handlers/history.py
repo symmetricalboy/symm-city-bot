@@ -915,6 +915,27 @@ def build_cxp_history_report(
     if plot_points[-1][0] < window_end:
         plot_points.append((window_end, end_balance, False))
 
+    # Build per-day & per-category bucketed series across the window for interactive Mini App graphs
+    daily_buckets_map: dict[date, dict] = {}
+    for ev in window_events:
+        d_val = ev["ts"].date()
+        delta = ev["delta"]
+        if delta == 0:
+            continue
+        cat_key = ev["category"] if ev["category"] in categories else "other"
+        bkt = daily_buckets_map.get(d_val)
+        if bkt is None:
+            bkt = {"date": d_val.isoformat(), "net": 0, "gained": 0, "lost": 0, "by_cat": {}}
+            daily_buckets_map[d_val] = bkt
+        bkt["net"] += delta
+        if delta > 0:
+            bkt["gained"] += delta
+        else:
+            bkt["lost"] += -delta
+        bkt["by_cat"][cat_key] = bkt["by_cat"].get(cat_key, 0) + delta
+
+    daily_series = [daily_buckets_map[k] for k in sorted(daily_buckets_map.keys())]
+
     return {
         "current_cxp": current_cxp,
         "start_balance": start_balance,
@@ -930,6 +951,7 @@ def build_cxp_history_report(
         "event_count": len(nonzero_events),
         "categories": categories,
         "plot_points": plot_points,
+        "daily_series": daily_series,
     }
 
 

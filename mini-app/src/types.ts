@@ -223,3 +223,159 @@ export interface BootstrapPayload {
   open_matches: TriadMatch[]
   leaderboard: LeaderboardEntry[]
 }
+
+// =====================================================================
+// CXP ANALYTICS, MULTI-USER HISTORY COMPARISON & LEADERBOARD TYPES
+// =====================================================================
+
+export type CxpCategoryKey =
+  | 'message'
+  | 'reaction'
+  | 'gamble'
+  | 'steal'
+  | 'trivia'
+  | 'triad'
+  | 'give'
+  | 'admin_give'
+  | 'legacy'
+  | 'other'
+
+export type CxpTimeframeKey =
+  | '24h'
+  | '7d'
+  | '30d'
+  | '90d'
+  | 'today'
+  | 'week'
+  | 'month'
+  | 'year'
+  | 'contest'
+  | 'all'
+  | 'custom'
+
+export type CxpLeaderboardMetric =
+  | 'auto'
+  | 'total_balance'
+  | 'net_change'
+  | 'gained'
+  | 'lost'
+  | 'activity_count'
+
+export interface CxpDirectoryMember {
+  user_id: number
+  display_name: string
+  username?: string | null
+  is_admin: boolean
+  total_cxp: number
+  level: number
+}
+
+export interface CxpLeaderboardRow {
+  rank: number
+  user_id: number
+  display_name: string
+  username?: string | null
+  is_admin: boolean
+  level: number
+  total_cxp: number
+  period_net: number
+  period_gained: number
+  period_lost: number
+  event_count: number
+  metric_value: number
+  by_category_net: Partial<Record<CxpCategoryKey, number>>
+  by_category_gained: Partial<Record<CxpCategoryKey, number>>
+}
+
+export interface CxpLeaderboardPayload {
+  ok: boolean
+  window_label: string
+  window_start?: string | null
+  window_end: string
+  effective_metric: Exclude<CxpLeaderboardMetric, 'auto'>
+  category: 'all' | CxpCategoryKey
+  include_admins: boolean
+  sort_dir: 'asc' | 'desc'
+  contest: {
+    active: boolean
+    start_date?: string | null
+    end_date?: string | null
+    label?: string | null
+  }
+  totals: {
+    ranked_members: number
+    total_community_cxp: number
+    period_total_gained: number
+    period_total_lost: number
+    period_events: number
+    by_category: Record<
+      CxpCategoryKey,
+      { net: number; gained: number; lost: number; count: number }
+    >
+  }
+  my_entry: CxpLeaderboardRow | null
+  entries: CxpLeaderboardRow[]
+  directory: CxpDirectoryMember[]
+}
+
+export interface CxpCategoryDetail {
+  net: number
+  gained: number
+  lost: number
+  count: number
+  wins?: number
+  losses?: number
+  pushes?: number
+  draws?: number
+  wagered?: number
+  best_win?: number
+  stole_count?: number
+  robbed_count?: number
+  blocked_count?: number
+  defended_count?: number
+  questions_asked?: number
+  wrong_guesses?: number
+  packs?: number
+  sent_count?: number
+  received_count?: number
+}
+
+export interface CxpUserHistorySeries {
+  user: {
+    user_id: number
+    display_name: string
+    username?: string | null
+    is_admin: boolean
+    current_cxp: number
+    level: number
+  }
+  summary: {
+    start_balance: number
+    end_balance: number
+    net_change: number
+    pct_change: number
+    high_balance: number
+    high_ts: number
+    low_balance: number
+    low_ts: number
+    event_count: number
+  }
+  trajectory: Array<{ t: number; b: number; d: number }>
+  daily_series: Array<{
+    date: string
+    net: number
+    gained: number
+    lost: number
+    by_cat: Partial<Record<CxpCategoryKey, number>>
+  }>
+  categories: Record<CxpCategoryKey, CxpCategoryDetail>
+}
+
+export interface CxpHistoryPayload {
+  ok: boolean
+  window_label: string
+  min_ts: number
+  max_ts: number
+  contest_active: boolean
+  series: CxpUserHistorySeries[]
+}

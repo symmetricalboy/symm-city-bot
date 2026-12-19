@@ -97,6 +97,7 @@ from triad_api import (
     stop_triad_background_worker,
     triad_router,
 )
+from cxp_analytics_api import cxp_analytics_router
 
 # Suppress Python 3.14 SyntaxWarning from anyio dependency
 warnings.filterwarnings(
@@ -480,6 +481,7 @@ def main() -> None:
         allow_headers=["*"],
     )
     fastapi_app.include_router(triad_router)
+    fastapi_app.include_router(cxp_analytics_router)
     set_ptb_application(application)
 
     @fastapi_app.get("/health")
