@@ -52,13 +52,9 @@ symm-city-bot/
 
 Built natively for `@symmcitybot` with **Vite**, **React 19**, **TypeScript**, and **FastAPI** (`/api/triad/*` & `/api/cxp/*`), the **symm.city Mini App** features three top-level sections:
 
-### 1. 🎮 Games Menu — Symm Triad
-**Symm Triad** is a *Triple Triad (Final Fantasy VIII)*–inspired 3×3 tactical card game nested inside the Mini App's **Games** arcade menu (`⚔️ Arena`, `🃏 Deck`, `📦 Packs`, `🏆 Ranks`):
-- **128 Collectible Season 1 Cards**: Five community themes (`GEOMETRY`, `SYNTH`, `ARCADE`, `CYBER`, `LORE`) across 5 rarity tiers (`★1` Common to `★5` Legendary) rendered with strictly symmetrical bilateral/dihedral SVG emblems and Prismatic Foil variants.
-- **Unique `symm.city` Mechanics**:
-  - **Symmetry Flip & Ripple Combo**: Matching edge ranks (`Your Edge == Neighbor Edge`) on 2+ adjacent sides flips matching opponent cards regardless of their other edges and cascades into a BFS Ripple Combo.
-  - **Single Board Anomaly & Axis Resonance**: Rotating match anomalies (*Nexus Overcharge*, *Pure Symmetry Board*, *Mirror Inversion*, *Crystalline Lock*) plus intrinsic `+1` center-row/column resonance for symmetric cards and 1-round *Sudden Symmetry* overtime on `5–5` ties.
-- **Permanent Card Stealing & Hefty CXP Rewards**: Every player claims a free 8-card Starter Kit, buys packs (*Street Pack*, *Harmonic Pack*, *Pure Symmetry Vault* with 12-Vault `★5` pity), scraps or fuses duplicates, practices against 3 AI bots for CXP, or posts 1-click open duel invites to the group chat (`/duel`) where PvP winners permanently steal 1 card from the opponent's match hand and earn `+1,200` to `+2,000 CXP` (`+350 CXP` loser, `+600 CXP` draw, no daily tapering).
+### 1. 🎮 Games Menu — Symm Triad & CXP Clicker
+- **🃏 Symm Triad**: *Triple Triad (Final Fantasy VIII)*–inspired 3×3 tactical card game (`⚔️ Arena`, `🃏 Deck`, `📦 Packs`, `🏆 Ranks`) with 128 symmetrical Season 1 cards, Symmetry Flip & BFS Ripple Combos, rotating Board Anomalies, Axis Resonance, CXP card packs, duplicate scrap/fusion, 3 AI practice bots, and PvP permanent card stealing + `+1,200` to `+2,000 CXP` rewards.
+- **🔘 CXP Clicker**: Tactile tap-to-earn arcade clicker (`🔘 Clicker`, `⚡ Upgrades`, `🎨 Style`, `🏆 Clickers`) starting at `+1 CXP` per tap of the 3D Big Dumb Button with 60fps glitter/confetti/firework particles, Disco Fever overdrive, floating Golden Disco Orbs, 5 anti-inflation upgrade tracks (`Tap Power`, `Auto-Clicker`, manual-collection `Piggy Bank Vault`, `Glitter Luck`, `Capacitor`), 10 decorative button colorways, 6 particle FX packs, 6 procedural WebAudio synth sound packs, 7 button engravings, and milestone trophies.
 
 ### 2. 📈 Interactive CXP History Graphs & Multi-User Comparison
 - **Compare 1–6 Members Side-by-Side**: Color-coded series pills, searchable community member picker, and 1-tap presets (`Just Me`, `Me vs Top 3`, `Nearest Rivals`, `Top 5 Leaders`).

@@ -1,0 +1,1579 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { clickerApi } from '../api'
+import { triggerHaptic } from '../telegram'
+import type {
+  ClickerBootstrapPayload,
+  ClickerColorwayDef,
+  ClickerPlayerState,
+  ClickerUpgradeTrackKey,
+} from '../types'
+
+export type ClickerSubTab = 'play' | 'upgrades' | 'style' | 'ranks'
+
+interface ClickerGameViewProps {
+  activePage: ClickerSubTab
+  myUserId: number
+  onLiveCxpChange: (newCxp: number) => void
+  onShowToast: (msg: string) => void
+}
+
+interface FloatingPopup {
+  id: number
+  x: number
+  y: number
+  text: string
+  isCrit: boolean
+  isOrb?: boolean
+}
+
+interface ShockwaveRing {
+  id: number
+  x: number
+  y: number
+  color: string
+  isBig: boolean
+}
+
+interface CanvasParticle {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  size: number
+  rot: number
+  vRot: number
+  alpha: number
+  decay: number
+  color: string
+  shape: 'star' | 'rect' | 'circle' | 'diamond' | 'heart' | 'emoji'
+  emoji?: string
+}
+
+const GLITTER_PALETTES: Record<string, string[]> = {
+  classic_glitter: ['#fde047', '#38bdf8', '#f472b6', '#ffffff', '#34d399'],
+  confetti_cannon: ['#fb7185', '#fbbf24', '#34d399', '#38bdf8', '#c084fc', '#fb923c'],
+  emoji_rain: ['#fde047', '#38bdf8', '#f472b6'],
+  laser_sparks: ['#22d3ee', '#c084fc', '#4ade80', '#f43f5e'],
+  hearts_stars: ['#f9a8d4', '#fde68a', '#c4b5fd', '#a5f3fc', '#ffffff'],
+  royal_fireworks: ['#fef08a', '#f59e0b', '#fb7185', '#38bdf8', '#c084fc', '#ffffff'],
+}
+
+const EMOJI_CHOICES = ['✨', '💎', '🚀', '🔥', '💰', '🎉', '⚡', '🌟']
+
+// -------------------------------------------------------------------
+// PROCEDURAL WEBAUDIO SYNTHESIZER (Zero External Audio Dependencies!)
+// -------------------------------------------------------------------
+let sharedAudioCtx: AudioContext | null = null
+
+function getAudioCtx(): AudioContext | null {
+  try {
+    const Ctor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext
+    if (!Ctor) return null
+    if (!sharedAudioCtx) {
+      sharedAudioCtx = new Ctor()
+    }
+    if (sharedAudioCtx.state === 'suspended') {
+      void sharedAudioCtx.resume()
+    }
+    return sharedAudioCtx
+  } catch {
+    return null
+  }
+}
+
+function playClickerSynth(
+  sfxKey: string,
+  comboCount: number,
+  kind: 'tap' | 'crit' | 'bank' | 'fever' = 'tap',
+) {
+  const ctx = getAudioCtx()
+  if (!ctx) return
+  const now = ctx.currentTime
+
+  if (kind === 'bank') {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5]
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'triangle'
+      const t0 = now + idx * 0.055
+      osc.frequency.setValueAtTime(freq, t0)
+      gain.gain.setValueAtTime(0.13, t0)
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.24)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(t0)
+      osc.stop(t0 + 0.25)
+    })
+    return
+  }
+
+  if (kind === 'fever') {
+    const notes = [440, 554.37, 659.25, 880]
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'sawtooth'
+      const t0 = now + idx * 0.06
+      osc.frequency.setValueAtTime(freq, t0)
+      gain.gain.setValueAtTime(0.09, t0)
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.3)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(t0)
+      osc.stop(t0 + 0.32)
+    })
+    return
+  }
+
+  const pitchStep = Math.min(24, comboCount) * 14
+
+  if (sfxKey === 'mech_thock') {
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = 'triangle'
+    osc.frequency.setValueAtTime(175 + pitchStep * 0.4, now)
+    osc.frequency.exponentialRampToValueAtTime(58, now + 0.065)
+    gain.gain.setValueAtTime(0.22, now)
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075)
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start(now)
+    osc.stop(now + 0.08)
+  } else if (sfxKey === 'coin_ching') {
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = 'square'
+    osc.frequency.setValueAtTime(987.77, now)
+    osc.frequency.setValueAtTime(1318.51, now + 0.055)
+    gain.gain.setValueAtTime(0.08, now)
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22)
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start(now)
+    osc.stop(now + 0.23)
+  } else if (sfxKey === 'synth_chord') {
+    const scale = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25]
+    const f = scale[comboCount % scale.length]
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = 'triangle'
+    osc.frequency.setValueAtTime(f, now)
+    osc.frequency.exponentialRampToValueAtTime(f * 1.01, now + 0.16)
+    gain.gain.setValueAtTime(0.14, now)
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18)
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start(now)
+    osc.stop(now + 0.19)
+  } else if (sfxKey === 'rubber_duck') {
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = 'sawtooth'
+    osc.frequency.setValueAtTime(460, now)
+    osc.frequency.linearRampToValueAtTime(780 + pitchStep, now + 0.045)
+    osc.frequency.exponentialRampToValueAtTime(390, now + 0.13)
+    gain.gain.setValueAtTime(0.09, now)
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14)
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start(now)
+    osc.stop(now + 0.15)
+  } else if (sfxKey === 'airhorn_hype') {
+    ;[370, 466.16, 554.37].forEach((f) => {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'sawtooth'
+      osc.frequency.setValueAtTime(f + pitchStep * 0.5, now)
+      gain.gain.setValueAtTime(0.055, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(now)
+      osc.stop(now + 0.19)
+    })
+  } else {
+    // Default 'arcade_pop'
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(290 + pitchStep, now)
+    osc.frequency.exponentialRampToValueAtTime(620 + pitchStep * 1.4, now + 0.08)
+    gain.gain.setValueAtTime(0.16, now)
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095)
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start(now)
+    osc.stop(now + 0.1)
+  }
+
+  // Extra sparkle chord on 3x Critical Glitter Jackpot!
+  if (kind === 'crit') {
+    ;[880, 1108.73, 1318.51].forEach((freq, i) => {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'triangle'
+      const t0 = now + i * 0.035
+      osc.frequency.setValueAtTime(freq, t0)
+      gain.gain.setValueAtTime(0.11, t0)
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(t0)
+      osc.stop(t0 + 0.23)
+    })
+  }
+}
+
+export function ClickerGameView({
+  activePage,
+  myUserId,
+  onLiveCxpChange,
+  onShowToast,
+}: ClickerGameViewProps) {
+  // -------------------------------------------------------------------
+  // ALL HOOKS UNCONDITIONALLY AT TOP OF COMPONENT
+  // -------------------------------------------------------------------
+  const [boot, setBoot] = useState<ClickerBootstrapPayload | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [err, setErr] = useState<string | null>(null)
+  const [busyShop, setBusyShop] = useState(false)
+
+  const [styleCategory, setStyleCategory] = useState<
+    'colorway' | 'particle' | 'sfx' | 'title'
+  >('colorway')
+
+  const [muted, setMuted] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('symm_clicker_muted') === '1'
+    } catch {
+      return false
+    }
+  })
+
+  // Instantaneous optimistic client counters between 1.5s server flushes
+  const [optimisticCxpDelta, setOptimisticCxpDelta] = useState(0)
+  const [optimisticTapsDelta, setOptimisticTapsDelta] = useState(0)
+  const [liveEnergy, setLiveEnergy] = useState(250)
+  const [liveBankExact, setLiveBankExact] = useState(0)
+
+  // Combo & Disco Fever Overdrive state
+  const [combo, setCombo] = useState(0)
+  const [feverCharge, setFeverCharge] = useState(0) // 0..100
+  const [feverUntilMs, setFeverUntilMs] = useState(0)
+  const [isPressedVisual, setIsPressedVisual] = useState(false)
+
+  // Floating Golden Disco Orb state
+  const [discoOrb, setDiscoOrb] = useState<{
+    id: number
+    xPct: number
+    yPct: number
+    expiresAt: number
+  } | null>(null)
+
+  // Visual popups & shockwave rings
+  const [popups, setPopups] = useState<FloatingPopup[]>([])
+  const [rings, setRings] = useState<ShockwaveRing[]>([])
+
+  // Mutable refs for zero-lag batch flushing & 60fps canvas particle physics
+  const pendingSyncRef = useRef({
+    taps: 0,
+    feverTaps: 0,
+    orbPops: 0,
+    optimisticCxp: 0,
+  })
+  const flushingRef = useRef(false)
+  const lastTapMsRef = useRef(0)
+  const lastOrbSpawnMsRef = useRef(0)
+  const popupIdRef = useRef(1)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const stageRef = useRef<HTMLDivElement | null>(null)
+  const particlesRef = useRef<CanvasParticle[]>([])
+
+  const applyServerState = useCallback(
+    (nextState: ClickerPlayerState) => {
+      setBoot((prev) => (prev ? { ...prev, state: nextState } : prev))
+      // Keep any taps clicked *during* the in-flight HTTP request intact!
+      const stillPendingCxp = pendingSyncRef.current.optimisticCxp
+      const stillPendingTaps = pendingSyncRef.current.taps
+      setOptimisticCxpDelta(stillPendingCxp)
+      setOptimisticTapsDelta(stillPendingTaps)
+      setLiveEnergy(Math.max(0, nextState.energy - stillPendingTaps))
+      setLiveBankExact(nextState.bank_stored_exact)
+      onLiveCxpChange(nextState.cxp + stillPendingCxp)
+    },
+    [onLiveCxpChange],
+  )
+
+  const loadInitialState = useCallback(async () => {
+    try {
+      setLoading(true)
+      const res = await clickerApi.state()
+      setBoot(res)
+      setErr(null)
+      setLiveEnergy(res.state.energy)
+      setLiveBankExact(res.state.bank_stored_exact)
+      onLiveCxpChange(res.state.cxp)
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to load CXP Clicker.')
+    } finally {
+      setLoading(false)
+    }
+  }, [onLiveCxpChange])
+
+  useEffect(() => {
+    void loadInitialState()
+  }, [loadInitialState])
+
+  // Flush batched taps to `/api/clicker/sync`
+  const flushPendingTaps = useCallback(async () => {
+    if (flushingRef.current) return
+    const snap = pendingSyncRef.current
+    if (snap.taps <= 0 && snap.orbPops <= 0) return
+
+    flushingRef.current = true
+    const batchTaps = snap.taps
+    const batchFever = snap.feverTaps
+    const batchOrbs = snap.orbPops
+    const batchOptCxp = snap.optimisticCxp
+
+    pendingSyncRef.current = {
+      taps: 0,
+      feverTaps: 0,
+      orbPops: 0,
+      optimisticCxp: 0,
+    }
+
+    try {
+      const res = await clickerApi.sync({
+        taps: batchTaps,
+        feverTaps: batchFever,
+        orbPops: batchOrbs,
+      })
+      applyServerState(res.state)
+      if (res.new_milestones.length > 0) {
+        const m = res.new_milestones[0]
+        triggerHaptic('success')
+        onShowToast(
+          `🏅 Milestone Unlocked: ${m.icon} ${m.name} (+${m.reward_cxp} CXP)!`,
+        )
+      }
+    } catch {
+      // Restore unsent taps on transient network hiccup
+      pendingSyncRef.current.taps += batchTaps
+      pendingSyncRef.current.feverTaps += batchFever
+      pendingSyncRef.current.orbPops += batchOrbs
+      pendingSyncRef.current.optimisticCxp += batchOptCxp
+    } finally {
+      flushingRef.current = false
+    }
+  }, [applyServerState, onShowToast])
+
+  // Periodic 1.4s batch flush + unmount flush
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (
+        pendingSyncRef.current.taps > 0 ||
+        pendingSyncRef.current.orbPops > 0
+      ) {
+        void flushPendingTaps()
+      }
+    }, 1400)
+    return () => {
+      window.clearInterval(id)
+      void flushPendingTaps()
+    }
+  }, [flushPendingTaps])
+
+  // Flush whenever switching sub-tabs so Upgrades/Style shop always sees exact CXP balance
+  useEffect(() => {
+    if (activePage !== 'play') {
+      void flushPendingTaps()
+    }
+  }, [activePage, flushPendingTaps])
+
+  // Real-time 250ms ticker: regenerates Capacitor energy, ticks Auto-Click Piggy Bank, & decays idle combo
+  useEffect(() => {
+    if (!boot) return
+    const { auto_per_min, bank_capacity, max_energy, regen_sec } = boot.state
+    const id = window.setInterval(() => {
+      const now = Date.now()
+      setLiveEnergy((prev) => Math.min(max_energy, prev + 0.25 / regen_sec))
+      if (auto_per_min > 0) {
+        setLiveBankExact((prev) =>
+          Math.min(bank_capacity, prev + (auto_per_min / 60) * 0.25),
+        )
+      }
+      if (now - lastTapMsRef.current > 1800) {
+        setCombo((c) => (c > 0 ? 0 : c))
+        setFeverCharge((fc) => Math.max(0, fc - 1.5))
+      }
+      setDiscoOrb((orb) => (orb && now > orb.expiresAt ? null : orb))
+    }, 250)
+    return () => window.clearInterval(id)
+  }, [boot])
+
+  // 60fps Canvas Glitter & Firework Particle Renderer
+  useEffect(() => {
+    let rafId = 0
+    const reduceMotion = window.matchMedia?.(
+      '(prefers-reduced-motion: reduce)',
+    ).matches
+
+    const step = () => {
+      const canvas = canvasRef.current
+      if (canvas) {
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+          const dpr = window.devicePixelRatio || 1
+          const rect = canvas.getBoundingClientRect()
+          const targetW = Math.max(1, Math.round(rect.width * dpr))
+          const targetH = Math.max(1, Math.round(rect.height * dpr))
+          if (canvas.width !== targetW || canvas.height !== targetH) {
+            canvas.width = targetW
+            canvas.height = targetH
+          }
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+          ctx.clearRect(0, 0, rect.width, rect.height)
+
+          const arr = particlesRef.current
+          for (let i = arr.length - 1; i >= 0; i--) {
+            const p = arr[i]
+            p.x += p.vx
+            p.y += p.vy
+            p.vy += 0.22 // gravity
+            p.vx *= 0.985
+            p.rot += p.vRot
+            p.alpha -= reduceMotion ? p.decay * 2.5 : p.decay
+
+            if (p.alpha <= 0.02) {
+              arr.splice(i, 1)
+              continue
+            }
+
+            ctx.save()
+            ctx.globalAlpha = Math.max(0, p.alpha)
+            ctx.translate(p.x, p.y)
+            ctx.rotate(p.rot)
+
+            if (p.shape === 'emoji' && p.emoji) {
+              ctx.font = `${Math.round(p.size * 2.1)}px system-ui, sans-serif`
+              ctx.textAlign = 'center'
+              ctx.textBaseline = 'middle'
+              ctx.fillText(p.emoji, 0, 0)
+            } else if (p.shape === 'rect') {
+              ctx.fillStyle = p.color
+              ctx.fillRect(-p.size, -p.size * 0.52, p.size * 2, p.size * 1.04)
+            } else if (p.shape === 'diamond') {
+              ctx.fillStyle = p.color
+              ctx.beginPath()
+              ctx.moveTo(0, -p.size * 1.3)
+              ctx.lineTo(p.size * 0.9, 0)
+              ctx.lineTo(0, p.size * 1.3)
+              ctx.lineTo(-p.size * 0.9, 0)
+              ctx.closePath()
+              ctx.fill()
+            } else if (p.shape === 'star') {
+              ctx.fillStyle = p.color
+              ctx.beginPath()
+              const outer = p.size * 1.35
+              const inner = p.size * 0.48
+              for (let s = 0; s < 8; s++) {
+                const r = s % 2 === 0 ? outer : inner
+                const a = (s * Math.PI) / 4
+                if (s === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r)
+                else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r)
+              }
+              ctx.closePath()
+              ctx.fill()
+            } else if (p.shape === 'heart') {
+              ctx.fillStyle = p.color
+              const r = p.size * 0.85
+              ctx.beginPath()
+              ctx.moveTo(0, r)
+              ctx.bezierCurveTo(-r * 1.6, -r * 0.4, -r * 0.8, -r * 1.7, 0, -r * 0.6)
+              ctx.bezierCurveTo(r * 0.8, -r * 1.7, r * 1.6, -r * 0.4, 0, r)
+              ctx.fill()
+            } else {
+              ctx.fillStyle = p.color
+              ctx.beginPath()
+              ctx.arc(0, 0, p.size, 0, Math.PI * 2)
+              ctx.fill()
+            }
+            ctx.restore()
+          }
+        }
+      }
+      rafId = window.requestAnimationFrame(step)
+    }
+
+    rafId = window.requestAnimationFrame(step)
+    return () => window.cancelAnimationFrame(rafId)
+  }, [])
+
+  const colorwayMap = useMemo(() => {
+    const m = new Map<string, ClickerColorwayDef>()
+    for (const c of boot?.catalog.colorways ?? []) m.set(c.key, c)
+    return m
+  }, [boot?.catalog.colorways])
+
+  const spawnBurst = useCallback(
+    (
+      localX: number,
+      localY: number,
+      particlePackKey: string,
+      intensity: 'normal' | 'crit' | 'mega',
+      ringColor: string,
+    ) => {
+      const palette =
+        GLITTER_PALETTES[particlePackKey] ?? GLITTER_PALETTES.classic_glitter
+      const count =
+        intensity === 'mega' ? 48 : intensity === 'crit' ? 32 : 16
+      const speedMul =
+        intensity === 'mega' ? 1.55 : intensity === 'crit' ? 1.3 : 1.0
+
+      for (let i = 0; i < count; i++) {
+        if (particlesRef.current.length > 260) {
+          particlesRef.current.shift()
+        }
+        const angle =
+          (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45
+        const speed = (2.4 + Math.random() * 5.8) * speedMul
+        let shape: CanvasParticle['shape'] = 'star'
+        let emoji: string | undefined
+
+        if (particlePackKey === 'confetti_cannon') {
+          shape = i % 3 === 0 ? 'star' : 'rect'
+        } else if (particlePackKey === 'emoji_rain') {
+          shape = i % 2 === 0 ? 'emoji' : 'star'
+          emoji = EMOJI_CHOICES[Math.floor(Math.random() * EMOJI_CHOICES.length)]
+        } else if (particlePackKey === 'laser_sparks') {
+          shape = i % 2 === 0 ? 'diamond' : 'star'
+        } else if (particlePackKey === 'hearts_stars') {
+          shape = i % 2 === 0 ? 'heart' : 'star'
+        } else if (particlePackKey === 'royal_fireworks') {
+          shape = i % 3 === 0 ? 'circle' : 'star'
+        } else {
+          shape = i % 3 === 0 ? 'circle' : 'star'
+        }
+
+        particlesRef.current.push({
+          x: localX,
+          y: localY,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 2.1,
+          size: 3.4 + Math.random() * 4.2,
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.24,
+          alpha: 1,
+          decay: 0.017 + Math.random() * 0.014,
+          color: palette[Math.floor(Math.random() * palette.length)],
+          shape,
+          emoji,
+        })
+      }
+
+      const ringId = popupIdRef.current++
+      setRings((prev) => [
+        ...prev.slice(-5),
+        {
+          id: ringId,
+          x: localX,
+          y: localY,
+          color: ringColor,
+          isBig: intensity !== 'normal',
+        },
+      ])
+      window.setTimeout(() => {
+        setRings((prev) => prev.filter((r) => r.id !== ringId))
+      }, 650)
+    },
+    [],
+  )
+
+  const pushFloatingPopup = useCallback(
+    (x: number, y: number, text: string, isCrit: boolean, isOrb = false) => {
+      const pid = popupIdRef.current++
+      setPopups((prev) => [
+        ...prev.slice(-11),
+        { id: pid, x, y, text, isCrit, isOrb },
+      ])
+      window.setTimeout(() => {
+        setPopups((prev) => prev.filter((p) => p.id !== pid))
+      }, 880)
+    },
+    [],
+  )
+
+  // -------------------------------------------------------------------
+  // LOADING / ERROR GUARD (NO HOOKS BELOW THIS LINE!)
+  // -------------------------------------------------------------------
+  if (loading && !boot) {
+    return (
+      <div className="tab-panel-inner">
+        <section className="panel-card">
+          <p className="muted-copy">Polishing the Big Dumb Button...</p>
+        </section>
+      </div>
+    )
+  }
+
+  if (err || !boot) {
+    return (
+      <div className="tab-panel-inner">
+        <section className="panel-card">
+          <div className="error-note">⚠️ {err || 'Could not load CXP Clicker.'}</div>
+          <button
+            type="button"
+            className="btn-primary btn-wide"
+            onClick={() => void loadInitialState()}
+          >
+            ↻ Retry
+          </button>
+        </section>
+      </div>
+    )
+  }
+
+  const { state, catalog, leaderboard } = boot
+  const nowMs = Date.now()
+  const isFeverActive = nowMs < feverUntilMs
+  const activeColorway =
+    colorwayMap.get(state.equipped_colorway) ?? catalog.colorways[0]
+  const activeTitleObj =
+    catalog.titles.find((t) => t.key === state.equipped_title) ??
+    catalog.titles[0]
+
+  const displayedCxp = state.cxp + optimisticCxpDelta
+  const displayedTaps = state.total_taps + optimisticTapsDelta
+  const collectibleBank = Math.floor(liveBankExact)
+  const bankFillPct = Math.min(
+    100,
+    (liveBankExact / Math.max(1, state.bank_capacity)) * 100,
+  )
+  const isBankFull = collectibleBank >= state.bank_capacity
+  const energyPct = Math.min(
+    100,
+    (liveEnergy / Math.max(1, state.max_energy)) * 100,
+  )
+  const hasCharge = liveEnergy >= 1
+
+  const handleToggleMute = () => {
+    const next = !muted
+    setMuted(next)
+    try {
+      window.localStorage.setItem('symm_clicker_muted', next ? '1' : '0')
+    } catch {
+      // Ignore
+    }
+  }
+
+  const handleSmashButton = (clientX?: number, clientY?: number) => {
+    const now = Date.now()
+    // Client-side guard matching server ~7.5 taps/sec ceiling so display stays honest
+    if (now - lastTapMsRef.current < 85) return
+    lastTapMsRef.current = now
+
+    const stageRect = stageRef.current?.getBoundingClientRect()
+    const localX =
+      stageRect && clientX !== undefined
+        ? clientX - stageRect.left
+        : (stageRect?.width ?? 280) / 2 + (Math.random() - 0.5) * 34
+    const localY =
+      stageRect && clientY !== undefined
+        ? clientY - stageRect.top
+        : (stageRect?.height ?? 270) / 2 + (Math.random() - 0.5) * 28
+
+    const charged = liveEnergy >= 1
+    const isCrit =
+      charged && Math.random() < state.crit_pct / 100
+    const feverNow = now < feverUntilMs
+    const baseGain = charged ? state.tap_power : 1
+    const tapGain =
+      (isCrit ? baseGain * 3 : baseGain) + (charged && feverNow ? 1 : 0)
+
+    const nextCombo = combo + 1
+    setCombo(nextCombo)
+
+    if (charged) {
+      setLiveEnergy((e) => Math.max(0, e - 1))
+    }
+
+    // Charge up Disco Fever!
+    if (!feverNow) {
+      const nextFever = feverCharge + (isCrit ? 14 : 4.5)
+      if (nextFever >= 100) {
+        const durationMs = (8 + state.capacitor_level * 1.2) * 1000
+        setFeverCharge(100)
+        setFeverUntilMs(now + durationMs)
+        triggerHaptic('heavy')
+        if (!muted) playClickerSynth(state.equipped_sfx, nextCombo, 'fever')
+      } else {
+        setFeverCharge(nextFever)
+      }
+    }
+
+    // Occasional floating Golden Disco Orb spawn (every ~22s while tapping!)
+    if (
+      !discoOrb &&
+      now - lastOrbSpawnMsRef.current > 22_000 &&
+      Math.random() < 0.14
+    ) {
+      lastOrbSpawnMsRef.current = now
+      setDiscoOrb({
+        id: popupIdRef.current++,
+        xPct: 14 + Math.random() * 72,
+        yPct: 14 + Math.random() * 64,
+        expiresAt: now + 7500,
+      })
+    }
+
+    // Queue for 1.4s batched server sync
+    pendingSyncRef.current.taps += 1
+    if (charged && feverNow) pendingSyncRef.current.feverTaps += 1
+    pendingSyncRef.current.optimisticCxp += tapGain
+
+    setOptimisticTapsDelta((t) => t + 1)
+    setOptimisticCxpDelta((c) => {
+      const next = c + tapGain
+      onLiveCxpChange(state.cxp + next)
+      return next
+    })
+
+    // Sensory feedback: Haptics + Synth SFX + Glitter Particles + Floating CXP
+    triggerHaptic(isCrit ? 'medium' : 'light')
+    if (!muted) {
+      playClickerSynth(
+        state.equipped_sfx,
+        nextCombo,
+        isCrit ? 'crit' : 'tap',
+      )
+    }
+
+    spawnBurst(
+      localX,
+      localY,
+      state.equipped_particle,
+      isCrit ? 'crit' : feverNow ? 'crit' : 'normal',
+      isCrit ? '#fde047' : activeColorway.glow_color,
+    )
+
+    pushFloatingPopup(
+      localX + (Math.random() - 0.5) * 26,
+      localY - 18,
+      isCrit
+        ? `✨ JACKPOT +${tapGain} CXP!`
+        : feverNow
+          ? `🔥 +${tapGain} CXP!`
+          : `+${tapGain} CXP`,
+      isCrit,
+    )
+  }
+
+  const handlePopDiscoOrb = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation()
+    if (!discoOrb) return
+    const stageRect = stageRef.current?.getBoundingClientRect()
+    const lx = stageRect ? e.clientX - stageRect.left : 150
+    const ly = stageRect ? e.clientY - stageRect.top : 120
+    const orbBonus = 15 + state.luck_level * 5
+
+    setDiscoOrb(null)
+    lastOrbSpawnMsRef.current = Date.now()
+    pendingSyncRef.current.orbPops += 1
+    pendingSyncRef.current.optimisticCxp += orbBonus
+
+    setOptimisticCxpDelta((c) => {
+      const next = c + orbBonus
+      onLiveCxpChange(state.cxp + next)
+      return next
+    })
+
+    triggerHaptic('success')
+    if (!muted) playClickerSynth(state.equipped_sfx, combo + 4, 'crit')
+    spawnBurst(lx, ly, 'royal_fireworks', 'mega', '#fde047')
+    pushFloatingPopup(lx, ly - 10, `🌟 DISCO ORB +${orbBonus} CXP!`, true, true)
+  }
+
+  const handleCollectBank = async () => {
+    if (collectibleBank <= 0 || busyShop) return
+    try {
+      setBusyShop(true)
+      await flushPendingTaps()
+      const res = await clickerApi.collect()
+      triggerHaptic('success')
+      if (!muted) playClickerSynth(state.equipped_sfx, combo, 'bank')
+      const rect = stageRef.current?.getBoundingClientRect()
+      if (rect) {
+        spawnBurst(
+          rect.width / 2,
+          40,
+          state.equipped_particle,
+          'mega',
+          '#34d399',
+        )
+        pushFloatingPopup(
+          rect.width / 2,
+          52,
+          `🏦 BANK +${res.collected_cxp.toLocaleString()} CXP!`,
+          true,
+        )
+      }
+      applyServerState(res.state)
+      onShowToast(
+        `🏦 Collected +${res.collected_cxp.toLocaleString()} CXP from your Piggy Bank!`,
+      )
+    } catch (e) {
+      triggerHaptic('error')
+      onShowToast(e instanceof Error ? e.message : 'Could not collect bank.')
+    } finally {
+      setBusyShop(false)
+    }
+  }
+
+  const handleBuyUpgrade = async (track: ClickerUpgradeTrackKey) => {
+    if (busyShop) return
+    try {
+      setBusyShop(true)
+      await flushPendingTaps()
+      const res = await clickerApi.upgrade(track)
+      triggerHaptic('heavy')
+      if (!muted) playClickerSynth(state.equipped_sfx, 8, 'bank')
+      setBoot((prev) =>
+        prev
+          ? {
+              ...prev,
+              state: res.state,
+              leaderboard: res.leaderboard,
+            }
+          : prev,
+      )
+      applyServerState(res.state)
+      onShowToast(`⚡ Upgraded to ${res.tier_name} (Lv.${res.new_level})!`)
+    } catch (e) {
+      triggerHaptic('error')
+      onShowToast(e instanceof Error ? e.message : 'Upgrade failed.')
+    } finally {
+      setBusyShop(false)
+    }
+  }
+
+  const handleCosmeticAction = async (
+    kind: 'colorway' | 'particle' | 'sfx' | 'title',
+    itemKey: string,
+  ) => {
+    if (busyShop) return
+    try {
+      setBusyShop(true)
+      await flushPendingTaps()
+      const res = await clickerApi.cosmetic(kind, itemKey)
+      triggerHaptic(res.purchased ? 'heavy' : 'select')
+      if (!muted) {
+        playClickerSynth(
+          kind === 'sfx' ? itemKey : res.state.equipped_sfx,
+          4,
+          res.purchased ? 'crit' : 'tap',
+        )
+      }
+      setBoot((prev) =>
+        prev
+          ? {
+              ...prev,
+              state: res.state,
+              leaderboard: res.leaderboard,
+            }
+          : prev,
+      )
+      applyServerState(res.state)
+      if (res.purchased) {
+        onShowToast(`🎨 Unlocked & equipped new Clicker style!`)
+      }
+    } catch (e) {
+      triggerHaptic('error')
+      onShowToast(e instanceof Error ? e.message : 'Could not unlock style.')
+    } finally {
+      setBusyShop(false)
+    }
+  }
+
+  return (
+    <div className="tab-panel-inner">
+      {/* ================= PAGE 1: THE BIG DUMB BUTTON STAGE ================= */}
+      <div
+        role="tabpanel"
+        aria-labelledby="clicker-tab-play"
+        hidden={activePage !== 'play'}
+      >
+        {activePage === 'play' && (
+          <div className="tab-panel-inner">
+            {/* Auto-Click Piggy Bank Card */}
+            <section
+              className={`panel-card piggy-bank-card ${
+                isBankFull ? 'piggy-bank-full' : ''
+              }`}
+            >
+              <div className="row-between">
+                <div>
+                  <div className="piggy-title-line">
+                    <span>🏦 Auto-Click Piggy Bank</span>
+                    {state.auto_per_min > 0 ? (
+                      <span className="piggy-rate-pill">
+                        +{state.auto_per_min}/min
+                      </span>
+                    ) : (
+                      <span className="muted-tag">Off (Upgrade Auto-Clicker!)</span>
+                    )}
+                  </div>
+                  <div className="piggy-amount-readout">
+                    <strong>{collectibleBank.toLocaleString()}</strong> /{' '}
+                    {state.bank_capacity.toLocaleString()} CXP
+                    {isBankFull && (
+                      <span className="bank-full-tag"> • FULL! COLLECT NOW</span>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className={`btn-compact ${
+                    collectibleBank > 0 ? 'btn-primary piggy-collect-pulse' : 'btn-secondary'
+                  }`}
+                  disabled={collectibleBank <= 0 || busyShop}
+                  onClick={() => void handleCollectBank()}
+                >
+                  {collectibleBank > 0
+                    ? `💰 Collect +${collectibleBank.toLocaleString()}`
+                    : 'Empty'}
+                </button>
+              </div>
+
+              <div className="piggy-meter-track" aria-hidden="true">
+                <div
+                  className="piggy-meter-fill"
+                  style={{ width: `${bankFillPct}%` }}
+                />
+              </div>
+            </section>
+
+            {/* Main Interactive Glitter Stage & Big Dumb Button */}
+            <section
+              ref={stageRef}
+              className={`panel-card clicker-stage-card ${
+                isFeverActive ? 'is-disco-fever' : ''
+              }`}
+            >
+              {/* Top Mini Status Strip */}
+              <div className="clicker-hud-strip">
+                <span className="clicker-stat-pill">
+                  👆 <strong>+{hasCharge ? state.tap_power : 1}</strong>/tap
+                  {state.crit_pct > 0 && hasCharge && (
+                    <em> • {state.crit_pct}% 3×</em>
+                  )}
+                </span>
+
+                <span className="clicker-stat-pill">
+                  🎯 <strong>{displayedTaps.toLocaleString()}</strong> taps
+                </span>
+
+                <button
+                  type="button"
+                  className="sfx-mute-btn"
+                  onClick={handleToggleMute}
+                  aria-label={muted ? 'Unmute clicker sounds' : 'Mute clicker sounds'}
+                >
+                  {muted ? '🔇 Muted' : '🔊 SFX'}
+                </button>
+              </div>
+
+              {/* Disco Fever Banner or Combo Bar */}
+              <div className="fever-meter-wrap">
+                <div className="row-between tiny-meter-labels">
+                  <span>
+                    {isFeverActive
+                      ? '🌈 DISCO FEVER OVERDRIVE (+1 BONUS / TAP!)'
+                      : combo > 1
+                        ? `🔥 ${combo}× Tap Combo!`
+                        : '🔥 Mash to fill Disco Fever!'}
+                  </span>
+                  <span>
+                    🔋 {Math.floor(liveEnergy)}/{state.max_energy}
+                  </span>
+                </div>
+                <div className="dual-meters-row">
+                  <div className="fever-bar-track" title="Disco Fever Meter">
+                    <div
+                      className={`fever-bar-fill ${isFeverActive ? 'fever-live' : ''}`}
+                      style={{
+                        width: `${isFeverActive ? 100 : Math.min(100, feverCharge)}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="energy-bar-track" title="Boosted Tap Capacitor">
+                    <div
+                      className="energy-bar-fill"
+                      style={{ width: `${energyPct}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 60fps Particle Canvas Overlay */}
+              <canvas
+                ref={canvasRef}
+                className="clicker-particle-canvas"
+                aria-hidden="true"
+              />
+
+              {/* Shockwave Rings */}
+              {rings.map((r) => (
+                <span
+                  key={r.id}
+                  className={`clicker-shockwave ${r.isBig ? 'big' : ''}`}
+                  style={{
+                    left: `${r.x}px`,
+                    top: `${r.y}px`,
+                    borderColor: r.color,
+                  }}
+                  aria-hidden="true"
+                />
+              ))}
+
+              {/* Floating +CXP Popups */}
+              {popups.map((p) => (
+                <span
+                  key={p.id}
+                  className={`clicker-float-popup ${
+                    p.isOrb ? 'orb' : p.isCrit ? 'crit' : ''
+                  }`}
+                  style={{ left: `${p.x}px`, top: `${p.y}px` }}
+                  aria-hidden="true"
+                >
+                  {p.text}
+                </span>
+              ))}
+
+              {/* Floating Bonus Golden Disco Orb */}
+              {discoOrb && (
+                <button
+                  type="button"
+                  className="golden-disco-orb"
+                  style={{
+                    left: `${discoOrb.xPct}%`,
+                    top: `${discoOrb.yPct}%`,
+                  }}
+                  onClick={handlePopDiscoOrb}
+                  aria-label="Pop Golden Disco Orb for bonus CXP"
+                >
+                  🌟
+                </button>
+              )}
+
+              {/* THE BIG DUMB BUTTON */}
+              <div className="big-dumb-housing">
+                <button
+                  type="button"
+                  className={`big-dumb-button ${
+                    isPressedVisual ? 'is-pressed' : ''
+                  }`}
+                  style={
+                    {
+                      '--btn-grad': activeColorway.top_grad,
+                      '--btn-rim': activeColorway.rim_color,
+                      '--btn-glow': activeColorway.glow_color,
+                      '--btn-txt': activeColorway.text_color,
+                    } as React.CSSProperties
+                  }
+                  onPointerDown={(e) => {
+                    setIsPressedVisual(true)
+                    handleSmashButton(e.clientX, e.clientY)
+                  }}
+                  onPointerUp={() => setIsPressedVisual(false)}
+                  onPointerLeave={() => setIsPressedVisual(false)}
+                  onPointerCancel={() => setIsPressedVisual(false)}
+                  onKeyDown={(e) => {
+                    if (e.key === ' ' || e.key === 'Enter') {
+                      e.preventDefault()
+                      setIsPressedVisual(true)
+                      handleSmashButton()
+                    }
+                  }}
+                  onKeyUp={() => setIsPressedVisual(false)}
+                >
+                  <span className="big-dumb-gloss" aria-hidden="true" />
+                  <span className="big-dumb-engraving">
+                    {activeTitleObj.label}
+                  </span>
+                  <span className="big-dumb-reward">
+                    +{hasCharge ? state.tap_power + (isFeverActive ? 1 : 0) : 1} CXP
+                  </span>
+                </button>
+              </div>
+
+              <p className="tiny-hint clicker-footer-hint">
+                {hasCharge
+                  ? `Colorway: ${activeColorway.badge} ${activeColorway.name}`
+                  : '🔋 Capacitor recharging — taps grant classic +1 CXP while charge refills!'}
+              </p>
+            </section>
+          </div>
+        )}
+      </div>
+
+      {/* ================= PAGE 2: MECHANICAL UPGRADES ================= */}
+      <div
+        role="tabpanel"
+        aria-labelledby="clicker-tab-upgrades"
+        hidden={activePage !== 'upgrades'}
+      >
+        {activePage === 'upgrades' && (
+          <div className="tab-panel-inner">
+            <section className="panel-card">
+              <div className="row-between">
+                <div>
+                  <span className="pill-badge">Balanced Progression</span>
+                  <h2 className="section-heading">⚡ Clicker Upgrades</h2>
+                </div>
+                <span className="hud-cxp-pill">
+                  ✨ {displayedCxp.toLocaleString()} CXP
+                </span>
+              </div>
+
+              <div className="clicker-upgrades-list">
+                {(
+                  ['click', 'auto', 'bank', 'luck', 'capacitor'] as ClickerUpgradeTrackKey[]
+                ).map((tKey) => {
+                  const track = catalog.upgrades[tKey]
+                  const lvlMap: Record<ClickerUpgradeTrackKey, number> = {
+                    click: state.click_level,
+                    auto: state.auto_level,
+                    bank: state.bank_level,
+                    luck: state.luck_level,
+                    capacitor: state.capacitor_level,
+                  }
+                  const curLvl = lvlMap[tKey]
+                  const curTier = track.tiers[curLvl]
+                  const nextTier = track.tiers[curLvl + 1] ?? null
+                  const canAfford = nextTier ? displayedCxp >= nextTier.cost : false
+
+                  return (
+                    <div key={tKey} className="upgrade-track-card">
+                      <div className="row-between">
+                        <div className="upgrade-track-title">
+                          <span className="upgrade-icon">{track.icon}</span>
+                          <div>
+                            <strong>{track.name}</strong>
+                            <div className="tiny-hint">
+                              Lv.{curLvl}/{track.tiers.length - 1} • {curTier.name}
+                            </div>
+                          </div>
+                        </div>
+
+                        <span className="upgrade-stat-badge">
+                          {curTier.value}
+                          {tKey === 'luck' ? '%' : ''}{' '}
+                          {tKey === 'luck' ? '3× Crit' : track.unit}
+                        </span>
+                      </div>
+
+                      <p className="upgrade-desc">{track.description}</p>
+
+                      {/* Level Pips */}
+                      <div className="upgrade-pips-row" aria-hidden="true">
+                        {track.tiers.slice(1).map((t) => (
+                          <span
+                            key={t.level}
+                            className={`upgrade-pip ${curLvl >= t.level ? 'filled' : ''}`}
+                          />
+                        ))}
+                      </div>
+
+                      {nextTier ? (
+                        <button
+                          type="button"
+                          className={`btn-wide ${
+                            canAfford ? 'btn-primary' : 'btn-secondary'
+                          }`}
+                          disabled={!canAfford || busyShop}
+                          onClick={() => void handleBuyUpgrade(tKey)}
+                        >
+                          {canAfford
+                            ? `Upgrade → ${nextTier.name} (${nextTier.value} ${track.unit}) • ${nextTier.cost.toLocaleString()} CXP`
+                            : `Need ${nextTier.cost.toLocaleString()} CXP • ${nextTier.name}`}
+                        </button>
+                      ) : (
+                        <div className="maxed-pill-banner">✨ MAX LEVEL UNLOCKED</div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
+          </div>
+        )}
+      </div>
+
+      {/* ================= PAGE 3: DECORATIVE COLORWAYS, FX, SFX & ENGRAVINGS ================= */}
+      <div
+        role="tabpanel"
+        aria-labelledby="clicker-tab-style"
+        hidden={activePage !== 'style'}
+      >
+        {activePage === 'style' && (
+          <div className="tab-panel-inner">
+            <section className="panel-card">
+              <div className="row-between">
+                <div>
+                  <span className="pill-badge">Purely Decorative Flex</span>
+                  <h2 className="section-heading">🎨 Button Shop &amp; FX</h2>
+                </div>
+                <span className="hud-cxp-pill">
+                  ✨ {displayedCxp.toLocaleString()} CXP
+                </span>
+              </div>
+
+              <div className="filter-scroll-row">
+                {(
+                  [
+                    ['colorway', `🎨 Colorways (${state.unlocked_colorways.length}/${catalog.colorways.length})`],
+                    ['particle', `🎆 Glitter FX (${state.unlocked_particles.length}/${catalog.particles.length})`],
+                    ['sfx', `🔊 Synth SFX (${state.unlocked_sfx.length}/${catalog.sfx.length})`],
+                    ['title', `🏷️ Labels (${state.unlocked_titles.length}/${catalog.titles.length})`],
+                  ] as const
+                ).map(([catKey, lbl]) => (
+                  <button
+                    key={catKey}
+                    type="button"
+                    className={`mini-filter-btn ${styleCategory === catKey ? 'active' : ''}`}
+                    onClick={() => {
+                      triggerHaptic('select')
+                      setStyleCategory(catKey)
+                    }}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+
+              {/* 1. Big Dumb Button Colorways */}
+              {styleCategory === 'colorway' && (
+                <div className="cosmetic-grid">
+                  {catalog.colorways.map((cw) => {
+                    const owned = state.unlocked_colorways.includes(cw.key)
+                    const equipped = state.equipped_colorway === cw.key
+                    const canAfford = displayedCxp >= cw.cost
+                    return (
+                      <div
+                        key={cw.key}
+                        className={`cosmetic-item-card ${equipped ? 'is-equipped' : ''}`}
+                      >
+                        <div className="cosmetic-preview-row">
+                          <span
+                            className="mini-button-swatch"
+                            style={{
+                              background: cw.top_grad,
+                              boxShadow: `0 4px 0 ${cw.rim_color}, 0 0 12px ${cw.glow_color}`,
+                            }}
+                            aria-hidden="true"
+                          />
+                          <div className="cosmetic-meta">
+                            <strong>
+                              {cw.badge} {cw.name}
+                            </strong>
+                            <span className="tiny-hint">{cw.tagline}</span>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          className={`btn-wide btn-compact ${
+                            equipped
+                              ? 'btn-secondary'
+                              : owned || canAfford
+                                ? 'btn-primary'
+                                : 'btn-secondary'
+                          }`}
+                          disabled={equipped || (!owned && !canAfford) || busyShop}
+                          onClick={() => void handleCosmeticAction('colorway', cw.key)}
+                        >
+                          {equipped
+                            ? '✓ Equipped'
+                            : owned
+                              ? 'Equip Colorway'
+                              : `Unlock • ${cw.cost.toLocaleString()} CXP`}
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+
+              {/* 2. Particle & Glitter Packs */}
+              {styleCategory === 'particle' && (
+                <div className="cosmetic-grid">
+                  {catalog.particles.map((pk) => {
+                    const owned = state.unlocked_particles.includes(pk.key)
+                    const equipped = state.equipped_particle === pk.key
+                    const canAfford = displayedCxp >= pk.cost
+                    return (
+                      <div
+                        key={pk.key}
+                        className={`cosmetic-item-card ${equipped ? 'is-equipped' : ''}`}
+                      >
+                        <div className="cosmetic-preview-row">
+                          <span className="cosmetic-big-icon">{pk.icon}</span>
+                          <div className="cosmetic-meta">
+                            <strong>{pk.name}</strong>
+                            <span className="tiny-hint">{pk.tagline}</span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className={`btn-wide btn-compact ${
+                            equipped
+                              ? 'btn-secondary'
+                              : owned || canAfford
+                                ? 'btn-primary'
+                                : 'btn-secondary'
+                          }`}
+                          disabled={equipped || (!owned && !canAfford) || busyShop}
+                          onClick={() => void handleCosmeticAction('particle', pk.key)}
+                        >
+                          {equipped
+                            ? '✓ Equipped'
+                            : owned
+                              ? 'Equip FX'
+                              : `Unlock • ${pk.cost.toLocaleString()} CXP`}
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+
+              {/* 3. Procedural Synth Sound Packs */}
+              {styleCategory === 'sfx' && (
+                <div className="cosmetic-grid">
+                  {catalog.sfx.map((sk) => {
+                    const owned = state.unlocked_sfx.includes(sk.key)
+                    const equipped = state.equipped_sfx === sk.key
+                    const canAfford = displayedCxp >= sk.cost
+                    return (
+                      <div
+                        key={sk.key}
+                        className={`cosmetic-item-card ${equipped ? 'is-equipped' : ''}`}
+                      >
+                        <div className="cosmetic-preview-row">
+                          <span className="cosmetic-big-icon">{sk.icon}</span>
+                          <div className="cosmetic-meta">
+                            <strong>{sk.name}</strong>
+                            <span className="tiny-hint">{sk.tagline}</span>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn-secondary btn-xs"
+                            onClick={() => playClickerSynth(sk.key, 3, 'tap')}
+                          >
+                            ▶ Test
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          className={`btn-wide btn-compact ${
+                            equipped
+                              ? 'btn-secondary'
+                              : owned || canAfford
+                                ? 'btn-primary'
+                                : 'btn-secondary'
+                          }`}
+                          disabled={equipped || (!owned && !canAfford) || busyShop}
+                          onClick={() => void handleCosmeticAction('sfx', sk.key)}
+                        >
+                          {equipped
+                            ? '✓ Equipped'
+                            : owned
+                              ? 'Equip Sound'
+                              : `Unlock • ${sk.cost.toLocaleString()} CXP`}
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+
+              {/* 4. Custom Button Engravings */}
+              {styleCategory === 'title' && (
+                <div className="cosmetic-grid">
+                  {catalog.titles.map((tk) => {
+                    const owned = state.unlocked_titles.includes(tk.key)
+                    const equipped = state.equipped_title === tk.key
+                    const canAfford = displayedCxp >= tk.cost
+                    return (
+                      <div
+                        key={tk.key}
+                        className={`cosmetic-item-card ${equipped ? 'is-equipped' : ''}`}
+                      >
+                        <div className="row-between">
+                          <strong className="engraving-preview-pill">
+                            “{tk.label}”
+                          </strong>
+                          <button
+                            type="button"
+                            className={`btn-compact ${
+                              equipped
+                                ? 'btn-secondary'
+                                : owned || canAfford
+                                  ? 'btn-primary'
+                                  : 'btn-secondary'
+                            }`}
+                            disabled={equipped || (!owned && !canAfford) || busyShop}
+                            onClick={() => void handleCosmeticAction('title', tk.key)}
+                          >
+                            {equipped
+                              ? '✓ Active'
+                              : owned
+                                ? 'Equip'
+                                : `${tk.cost.toLocaleString()} CXP`}
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
+
+      {/* ================= PAGE 4: MILESTONES & TOP CLICKERS LEADERBOARD ================= */}
+      <div
+        role="tabpanel"
+        aria-labelledby="clicker-tab-ranks"
+        hidden={activePage !== 'ranks'}
+      >
+        {activePage === 'ranks' && (
+          <div className="tab-panel-inner">
+            {/* Personal Lifetime Stats & Milestones */}
+            <section className="panel-card">
+              <span className="pill-badge">Your Button Career</span>
+              <h2 className="section-heading">🏅 Clicker Milestones</h2>
+              <div className="economy-pulse-grid">
+                <div className="pulse-tile">
+                  <span className="pulse-lbl">Total Taps</span>
+                  <strong>{displayedTaps.toLocaleString()}</strong>
+                </div>
+                <div className="pulse-tile">
+                  <span className="pulse-lbl">3× Jackpots</span>
+                  <strong>{state.total_crits.toLocaleString()}</strong>
+                </div>
+                <div className="pulse-tile">
+                  <span className="pulse-lbl">Clicker CXP</span>
+                  <strong className="pos-txt">
+                    +
+                    {(
+                      state.total_tap_cxp +
+                      state.total_bank_cxp +
+                      optimisticCxpDelta
+                    ).toLocaleString()}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="milestones-grid">
+                {catalog.milestones.map((ms) => {
+                  const unlocked = state.claimed_milestones.includes(ms.key)
+                  return (
+                    <div
+                      key={ms.key}
+                      className={`milestone-tile ${unlocked ? 'unlocked' : ''}`}
+                    >
+                      <span className="ms-icon">{ms.icon}</span>
+                      <div className="ms-body">
+                        <strong>
+                          {unlocked ? '✓ ' : ''}
+                          {ms.name}
+                        </strong>
+                        <span className="tiny-hint">{ms.desc}</span>
+                      </div>
+                      <span className="ms-reward">+{ms.reward_cxp}</span>
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
+
+            {/* Community Top Button Smashers */}
+            <section className="panel-card">
+              <div className="row-between">
+                <h3 className="sub-heading">🏆 Top Button Smashers</h3>
+                <button
+                  type="button"
+                  className="btn-text"
+                  onClick={() => void loadInitialState()}
+                >
+                  ↻ Refresh
+                </button>
+              </div>
+
+              {leaderboard.length === 0 ? (
+                <p className="empty-hint">
+                  You&apos;re the first one here — smash the Big Dumb Button to claim
+                  #1!
+                </p>
+              ) : (
+                <div className="leaderboard-list">
+                  {leaderboard.map((row) => {
+                    const cw =
+                      colorwayMap.get(row.equipped_colorway) ??
+                      catalog.colorways[0]
+                    return (
+                      <div
+                        key={row.user_id}
+                        className={`lb-row ${
+                          row.user_id === myUserId ? 'lb-me' : ''
+                        }`}
+                      >
+                        <span className="lb-rank">
+                          {row.rank === 1
+                            ? '🥇'
+                            : row.rank === 2
+                              ? '🥈'
+                              : row.rank === 3
+                                ? '🥉'
+                                : `#${row.rank}`}
+                        </span>
+                        <div className="clicker-lb-user">
+                          <span
+                            className="lb-colorway-dot"
+                            style={{ background: cw.top_grad }}
+                            title={cw.name}
+                          />
+                          <div>
+                            <div className="lb-name">
+                              {row.display_name} <span>{cw.badge}</span>
+                            </div>
+                            <div className="lb-sub">
+                              +{row.total_earned_cxp.toLocaleString()} CXP •{' '}
+                              {row.colorways_owned} skins
+                            </div>
+                          </div>
+                        </div>
+                        <div className="lb-record">
+                          <strong>{row.total_taps.toLocaleString()} taps</strong>
+                          <span>{row.total_crits} crits</span>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -235,6 +235,7 @@ export type CxpCategoryKey =
   | 'steal'
   | 'trivia'
   | 'triad'
+  | 'clicker'
   | 'give'
   | 'admin_give'
   | 'legacy'
@@ -378,4 +379,140 @@ export interface CxpHistoryPayload {
   max_ts: number
   contest_active: boolean
   series: CxpUserHistorySeries[]
+}
+
+// -------------------------------------------------------------------
+// CXP CLICKER TYPES
+// -------------------------------------------------------------------
+export type ClickerUpgradeTrackKey =
+  | 'click'
+  | 'auto'
+  | 'bank'
+  | 'luck'
+  | 'capacitor'
+
+export interface ClickerUpgradeTier {
+  level: number
+  name: string
+  value: number
+  regen_sec?: number
+  cost: number
+}
+
+export interface ClickerUpgradeTrackDef {
+  key: ClickerUpgradeTrackKey
+  name: string
+  icon: string
+  unit: string
+  description: string
+  tiers: ClickerUpgradeTier[]
+}
+
+export interface ClickerColorwayDef {
+  key: string
+  name: string
+  cost: number
+  badge: string
+  top_grad: string
+  rim_color: string
+  glow_color: string
+  text_color: string
+  tagline: string
+}
+
+export interface ClickerParticleDef {
+  key: string
+  name: string
+  cost: number
+  icon: string
+  tagline: string
+}
+
+export interface ClickerSfxDef {
+  key: string
+  name: string
+  cost: number
+  icon: string
+  tagline: string
+}
+
+export interface ClickerTitleDef {
+  key: string
+  label: string
+  cost: number
+}
+
+export interface ClickerMilestoneDef {
+  key: string
+  name: string
+  icon: string
+  desc: string
+  reward_cxp: number
+}
+
+export interface ClickerPlayerState {
+  user_id: number
+  cxp: number
+  level: number
+  click_level: number
+  auto_level: number
+  bank_level: number
+  luck_level: number
+  capacitor_level: number
+  tap_power: number
+  auto_per_min: number
+  bank_capacity: number
+  bank_stored: number
+  bank_stored_exact: number
+  crit_pct: number
+  energy: number
+  max_energy: number
+  regen_sec: number
+  total_taps: number
+  total_crits: number
+  total_orbs: number
+  total_tap_cxp: number
+  total_bank_cxp: number
+  total_spent_cxp: number
+  equipped_colorway: string
+  unlocked_colorways: string[]
+  equipped_particle: string
+  unlocked_particles: string[]
+  equipped_sfx: string
+  unlocked_sfx: string[]
+  equipped_title: string
+  unlocked_titles: string[]
+  claimed_milestones: string[]
+  server_ts: number
+}
+
+export interface ClickerLeaderboardEntry {
+  rank: number
+  user_id: number
+  display_name: string
+  total_taps: number
+  total_crits: number
+  total_earned_cxp: number
+  click_level: number
+  auto_level: number
+  equipped_colorway: string
+  equipped_title: string
+  colorways_owned: number
+  level: number
+}
+
+export interface ClickerCatalog {
+  upgrades: Record<ClickerUpgradeTrackKey, ClickerUpgradeTrackDef>
+  colorways: ClickerColorwayDef[]
+  particles: ClickerParticleDef[]
+  sfx: ClickerSfxDef[]
+  titles: ClickerTitleDef[]
+  milestones: ClickerMilestoneDef[]
+}
+
+export interface ClickerBootstrapPayload {
+  ok: boolean
+  state: ClickerPlayerState
+  catalog: ClickerCatalog
+  leaderboard: ClickerLeaderboardEntry[]
 }

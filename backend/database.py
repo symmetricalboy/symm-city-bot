@@ -369,6 +369,43 @@ class Database:
                     ON triad_matches (status, created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_triad_matches_players
                     ON triad_matches (challenger_id, opponent_id, status);
+
+                CREATE TABLE IF NOT EXISTS clicker_user_state (
+                    user_id BIGINT PRIMARY KEY,
+                    click_level SMALLINT NOT NULL DEFAULT 0,
+                    auto_level SMALLINT NOT NULL DEFAULT 0,
+                    bank_level SMALLINT NOT NULL DEFAULT 0,
+                    luck_level SMALLINT NOT NULL DEFAULT 0,
+                    capacitor_level SMALLINT NOT NULL DEFAULT 0,
+                    energy DOUBLE PRECISION NOT NULL DEFAULT 250.0,
+                    last_energy_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    bank_carry DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                    last_bank_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    last_tap_sync_at TIMESTAMPTZ,
+                    last_orb_at TIMESTAMPTZ,
+                    daily_uncharged_date DATE NOT NULL DEFAULT CURRENT_DATE,
+                    daily_uncharged_taps INTEGER NOT NULL DEFAULT 0,
+                    total_taps BIGINT NOT NULL DEFAULT 0,
+                    total_crits BIGINT NOT NULL DEFAULT 0,
+                    total_orbs BIGINT NOT NULL DEFAULT 0,
+                    total_tap_cxp BIGINT NOT NULL DEFAULT 0,
+                    total_bank_cxp BIGINT NOT NULL DEFAULT 0,
+                    total_spent_cxp BIGINT NOT NULL DEFAULT 0,
+                    equipped_colorway VARCHAR(48) NOT NULL DEFAULT 'classic_red',
+                    unlocked_colorways TEXT[] NOT NULL DEFAULT ARRAY['classic_red']::TEXT[],
+                    equipped_particle VARCHAR(48) NOT NULL DEFAULT 'classic_glitter',
+                    unlocked_particles TEXT[] NOT NULL DEFAULT ARRAY['classic_glitter']::TEXT[],
+                    equipped_sfx VARCHAR(48) NOT NULL DEFAULT 'arcade_pop',
+                    unlocked_sfx TEXT[] NOT NULL DEFAULT ARRAY['arcade_pop']::TEXT[],
+                    equipped_title VARCHAR(48) NOT NULL DEFAULT 'big_dumb_button',
+                    unlocked_titles TEXT[] NOT NULL DEFAULT ARRAY['tap_for_cxp', 'big_dumb_button']::TEXT[],
+                    claimed_milestones TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_clicker_total_taps
+                    ON clicker_user_state (total_taps DESC);
                 """
             )
             await self._sync_triad_catalog(conn)

@@ -174,3 +174,41 @@ async def triad_cmd(update: Update, context: CallbackContext) -> None:
         parse_mode=ParseMode.HTML,
         reply_markup=kb,
     )
+
+
+async def clicker_cmd(update: Update, context: CallbackContext) -> None:
+    """Handle `/clicker` (`/click`, `/button`) in Private DM and Group Chat."""
+    if not update.effective_chat or not update.message:
+        return
+
+    bot_uname = context.bot.username or "symmcitybot"
+    text = (
+        "🔘 <b>CXP Clicker — Big Dumb Button</b>\n\n"
+        "Smash a big dumb button for <b>+1 CXP</b> per tap with outrageous glitter &amp; fanfare, "
+        "upgrade tap power &amp; auto-clicker bank capacity, and unlock purely decorative button colorways &amp; synth sounds!"
+    )
+
+    if update.effective_chat.type == "private":
+        base = build_mini_app_launch_url(match_id=None)
+        sep = "&" if "?" in base else "?"
+        kb = InlineKeyboardMarkup(
+            [[InlineKeyboardButton("🔘 Open CXP Clicker", web_app=WebAppInfo(url=f"{base}{sep}startapp=clicker"))]]
+        )
+        await update.message.reply_text(text, parse_mode=ParseMode.HTML, reply_markup=kb)
+        return
+
+    config = await db.get_config()
+    main_group_id = config.get("main_group_id") if config else None
+    if not main_group_id or update.effective_chat.id != main_group_id:
+        return
+
+    kb = InlineKeyboardMarkup(
+        [[InlineKeyboardButton("🔘 Open CXP Clicker", url=f"https://t.me/{bot_uname}?startapp=clicker")]]
+    )
+    await context.bot.send_message(
+        chat_id=update.effective_chat.id,
+        message_thread_id=update.message.message_thread_id,
+        text=text,
+        parse_mode=ParseMode.HTML,
+        reply_markup=kb,
+    )

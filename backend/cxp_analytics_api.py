@@ -27,6 +27,7 @@ KNOWN_CATEGORIES = (
     "steal",
     "trivia",
     "triad",
+    "clicker",
     "give",
     "admin_give",
     "legacy",

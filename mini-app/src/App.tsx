@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  clickerApi,
   connectMatchWebSocket,
   cxpApi,
   extractRequestedMatchId,
   extractStartParam,
   triadApi,
 } from './api'
+import {
+  ClickerGameView,
+  type ClickerSubTab,
+} from './components/ClickerGameView'
 import {
   CxpGraphsView,
   type CxpGraphsTab,
@@ -23,12 +28,13 @@ import type {
   BootstrapPayload,
   CardTheme,
   CatalogCard,
+  ClickerBootstrapPayload,
   CxpDirectoryMember,
   OwnedCard,
   TriadMatch,
 } from './types'
 
-type AppView = 'home' | 'games' | 'triad' | 'graphs' | 'leaderboard'
+type AppView = 'home' | 'games' | 'triad' | 'clicker' | 'graphs' | 'leaderboard'
 type TriadTab = 'arena' | 'deck' | 'shop' | 'ranks'
 
 const RARITY_LABELS: Record<number, string> = {
@@ -49,6 +55,7 @@ function getInitialAppView(): AppView {
   ) {
     return 'triad'
   }
+  if (sp === 'clicker' || sp === 'click' || sp === 'button') return 'clicker'
   if (sp === 'games') return 'games'
   if (sp === 'graphs' || sp === 'history' || sp === 'chart') return 'graphs'
   if (sp === 'leaderboard' || sp === 'ranks' || sp === 'lb') return 'leaderboard'
@@ -65,8 +72,11 @@ export function App() {
 
   const [appView, setAppView] = useState<AppView>(getInitialAppView)
   const [triadTab, setTriadTab] = useState<TriadTab>('arena')
+  const [clickerTab, setClickerTab] = useState<ClickerSubTab>('play')
   const [graphsTab, setGraphsTab] = useState<CxpGraphsTab>('balance')
   const [lbTab, setLbTab] = useState<CxpLeaderboardTab>('podium')
+  const [clickerPreview, setClickerPreview] =
+    useState<ClickerBootstrapPayload | null>(null)
 
   const [currentMatch, setCurrentMatch] = useState<TriadMatch | null>(null)
   const [busyAction, setBusyAction] = useState(false)
@@ -123,7 +133,8 @@ export function App() {
   const navigateBack = useCallback(() => {
     triggerHaptic('select')
     setAppView((cur) => {
-      const parent: AppView = cur === 'triad' ? 'games' : 'home'
+      const parent: AppView =
+        cur === 'triad' || cur === 'clicker' ? 'games' : 'home'
       try {
         window.history.replaceState({ appView: parent }, '')
       } catch {
@@ -147,6 +158,7 @@ export function App() {
         target === 'home' ||
         target === 'games' ||
         target === 'triad' ||
+        target === 'clicker' ||
         target === 'graphs' ||
         target === 'leaderboard'
       ) {
@@ -196,11 +208,26 @@ export function App() {
       home: 'symm.city Mini App',
       games: 'Games | symm.city',
       triad: 'Symm Triad | symm.city',
+      clicker: 'CXP Clicker | symm.city',
       graphs: 'CXP Graphs | symm.city',
       leaderboard: 'Leaderboards | symm.city',
     }
     document.title = titles[appView]
   }, [appView])
+
+  const handleLiveCxpChange = useCallback((nextCxp: number) => {
+    setBoot((prev) =>
+      prev
+        ? {
+            ...prev,
+            profile: {
+              ...prev.profile,
+              user: { ...prev.profile.user, cxp: nextCxp },
+            },
+          }
+        : prev,
+    )
+  }, [])
 
   const catalogByKey = useMemo(() => {
     const map = new Map<string, CatalogCard>()
@@ -256,6 +283,15 @@ export function App() {
       })
       .catch(() => {})
   }, [refreshBootstrap])
+
+  useEffect(() => {
+    if (appView === 'home' || appView === 'games') {
+      void clickerApi
+        .state()
+        .then((res) => setClickerPreview(res))
+        .catch(() => {})
+    }
+  }, [appView])
 
   // Handle incoming group-chat deep link (`?match=42` or `start_param=match_42`)
   useEffect(() => {
@@ -690,10 +726,13 @@ export function App() {
       currentMatch.status !== 'open',
   )
 
-  // Bottom tab bar ONLY shows inside a sub-app ('triad', 'graphs', 'leaderboard') and NEVER on 'home' or 'games' menus!
+  // Bottom tab bar ONLY shows inside a sub-app ('triad', 'clicker', 'graphs', 'leaderboard') and NEVER on 'home' or 'games' menus!
   const hasBottomTabBar =
     !isFullScreenDuel &&
-    (appView === 'triad' || appView === 'graphs' || appView === 'leaderboard')
+    (appView === 'triad' ||
+      appView === 'clicker' ||
+      appView === 'graphs' ||
+      appView === 'leaderboard')
 
   const headerTitle =
     appView === 'home'
@@ -702,9 +741,11 @@ export function App() {
         ? 'Games'
         : appView === 'triad'
           ? 'Symm Triad'
-          : appView === 'graphs'
-            ? 'CXP Graphs'
-            : 'Leaderboards'
+          : appView === 'clicker'
+            ? 'CXP Clicker'
+            : appView === 'graphs'
+              ? 'CXP Graphs'
+              : 'Leaderboards'
 
   const headerIcon =
     appView === 'home'
@@ -713,13 +754,17 @@ export function App() {
         ? '🎮'
         : appView === 'triad'
           ? '🃏'
-          : appView === 'graphs'
-            ? '📈'
-            : '🏆'
+          : appView === 'clicker'
+            ? '🔘'
+            : appView === 'graphs'
+              ? '📈'
+              : '🏆'
 
-  const backButtonLabel = appView === 'triad' ? '← Games' : '← Home'
-  const backButtonAria =
-    appView === 'triad' ? 'Back to Games menu' : 'Back to symm.city Home'
+  const isGameSubApp = appView === 'triad' || appView === 'clicker'
+  const backButtonLabel = isGameSubApp ? '← Games' : '← Home'
+  const backButtonAria = isGameSubApp
+    ? 'Back to Games menu'
+    : 'Back to symm.city Home'
 
   return (
     <div className={`miniapp-root ${isFullScreenDuel ? 'in-live-duel' : ''}`}>
@@ -922,23 +967,30 @@ export function App() {
                       )}
                     </div>
                     <p className="hub-card-tagline">
-                      Community Arcade • Symm Triad &amp; Prizes
+                      Community Arcade • Symm Triad &amp; CXP Clicker
                     </p>
                   </div>
                 </header>
 
                 <p className="hub-card-desc">
-                  Challenge <strong>@symmcity</strong> members in 3×3 tactical card
-                  duels, open CXP card packs, steal opponent cards for keeps, and earn
-                  hefty CXP payouts.
+                  Duel <strong>@symmcity</strong> members in 3×3 tactical{' '}
+                  <strong>Symm Triad</strong> card battles or smash the glittery{' '}
+                  <strong>CXP Clicker</strong> Big Dumb Button &amp; collect your
+                  Auto-Click Bank.
                 </p>
 
                 <div className="hub-card-chips">
-                  <span>🃏 Symm Triad</span>
-                  <span>📚 {uniqueCollectibleCount}/128 Cards</span>
-                  <span>
-                    ⚔️ {profile.stats.pvp_wins}W-{profile.stats.pvp_losses}L
-                  </span>
+                  <span>🃏 Symm Triad ({uniqueCollectibleCount}/128)</span>
+                  <span>🔘 CXP Clicker</span>
+                  {clickerPreview && clickerPreview.state.bank_stored > 0 ? (
+                    <span>
+                      🏦 +{clickerPreview.state.bank_stored} Bank Ready
+                    </span>
+                  ) : (
+                    <span>
+                      ⚔️ {profile.stats.pvp_wins}W-{profile.stats.pvp_losses}L
+                    </span>
+                  )}
                 </div>
               </article>
 
@@ -981,7 +1033,7 @@ export function App() {
                 <div className="hub-card-chips">
                   <span>✨ {formatCompactCxp(profile.user.cxp)} CXP</span>
                   <span>🏁 1–6 User Race</span>
-                  <span>🧩 9 Sources</span>
+                  <span>🧩 10 Sources</span>
                 </div>
               </article>
 
@@ -1124,6 +1176,109 @@ export function App() {
                       }}
                     >
                       🏆 Duelists
+                    </button>
+                  </div>
+                </article>
+
+                {/* Second Game Card: CXP Clicker */}
+                <article className="game-launcher-card clicker-launcher-card">
+                  <div className="game-launcher-top">
+                    {(() => {
+                      const cwList = clickerPreview?.catalog.colorways ?? []
+                      const eqKey = clickerPreview?.state.equipped_colorway
+                      const cw = cwList.find((c) => c.key === eqKey)
+                      return (
+                        <div className="clicker-launcher-dome-wrap" aria-hidden="true">
+                          <span
+                            className="clicker-launcher-dome"
+                            style={{
+                              background:
+                                cw?.top_grad ??
+                                'linear-gradient(145deg, #ff5f6d 0%, #e11d48 58%, #9f1239 100%)',
+                              boxShadow: `0 6px 0 ${cw?.rim_color ?? '#881337'}, 0 0 18px ${
+                                cw?.glow_color ?? 'rgba(244, 63, 94, 0.5)'
+                              }`,
+                            }}
+                          >
+                            +1
+                          </span>
+                        </div>
+                      )
+                    })()}
+                    <div className="game-launcher-meta">
+                      <div className="row-between">
+                        <h3 className="game-launcher-title">🔘 CXP Clicker</h3>
+                        {clickerPreview && clickerPreview.state.bank_stored > 0 && (
+                          <span className="open-duels-live-pill">
+                            🏦 +{clickerPreview.state.bank_stored} Ready!
+                          </span>
+                        )}
+                      </div>
+                      <p className="game-launcher-desc">
+                        Smash a big dumb button for +1 CXP with outrageous glitter &amp;
+                        fanfare! Upgrade tap power, collect your Auto-Click Piggy Bank,
+                        and unlock 10 button colorways &amp; synth SFX.
+                      </p>
+                      <div className="game-launcher-stats">
+                        <span>
+                          👆 +{clickerPreview?.state.tap_power ?? 1} CXP/tap
+                        </span>
+                        <span>
+                          🤖 +{clickerPreview?.state.auto_per_min ?? 0}/min Bank
+                        </span>
+                        <span>
+                          🎯 {(clickerPreview?.state.total_taps ?? 0).toLocaleString()}{' '}
+                          Taps
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="btn-primary btn-wide"
+                    onClick={() => {
+                      triggerHaptic('medium')
+                      setClickerTab('play')
+                      navigateTo('clicker')
+                    }}
+                  >
+                    🔘 Smash the Big Dumb Button
+                  </button>
+
+                  <div className="game-quick-shortcuts">
+                    <button
+                      type="button"
+                      className="btn-secondary btn-compact"
+                      onClick={() => {
+                        triggerHaptic('select')
+                        setClickerTab('upgrades')
+                        navigateTo('clicker')
+                      }}
+                    >
+                      ⚡ Upgrades
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-compact"
+                      onClick={() => {
+                        triggerHaptic('select')
+                        setClickerTab('style')
+                        navigateTo('clicker')
+                      }}
+                    >
+                      🎨 Colorways
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-compact"
+                      onClick={() => {
+                        triggerHaptic('select')
+                        setClickerTab('ranks')
+                        navigateTo('clicker')
+                      }}
+                    >
+                      🏆 Clickers
                     </button>
                   </div>
                 </article>
@@ -1672,6 +1827,16 @@ export function App() {
             </>
           )}
 
+          {/* ================= SUB-APP 1B: CXP CLICKER (USES ITS OWN 4-TAB BOTTOM BAR) ================= */}
+          {appView === 'clicker' && (
+            <ClickerGameView
+              activePage={clickerTab}
+              myUserId={myUserId}
+              onLiveCxpChange={handleLiveCxpChange}
+              onShowToast={showToast}
+            />
+          )}
+
           {/* ================= SUB-APP 2: INTERACTIVE CXP GRAPHS (USES ITS OWN 4-TAB BOTTOM BAR) ================= */}
           {appView === 'graphs' && (
             <CxpGraphsView
@@ -1733,6 +1898,44 @@ export function App() {
                 onClick={() => {
                   triggerHaptic('select')
                   setTriadTab(key)
+                }}
+              >
+                <span className="tab-icon" aria-hidden="true">
+                  {icon}
+                </span>
+                <span className="tab-label">{label}</span>
+              </button>
+            ))}
+          </div>
+        </nav>
+      )}
+
+      {/* CXP Clicker Sub-App Bottom Tab Bar */}
+      {appView === 'clicker' && (
+        <nav className="bottom-tabbar-shell" aria-label="CXP Clicker sections">
+          <div
+            className="bottom-tablist"
+            role="tablist"
+            aria-label="CXP Clicker sections"
+          >
+            {(
+              [
+                ['play', '🔘', 'Clicker'],
+                ['upgrades', '⚡', 'Upgrades'],
+                ['style', '🎨', 'Style'],
+                ['ranks', '🏆', 'Clickers'],
+              ] as const
+            ).map(([key, icon, label]) => (
+              <button
+                key={key}
+                id={`clicker-tab-${key}`}
+                type="button"
+                role="tab"
+                aria-selected={clickerTab === key}
+                className="bottom-tab-btn"
+                onClick={() => {
+                  triggerHaptic('select')
+                  setClickerTab(key)
                 }}
               >
                 <span className="tab-icon" aria-hidden="true">

@@ -89,7 +89,7 @@ from handlers.games import (
     answer_cmd,
     cancel_question_cmd,
 )
-from handlers.triad import triad_cmd, triad_start_dm_cmd
+from handlers.triad import clicker_cmd, triad_cmd, triad_start_dm_cmd
 from triad_api import (
     get_mini_app_url,
     set_ptb_application,
@@ -98,6 +98,7 @@ from triad_api import (
     triad_router,
 )
 from cxp_analytics_api import cxp_analytics_router
+from clicker_api import clicker_router
 
 # Suppress Python 3.14 SyntaxWarning from anyio dependency
 warnings.filterwarnings(
@@ -356,6 +357,9 @@ def main() -> None:
         CommandHandler(["triad", "cards", "duel", "tt"], triad_cmd)
     )
     application.add_handler(
+        CommandHandler(["clicker", "click", "button"], clicker_cmd)
+    )
+    application.add_handler(
         CommandHandler(["question", "trivia", "quiz", "q"], question_group_cmd)
     )
     application.add_handler(
@@ -482,6 +486,7 @@ def main() -> None:
     )
     fastapi_app.include_router(triad_router)
     fastapi_app.include_router(cxp_analytics_router)
+    fastapi_app.include_router(clicker_router)
     set_ptb_application(application)
 
     @fastapi_app.get("/health")

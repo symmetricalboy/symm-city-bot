@@ -809,6 +809,13 @@ def build_cxp_history_report(
             "draws": 0,
             "packs": 0,
         },
+        "clicker": {
+            "net": 0,
+            "gained": 0,
+            "lost": 0,
+            "count": 0,
+            "taps": 0,
+        },
         "give": {
             "net": 0,
             "gained": 0,
@@ -871,6 +878,8 @@ def build_cxp_history_report(
                 bucket["draws"] += 1
             elif sub == "pack_purchase":
                 bucket["packs"] += 1
+        elif cat_key == "clicker":
+            bucket["taps"] += int(meta.get("taps") or 0)
         elif cat_key == "give":
             if sub == "received" or d > 0:
                 bucket["received_count"] += 1
@@ -1283,6 +1292,8 @@ def render_history_chart_png(target_name: str, report: dict) -> io.BytesIO:
     ]
     if cats["triad"]["count"] > 0 or cats["triad"]["net"] != 0:
         row_defs.insert(4, ("Symm Triad", cats["triad"]))
+    if cats["clicker"]["count"] > 0 or cats["clicker"]["net"] != 0:
+        row_defs.insert(5, ("CXP Clicker", cats["clicker"]))
     if cats["other"]["net"] != 0:
         row_defs.append(("Channel Link", cats["other"]))
     if cats["legacy"]["net"] != 0:
@@ -1509,6 +1520,19 @@ def format_history_caption_html(target_name: str, report: dict) -> str:
         tr_detail = f" <i>({' • '.join(tr_parts)})</i>" if tr_parts else ""
         extra_lines.append(
             f"🃏 <b>Symm Triad:</b> <code>{_fmt_signed(tr['net'])} CXP</code>{tr_detail}"
+        )
+    ck = cats["clicker"]
+    if ck["count"] > 0 or ck["net"] != 0:
+        ck_parts = []
+        if ck["gained"] > 0:
+            ck_parts.append(f"+{ck['gained']:,} earned")
+        if ck["lost"] < 0:
+            ck_parts.append(f"{ck['lost']:,} upgrades/skins")
+        if ck["taps"] > 0:
+            ck_parts.append(f"{ck['taps']:,} taps")
+        ck_detail = f" <i>({' • '.join(ck_parts)})</i>" if ck_parts else ""
+        extra_lines.append(
+            f"🔘 <b>CXP Clicker:</b> <code>{_fmt_signed(ck['net'])} CXP</code>{ck_detail}"
         )
     if cats["other"]["net"] != 0:
         extra_lines.append(

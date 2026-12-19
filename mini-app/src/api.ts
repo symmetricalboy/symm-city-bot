@@ -1,5 +1,10 @@
 import type {
   BootstrapPayload,
+  ClickerBootstrapPayload,
+  ClickerLeaderboardEntry,
+  ClickerMilestoneDef,
+  ClickerPlayerState,
+  ClickerUpgradeTrackKey,
   CxpCategoryKey,
   CxpHistoryPayload,
   CxpLeaderboardMetric,
@@ -237,6 +242,68 @@ export const cxpApi = {
     if (opts.endDate) q.set('end_date', opts.endDate)
     return requestJson<CxpHistoryPayload>(`/api/cxp/history?${q.toString()}`)
   },
+}
+
+export const clickerApi = {
+  state: () => requestJson<ClickerBootstrapPayload>('/api/clicker/state'),
+
+  sync: (opts: { taps: number; feverTaps?: number; orbPops?: number }) =>
+    requestJson<{
+      ok: boolean
+      earned_cxp: number
+      accepted_taps: number
+      crits_hit: number
+      orb_cxp: number
+      new_milestones: ClickerMilestoneDef[]
+      state: ClickerPlayerState
+    }>('/api/clicker/sync', {
+      method: 'POST',
+      body: JSON.stringify({
+        taps: opts.taps,
+        fever_taps: opts.feverTaps ?? 0,
+        orb_pops: opts.orbPops ?? 0,
+      }),
+    }),
+
+  collect: () =>
+    requestJson<{
+      ok: boolean
+      collected_cxp: number
+      new_milestones: ClickerMilestoneDef[]
+      state: ClickerPlayerState
+    }>('/api/clicker/collect', {
+      method: 'POST',
+    }),
+
+  upgrade: (track: ClickerUpgradeTrackKey) =>
+    requestJson<{
+      ok: boolean
+      upgraded_track: ClickerUpgradeTrackKey
+      new_level: number
+      tier_name: string
+      cost_cxp: number
+      state: ClickerPlayerState
+      leaderboard: ClickerLeaderboardEntry[]
+    }>('/api/clicker/upgrade', {
+      method: 'POST',
+      body: JSON.stringify({ track }),
+    }),
+
+  cosmetic: (
+    kind: 'colorway' | 'particle' | 'sfx' | 'title',
+    itemKey: string,
+  ) =>
+    requestJson<{
+      ok: boolean
+      purchased: boolean
+      cost_cxp: number
+      new_milestones: ClickerMilestoneDef[]
+      state: ClickerPlayerState
+      leaderboard: ClickerLeaderboardEntry[]
+    }>('/api/clicker/cosmetic', {
+      method: 'POST',
+      body: JSON.stringify({ kind, item_key: itemKey }),
+    }),
 }
 
 export function connectMatchWebSocket(

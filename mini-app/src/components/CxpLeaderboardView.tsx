@@ -32,6 +32,7 @@ const SOURCE_STACK_KEYS: CxpCategoryKey[] = [
   'steal',
   'trivia',
   'triad',
+  'clicker',
   'give',
   'admin_give',
   'legacy',
@@ -578,6 +579,7 @@ export function CxpLeaderboardView({
                       'steal',
                       'trivia',
                       'triad',
+                      'clicker',
                       'give',
                       'admin_give',
                     ] as CxpCategoryKey[]
