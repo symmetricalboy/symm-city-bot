@@ -1563,12 +1563,16 @@ async def run_digestion(
 
 
 def main():
-    repo_dir = Path(__file__).resolve().parent
-    default_export = (
-        repo_dir / "chat-history"
-        if (repo_dir / "chat-history").exists()
-        else repo_dir / "result.json"
-    )
+    backend_dir = Path(__file__).resolve().parent
+    root_dir = backend_dir.parent
+    if (backend_dir / "chat-history").exists():
+        default_export = backend_dir / "chat-history"
+    elif (root_dir / "chat-history").exists():
+        default_export = root_dir / "chat-history"
+    elif (backend_dir / "result.json").exists():
+        default_export = backend_dir / "result.json"
+    else:
+        default_export = root_dir / "result.json"
     parser = argparse.ArgumentParser(
         description="Ingest Telegram chat export and populate symm.city bot's long-term memory."
     )

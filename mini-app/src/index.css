@@ -1,0 +1,150 @@
+:root {
+  --surface-bg-light: #f4f6fb;
+  --surface-bg-dark: #0d111a;
+  --card-bg-light: #ffffff;
+  --card-bg-dark: #161b28;
+  --border-light: rgba(15, 23, 42, 0.1);
+  --border-dark: rgba(255, 255, 255, 0.1);
+  --text-primary-light: #0f172a;
+  --text-primary-dark: #f1f5f9;
+  --text-muted-light: #475569;
+  --text-muted-dark: #94a3b8;
+  --accent-light: #2563eb;
+  --accent-dark: #38bdf8;
+  --badge-bg-light: rgba(37, 99, 235, 0.1);
+  --badge-bg-dark: rgba(56, 189, 248, 0.14);
+
+  --app-bg: var(--surface-bg-light);
+  --card-bg: var(--card-bg-light);
+  --card-border: var(--border-light);
+  --text-primary: var(--text-primary-light);
+  --text-muted: var(--text-muted-light);
+  --accent: var(--accent-light);
+  --badge-bg: var(--badge-bg-light);
+
+  @media (prefers-color-scheme: dark) {
+    --app-bg: var(--surface-bg-dark);
+    --card-bg: var(--card-bg-dark);
+    --card-border: var(--border-dark);
+    --text-primary: var(--text-primary-dark);
+    --text-muted: var(--text-muted-dark);
+    --accent: var(--accent-dark);
+    --badge-bg: var(--badge-bg-dark);
+  }
+
+  @supports (color: light-dark(white, black)) {
+    --app-bg: light-dark(var(--surface-bg-light), var(--surface-bg-dark));
+    --card-bg: light-dark(var(--card-bg-light), var(--card-bg-dark));
+    --card-border: light-dark(var(--border-light), var(--border-dark));
+    --text-primary: light-dark(var(--text-primary-light), var(--text-primary-dark));
+    --text-muted: light-dark(var(--text-muted-light), var(--text-muted-dark));
+    --accent: light-dark(var(--accent-light), var(--accent-dark));
+    --badge-bg: light-dark(var(--badge-bg-light), var(--badge-bg-dark));
+  }
+
+  color-scheme: light dark;
+  accent-color: var(--tg-theme-button-color, var(--accent));
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  line-height: 1.5;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background-color: var(--tg-theme-bg-color, var(--app-bg));
+  color: var(--tg-theme-text-color, var(--text-primary));
+}
+
+.app-shell {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: max(1.25rem, env(safe-area-inset-top))
+    max(1.25rem, env(safe-area-inset-right))
+    max(1.25rem, env(safe-area-inset-bottom))
+    max(1.25rem, env(safe-area-inset-left));
+}
+
+.placeholder-card {
+  width: min(100%, 28rem);
+  background-color: var(--tg-theme-secondary-bg-color, var(--card-bg));
+  border: 1px solid var(--card-border);
+  border-radius: 1.25rem;
+  padding: 1.75rem 1.5rem;
+  text-align: center;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+}
+
+.logo-glyph {
+  font-size: 2.5rem;
+  line-height: 1;
+  margin-bottom: 0.75rem;
+}
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  background-color: var(--badge-bg);
+  color: var(--tg-theme-link-color, var(--accent));
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.title {
+  margin: 0.85rem 0 0.4rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.subtitle {
+  margin: 0 auto 1.25rem;
+  color: var(--tg-theme-hint-color, var(--text-muted));
+  font-size: 0.95rem;
+}
+
+.meta-grid {
+  display: grid;
+  gap: 0.5rem;
+  text-align: left;
+  padding: 0.85rem 1rem;
+  border-radius: 0.85rem;
+  background-color: var(--tg-theme-bg-color, var(--app-bg));
+  border: 1px solid var(--card-border);
+  font-size: 0.85rem;
+}
+
+.meta-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.meta-label {
+  color: var(--tg-theme-hint-color, var(--text-muted));
+}
+
+.meta-value {
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}

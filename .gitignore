@@ -1,16 +1,19 @@
-__pycache__
-logs
+__pycache__/
+*.py[cod]
+logs/
 .env
-.venv
-.env.local
+.env.*
+!.env.example
+.venv/
 
-# Web dependencies
+# Web / Mini App dependencies & builds
 node_modules/
 dist/
 dist-ssr/
 *.local
+*.tsbuildinfo
 
-# Vite / IDE
+# IDE / OS / local data
 .DS_Store
 .vscode/
 training-data/
