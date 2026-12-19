@@ -775,7 +775,7 @@ class MemoryEngine:
         chat_id: int,
         batch_size: int = 90,
         *,
-        thinking_level: str = "low",
+        thinking_level: str = "high",
     ) -> bool:
         """
         Digest the oldest undigested batch of messages in `group_chat_messages` using
@@ -1245,7 +1245,7 @@ class MemoryEngine:
                 if not fetched:
                     return {"error": f"Message #{target_mid} has no downloadable image."}
                 q_vis = (fn_args.get("question") or "Describe this image in detail.").strip()
-                analysis = await describe_images(q_vis, [fetched])
+                analysis = await describe_images(q_vis, [fetched], thinking_level="high")
                 return {"message_id": int(target_mid), "visual_analysis": analysis}
 
             return {"error": f"Unknown tool: {fn_name}"}
@@ -1346,7 +1346,7 @@ OUTPUT FORMATTING RULES (STRICT):
                 tools=active_tools,
                 tool_executor=_execute_tool,
                 input_images=attached_images,
-                thinking_level="low",
+                thinking_level="high",
                 max_tool_rounds=4,
             )
         except Exception as err:

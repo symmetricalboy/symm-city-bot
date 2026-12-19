@@ -458,7 +458,7 @@ async def describe_images(
     prompt: str,
     images: list[tuple[bytes, str]],
     *,
-    thinking_level: str = "low",
+    thinking_level: str = "high",
     model: str = GEMINI_CHAT_MODEL,
 ) -> str:
     """Inspect one or more chat images and answer `prompt` in text using `gemini-3.5-flash-lite`."""
@@ -544,7 +544,7 @@ async def generate_json(
     schema: dict[str, Any],
     *,
     system_instruction: str | None = None,
-    thinking_level: str = "low",
+    thinking_level: str = "high",
     model: str = GEMINI_CHAT_MODEL,
 ) -> Any:
     """
@@ -584,7 +584,7 @@ async def run_agentic_interaction(
     tools: list[dict[str, Any]],
     tool_executor: Callable[[str, dict[str, Any]], Awaitable[Any]],
     input_images: list[tuple[bytes, str]] | None = None,
-    thinking_level: str = "low",
+    thinking_level: str = "high",
     max_tool_rounds: int = 4,
     model: str = GEMINI_CHAT_MODEL,
 ) -> str:

@@ -1401,7 +1401,7 @@ async def run_wave_llm_digestion(
                 prompt,
                 DIGESTION_RESPONSE_SCHEMA,
                 system_instruction=DIGESTION_SYSTEM_PROMPT,
-                thinking_level="low",
+                thinking_level="high",
             )
             return slice_idx, all_ids, parsed if isinstance(parsed, dict) else None
         except Exception as e:
