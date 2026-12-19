@@ -702,12 +702,9 @@ export function TriadCardView({
       )}
       {inDeck && <span className="deck-equipped-dot" title="Equipped in 5-Card Deck" />}
 
-      {/* Bottom Name & Stars */}
-      <div className="card-footer">
-        <div className="card-stars" aria-hidden="true">
-          {card.rarity > 0 ? '★'.repeat(card.rarity) : '◇'}
-        </div>
-        <div className="card-title">{card.name}</div>
+      {/* Subtle Bottom Rarity Stars (no title text cluttering the card face!) */}
+      <div className="card-stars-chip" aria-hidden="true">
+        {card.rarity > 0 ? '★'.repeat(card.rarity) : '◇'}
       </div>
     </Tag>
   )

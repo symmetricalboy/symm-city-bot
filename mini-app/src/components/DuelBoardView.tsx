@@ -56,15 +56,19 @@ export function DuelBoardView({
   )
 
   const [selectedCardId, setSelectedCardId] = useState<number | null>(null)
+  const [peekedCard, setPeekedCard] = useState<{
+    card: HydratedHandCard
+    tag: 'OPP' | 'BOARD'
+  } | null>(null)
   const [countdownSec, setCountdownSec] = useState<number | null>(null)
   const [calloutBanner, setCalloutBanner] = useState<string | null>(null)
   const [showAnomalyHelp, setShowAnomalyHelp] = useState(false)
   const claimDialogRef = useRef<HTMLDialogElement | null>(null)
   const lastAnimatedMoveKey = useRef<string>('')
 
-  // Auto-select first card in hand on my turn
+  // Always keep a valid card selected in the player's hand so its title shows extra large above the hand
   useEffect(() => {
-    if (match.status !== 'active' || state?.turn_side !== mySide) {
+    if (match.status !== 'active' || myHand.length === 0) {
       setSelectedCardId(null)
       return
     }
@@ -74,7 +78,12 @@ export function DuelBoardView({
     ) {
       setSelectedCardId(myHand[0]?.instance_id ?? null)
     }
-  }, [match.status, state?.turn_side, mySide, myHand, selectedCardId])
+  }, [match.status, myHand, selectedCardId])
+
+  // Clear peeked card if a new move happens
+  useEffect(() => {
+    setPeekedCard(null)
+  }, [state?.turn_index, state?.round_number])
 
   // Live countdown clock for turn_deadline_at or claim_deadline_at
   useEffect(() => {
@@ -150,6 +159,8 @@ export function DuelBoardView({
     () => myHand.find((c) => c.instance_id === selectedCardId) ?? null,
     [myHand, selectedCardId],
   )
+
+  const bannerCard = peekedCard ? peekedCard.card : selectedCard
 
   const tilePreviews = useMemo(() => {
     if (
@@ -237,9 +248,12 @@ export function DuelBoardView({
   const loserOriginalHand: HydratedHandCard[] =
     state?.original_hands?.[oppSide] ?? state?.hands?.[oppSide] ?? []
 
+  const oppEmptySlots = Math.max(0, 5 - oppHand.length)
+  const myEmptySlots = Math.max(0, 5 - myHand.length)
+
   return (
     <div className="duel-arena-screen">
-      {/* ROW 1: Compact Unified Score, Turn, Timer & Forfeit Bar */}
+      {/* ROW 1: Single Unified Score, Anomaly, Turn, Timer & Forfeit Bar */}
       <div className="duel-hud-bar">
         <div className="score-side score-ally">
           <span className="score-num">{myScore}</span>
@@ -247,12 +261,22 @@ export function DuelBoardView({
         </div>
 
         <div className="duel-center-status">
+          <button
+            type="button"
+            className="anomaly-mini-btn"
+            aria-expanded={showAnomalyHelp}
+            onClick={() => setShowAnomalyHelp((v) => !v)}
+            title={`${anomalyInfo.name}: ${anomalyInfo.short}`}
+          >
+            🌀 {anomalyInfo.name.split(' ')[0]} ⓘ
+          </button>
+
           <span className={`turn-indicator ${isMyTurn ? 'my-turn' : 'opp-turn'}`}>
-            {state?.round_number > 1 ? '⚡OT • ' : ''}
+            {state?.round_number > 1 ? '⚡OT ' : ''}
             {match.status === 'active'
               ? isMyTurn
                 ? 'YOUR TURN'
-                : `${oppName.split(' ')[0].slice(0, 9).toUpperCase()}`
+                : 'OPP TURN'
               : match.status === 'claiming'
                 ? 'CLAIMING'
                 : match.is_draw
@@ -261,6 +285,7 @@ export function DuelBoardView({
                     ? 'VICTORY!'
                     : 'DEFEAT'}
           </span>
+
           {countdownSec !== null && match.status === 'active' && (
             <span
               className={`timer-pill ${countdownSec <= 10 ? 'timer-urgent' : ''}`}
@@ -288,43 +313,41 @@ export function DuelBoardView({
         </div>
       </div>
 
-      {/* ROW 2: Board Anomaly Chip + Opponent Open Hand Mini-Cards (merged into 1 row!) */}
-      <div className="duel-subbar">
-        <button
-          type="button"
-          className="anomaly-chip"
-          aria-expanded={showAnomalyHelp}
-          onClick={() => setShowAnomalyHelp((v) => !v)}
-        >
-          <span className="anomaly-chip-title">🌀 {anomalyInfo.name}</span>
-          <span className="anomaly-info-icon" aria-hidden="true">
-            ⓘ
-          </span>
-        </button>
-
-        {match.status === 'completed' ? (
-          <span className="cxp-reward-pill">
-            ✨ +{earnedCxp.toLocaleString()} CXP
-          </span>
-        ) : (
-          <div className="opp-open-wrap" aria-label={`${oppName}'s open hand`}>
-            <span className="opp-mini-label">Opp:</span>
-            <div className="opp-mini-cards">
-              {oppHand.map((c) => (
-                <TriadCardView
-                  key={c.instance_id}
-                  card={c}
-                  ownerSide={oppSide}
-                  mySide={mySide}
-                  compact
-                />
-              ))}
-            </div>
+      {/* ROW 2: Opponent's Full-Size 5-Card Open Hand (same size as Player's 5-Card Hand!) */}
+      {match.status === 'active' && (
+        <div className="opponent-hand-dock" aria-label={`${oppName}'s open hand`}>
+          <div className="hand-five-grid">
+            {oppHand.map((c) => {
+              const isPeeked =
+                peekedCard?.tag === 'OPP' &&
+                peekedCard.card.instance_id === c.instance_id
+              return (
+                <div key={c.instance_id} className="deck-slot-cell">
+                  <TriadCardView
+                    card={c}
+                    ownerSide={oppSide}
+                    mySide={mySide}
+                    selected={isPeeked}
+                    onClick={() => {
+                      triggerHaptic('select')
+                      setPeekedCard(isPeeked ? null : { card: c, tag: 'OPP' })
+                    }}
+                  />
+                </div>
+              )
+            })}
+            {Array.from({ length: oppEmptySlots }).map((_, idx) => (
+              <div
+                key={`opp-empty-${idx}`}
+                className="hand-empty-slot"
+                aria-hidden="true"
+              />
+            ))}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      {/* ROW 3: Viewport-Responsive 3x3 Board Stage (auto-scales to remaining height!) */}
+      {/* ROW 3: Shrunk, Centered 3x3 Tactical Play Board Stage */}
       <div className="duel-board-stage">
         {showAnomalyHelp && (
           <button
@@ -383,6 +406,15 @@ export function DuelBoardView({
                       effective={cell.effective}
                       locked={cell.locked}
                       flipAnim={flipAnim}
+                      onClick={() => {
+                        triggerHaptic('light')
+                        setPeekedCard((prev) =>
+                          prev?.tag === 'BOARD' &&
+                          prev.card.instance_id === cell.card.instance_id
+                            ? null
+                            : { card: cell.card, tag: 'BOARD' },
+                        )
+                      }}
                     />
                   ) : (
                     <button
@@ -391,18 +423,19 @@ export function DuelBoardView({
                       disabled={!isMyTurn || !selectedCard || busyAction}
                       onClick={() => {
                         if (!selectedCard) return
+                        setPeekedCard(null)
                         triggerHaptic('medium')
                         void onPlayMove(selectedCard.instance_id, rIdx, cIdx)
                       }}
                       aria-label={`Place card at row ${rIdx + 1}, column ${cIdx + 1}`}
                     >
                       {isCenter && match.anomaly === 'nexus_overcharge' && (
-                        <span className="tile-terrain-hint">✦ +1 ALL</span>
+                        <span className="tile-terrain-hint">✦ +1</span>
                       )}
                       {isCenter && match.anomaly === 'crystalline_lock' && (
-                        <span className="tile-terrain-hint">🔒 SHIELD</span>
+                        <span className="tile-terrain-hint">🔒</span>
                       )}
-                      {isInv && <span className="tile-terrain-hint">⇅ LOW WINS</span>}
+                      {isInv && <span className="tile-terrain-hint">⇅ LOW</span>}
                       {!isCenter && !isInv && (rIdx === 1 || cIdx === 1) && (
                         <span className="tile-axis-dot" />
                       )}
@@ -411,14 +444,14 @@ export function DuelBoardView({
                         <div className="move-preview-badges">
                           {preview.triggersSymmetry && (
                             <span className="pv-sym">
-                              ✦ SYMM{preview.triggersCombo ? '+COMBO' : ''}!
+                              ✦ SYMM{preview.triggersCombo ? '+' : ''}!
                             </span>
                           )}
                           {preview.flips > 0 && (
-                            <span className="pv-flips">+{preview.flips} Flip</span>
+                            <span className="pv-flips">+{preview.flips}</span>
                           )}
                           {preview.hasResonance && (
-                            <span className="pv-res">+1 Axis</span>
+                            <span className="pv-res">+1</span>
                           )}
                         </div>
                       )}
@@ -431,30 +464,53 @@ export function DuelBoardView({
         </div>
       </div>
 
-      {/* ROW 4A: Player's 5-Card Hand Dock (while match is active) */}
+      {/* ROW 4A: Extra-Large Selected Card Title + Player's Full-Size 5-Card Hand Dock */}
       {match.status === 'active' && (
         <div className="player-hand-dock">
-          <div className="dock-prompt-line">
-            {isMyTurn
-              ? selectedCard
-                ? `Playing ${selectedCard.name} — tap an open tile`
-                : 'Select one of your cards below'
-              : `Waiting for ${oppName} to play...`}
+          <div className="selected-card-hero" aria-live="polite">
+            {bannerCard ? (
+              <>
+                {peekedCard && (
+                  <span className="peek-owner-tag">{peekedCard.tag}</span>
+                )}
+                <span className="selected-card-big-title">{bannerCard.name}</span>
+                <span className="selected-card-big-stars" aria-hidden="true">
+                  {bannerCard.rarity > 0 ? '★'.repeat(bannerCard.rarity) : '◇'}
+                </span>
+              </>
+            ) : (
+              <span className="selected-card-big-empty">
+                {isMyTurn ? 'Select a card' : `${oppName}'s turn...`}
+              </span>
+            )}
           </div>
-          <div className="player-hand-row">
-            {myHand.map((card) => (
-              <div key={card.instance_id} className="deck-slot-cell">
-                <TriadCardView
-                  card={card}
-                  ownerSide={mySide}
-                  mySide={mySide}
-                  selected={selectedCardId === card.instance_id}
-                  onClick={() => {
-                    triggerHaptic('select')
-                    setSelectedCardId(card.instance_id)
-                  }}
-                />
-              </div>
+
+          <div className="hand-five-grid">
+            {myHand.map((card) => {
+              const isActivelyHighlighted =
+                !peekedCard && selectedCardId === card.instance_id
+              return (
+                <div key={card.instance_id} className="deck-slot-cell">
+                  <TriadCardView
+                    card={card}
+                    ownerSide={mySide}
+                    mySide={mySide}
+                    selected={isActivelyHighlighted}
+                    onClick={() => {
+                      triggerHaptic('select')
+                      setPeekedCard(null)
+                      setSelectedCardId(card.instance_id)
+                    }}
+                  />
+                </div>
+              )
+            })}
+            {Array.from({ length: myEmptySlots }).map((_, idx) => (
+              <div
+                key={`my-empty-${idx}`}
+                className="hand-empty-slot"
+                aria-hidden="true"
+              />
             ))}
           </div>
         </div>
@@ -483,15 +539,15 @@ export function DuelBoardView({
               {match.is_draw
                 ? `🤝 True Symmetry Draw (${myScore}–${oppScore})`
                 : didWin
-                  ? `🏆 Victory! (${myScore}–${oppScore})`
-                  : `⚔️ Defeat (${myScore}–${oppScore})`}
+                  ? `🏆 Victory! (${myScore}–${oppScore}) • +${earnedCxp.toLocaleString()} CXP`
+                  : `⚔️ Defeat (${myScore}–${oppScore}) • +${earnedCxp.toLocaleString()} CXP`}
             </strong>
             <span>
               {state?.stolen_card
                 ? didWin
                   ? `🃏 Claimed ${state.stolen_card.name} for keeps!`
                   : `🃏 Lost ${state.stolen_card.name} to ${oppName}`
-                : `Earned +${earnedCxp.toLocaleString()} CXP`}
+                : 'Practice duel complete — zero card risk'}
             </span>
           </div>
           <button
@@ -534,6 +590,7 @@ export function DuelBoardView({
                     void onClaimTrophy(c.instance_id)
                   }}
                 />
+                <div className="external-card-caption">{c.name}</div>
               </div>
             ))}
           </div>

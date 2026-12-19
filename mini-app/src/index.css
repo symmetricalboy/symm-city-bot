@@ -499,20 +499,20 @@ dialog::backdrop {
    ===================================================================== */
 .triad-card {
   position: relative;
-  aspect-ratio: 3 / 3.7;
+  aspect-ratio: 3 / 3.22;
   inline-size: 100%;
   min-inline-size: 0;
   margin: 0;
   appearance: none;
   font-family: inherit;
-  border-radius: 0.72rem;
-  padding: 0.26rem;
-  /* Strictly bilaterally symmetrical radial + vertical backdrop (no skewed 145deg gradient!) */
+  border-radius: 0.68rem;
+  padding: 0.24rem;
+  /* Strictly bilaterally symmetrical radial backdrop centered at (50%, 50%) */
   background:
     radial-gradient(
-      circle at 50% 43%,
+      circle at 50% 50%,
       hsl(var(--card-hue-a, 200) 56% 24%),
-      hsl(var(--card-hue-b, 240) 46% 10%) 80%
+      hsl(var(--card-hue-b, 240) 46% 10%) 82%
     );
   color: #f8fafc;
   border: 2px solid rgba(148, 163, 184, 0.45);
@@ -581,10 +581,10 @@ div.triad-card {
   pointer-events: none;
 }
 
-/* Dedicated centered stage above the bottom title bar so (50,50) is dead-center! */
+/* Full-bleed centered stage so (50,50) is the exact geometric center of the card! */
 .card-art-stage {
   position: absolute;
-  inset: 0 0 1.2rem 0;
+  inset: 0;
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -592,8 +592,8 @@ div.triad-card {
 
 .card-emblem-svg {
   display: block;
-  width: 86%;
-  height: 86%;
+  width: 84%;
+  height: 84%;
   pointer-events: none;
 }
 
@@ -676,12 +676,12 @@ div.triad-card {
 
 .stack-count-badge {
   position: absolute;
-  bottom: 1.55rem;
-  right: 0.26rem;
+  bottom: 0.22rem;
+  right: 0.24rem;
   z-index: 4;
-  font-size: 0.62rem;
+  font-size: 0.6rem;
   font-weight: 800;
-  padding: 0.06rem 0.32rem;
+  padding: 0.05rem 0.3rem;
   border-radius: 999px;
   background: rgba(2, 6, 23, 0.85);
   border: 1px solid rgba(255, 255, 255, 0.25);
@@ -689,41 +689,43 @@ div.triad-card {
 
 .deck-equipped-dot {
   position: absolute;
-  bottom: 1.65rem;
-  left: 0.32rem;
+  bottom: 0.32rem;
+  left: 0.3rem;
   z-index: 4;
-  width: 0.48rem;
-  height: 0.48rem;
+  width: 0.46rem;
+  height: 0.46rem;
   border-radius: 999px;
   background: #4ade80;
   box-shadow: 0 0 6px #4ade80;
 }
 
-.card-footer {
-  position: relative;
+.card-stars-chip {
+  position: absolute;
+  bottom: 0.16rem;
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 3;
-  background: rgba(2, 6, 23, 0.78);
-  margin: auto -0.26rem -0.26rem;
-  padding: 0.16rem 0.24rem 0.2rem;
-  text-align: center;
-  min-inline-size: 0;
-}
-
-.card-stars {
   font-size: 0.5rem;
   color: #fbbf24;
   line-height: 1;
+  padding: 0.08rem 0.28rem;
+  border-radius: 999px;
+  background: rgba(2, 6, 23, 0.62);
+  white-space: nowrap;
+  pointer-events: none;
 }
 
-.card-title {
-  font-size: 0.58rem;
+.external-card-caption {
+  margin-top: 0.22rem;
+  font-size: 0.66rem;
   font-weight: 700;
+  text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* Container query scaling for narrow 5-card strips (Active Deck & Duel Hand) */
+/* Container query scaling for narrow 5-card strips (Active Deck, Opponent Hand & Player Hand) */
 .deck-slot-cell,
 .binder-grid-cell,
 .board-tile,
@@ -737,60 +739,53 @@ div.triad-card {
 }
 
 @container card-slot (inline-size < 82px) {
-  .card-art-stage {
-    inset: 0 0 0.95rem 0;
-  }
   .rank-diamond {
-    width: 1.42rem;
-    height: 1.42rem;
+    width: 1.38rem;
+    height: 1.38rem;
     font-size: 0.52rem;
-    border-radius: 0.28rem;
+    border-radius: 0.26rem;
   }
   .rk-top {
-    top: 0.06rem;
+    top: 0.05rem;
   }
   .rk-bottom {
-    bottom: 0.06rem;
+    bottom: 0.05rem;
   }
   .rk-left {
-    left: 0.1rem;
+    left: 0.09rem;
   }
   .rk-right {
-    right: 0.1rem;
+    right: 0.09rem;
   }
   .card-badges-top {
-    top: 0.16rem;
-    right: 0.16rem;
+    top: 0.15rem;
+    right: 0.15rem;
   }
   .sym-pill,
   .lock-pill {
-    font-size: 0.5rem;
-    padding: 0.06rem 0.14rem;
+    font-size: 0.48rem;
+    padding: 0.05rem 0.13rem;
   }
   .foil-pill {
-    font-size: 0.42rem;
-    padding: 0.04rem 0.16rem;
+    font-size: 0.4rem;
+    padding: 0.03rem 0.14rem;
   }
   .stack-count-badge {
-    bottom: 1.15rem;
-    right: 0.18rem;
-    font-size: 0.5rem;
-    padding: 0.04rem 0.22rem;
+    bottom: 0.16rem;
+    right: 0.16rem;
+    font-size: 0.48rem;
+    padding: 0.03rem 0.2rem;
   }
   .deck-equipped-dot {
-    bottom: 1.2rem;
+    bottom: 0.22rem;
     left: 0.2rem;
     width: 0.36rem;
     height: 0.36rem;
   }
-  .card-footer {
-    padding: 0.1rem 0.14rem 0.13rem;
-  }
-  .card-stars {
-    font-size: 0.4rem;
-  }
-  .card-title {
-    font-size: 0.46rem;
+  .card-stars-chip {
+    bottom: 0.1rem;
+    font-size: 0.38rem;
+    padding: 0.05rem 0.2rem;
   }
 }
 
@@ -874,15 +869,15 @@ div.triad-card {
   gap: 0.32rem;
 }
 
-/* Row 1: Unified Score, Turn Status, Countdown & Forfeit */
+/* Row 1: Unified Score, Anomaly, Turn Status, Countdown & Forfeit */
 .duel-hud-bar {
   flex: none;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.32rem 0.55rem;
-  border-radius: 0.75rem;
+  gap: 0.3rem;
+  padding: 0.28rem 0.48rem;
+  border-radius: 0.72rem;
   background: var(--card-bg);
   border: 1px solid var(--card-border);
   min-inline-size: 0;
@@ -891,8 +886,20 @@ div.triad-card {
 .duel-center-status {
   display: flex;
   align-items: center;
-  gap: 0.28rem;
+  gap: 0.24rem;
   flex: none;
+}
+
+.anomaly-mini-btn {
+  border: 1px solid var(--card-border);
+  background: var(--elevated-bg);
+  color: var(--text-primary);
+  border-radius: 999px;
+  padding: 0.16rem 0.42rem;
+  font-size: 0.62rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
 .score-side {
@@ -974,74 +981,34 @@ div.triad-card {
   flex: none;
 }
 
-/* Row 2: Anomaly Pill + Opponent's 5 Open-Hand Mini Cards on ONE compact row */
-.duel-subbar {
+/* Row 2: Opponent's Full-Size 5-Card Hand Dock (matches Player's 5-Card Hand size!) */
+.opponent-hand-dock {
   flex: none;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.35rem;
-  min-inline-size: 0;
-}
-
-.anomaly-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.28rem;
-  padding: 0.26rem 0.5rem;
-  border-radius: 0.65rem;
   background: var(--card-bg);
   border: 1px solid var(--card-border);
-  color: var(--text-primary);
-  font-size: 0.68rem;
-  font-weight: 700;
-  cursor: pointer;
+  border-radius: 0.82rem;
+  padding: 0.3rem 0.38rem;
   min-inline-size: 0;
-  max-inline-size: 46%;
 }
 
-.anomaly-chip-title {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.anomaly-info-icon {
-  color: var(--accent);
-  font-size: 0.72rem;
-  flex: none;
-}
-
-.opp-open-wrap {
-  display: flex;
-  align-items: center;
+.hand-five-grid,
+.active-deck-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0.28rem;
-  padding: 0.18rem 0.35rem;
-  border-radius: 0.65rem;
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
   min-inline-size: 0;
 }
 
-.opp-mini-label {
-  font-size: 0.62rem;
-  font-weight: 700;
-  color: var(--text-muted);
-  flex: none;
+.hand-empty-slot {
+  aspect-ratio: 3 / 3.22;
+  border-radius: 0.62rem;
+  border: 1px dashed var(--card-border);
+  background: color-mix(in srgb, var(--elevated-bg) 45%, transparent);
+  opacity: 0.45;
+  min-inline-size: 0;
 }
 
-.opp-mini-cards {
-  display: flex;
-  align-items: center;
-  gap: 0.18rem;
-}
-
-.opp-mini-cards .triad-card.is-compact {
-  inline-size: 1.95rem;
-  flex: none;
-}
-
-/* Row 3: Flexible Board Stage that auto-scales 3x3 grid to fit remaining 100dvh height */
+/* Row 3: Shrunk Centered 3x3 Play Board Stage */
 .duel-board-stage {
   flex: 1 1 0;
   min-block-size: 0;
@@ -1092,15 +1059,16 @@ div.triad-card {
 }
 
 .triad-board-grid {
-  aspect-ratio: 3 / 3.4;
-  inline-size: min(100%, calc(100cqh * (3 / 3.4)));
+  aspect-ratio: 3 / 3.22;
+  /* Shrunk centered play board (~74% width / max 15.75rem) so both 5-card hands fit full-size! */
+  inline-size: min(74%, 15.75rem, calc(100cqh * (3 / 3.22)));
   max-block-size: 100%;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-rows: repeat(3, minmax(0, 1fr));
-  gap: 0.35rem;
-  padding: 0.38rem;
-  border-radius: 0.95rem;
+  gap: 0.3rem;
+  padding: 0.34rem;
+  border-radius: 0.88rem;
   background: var(--card-bg);
   border: 1px solid var(--card-border);
   min-inline-size: 0;
@@ -1208,43 +1176,73 @@ div.triad-card {
   color: #4ade80;
 }
 
-/* Row 4: Compact Bottom Player Hand Dock & Post-Match Dock */
+/* Row 4: Extra-Large Selected Card Title + Full-Size Player 5-Card Hand Dock */
 .player-hand-dock {
   flex: none;
   background: var(--card-bg);
   border: 1px solid var(--card-border);
   border-radius: 0.85rem;
-  padding: 0.34rem 0.42rem 0.38rem;
+  padding: 0.32rem 0.38rem 0.36rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.26rem;
   min-inline-size: 0;
 }
 
-.dock-prompt-line {
-  font-size: 0.67rem;
-  font-weight: 600;
-  color: var(--text-muted);
-  text-align: center;
+.selected-card-hero {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-block-size: 1.65rem;
+  padding-inline: 0.25rem;
+  min-inline-size: 0;
+}
+
+.deck-selected-hero {
+  padding: 0.3rem 0.55rem;
+  border-radius: 0.65rem;
+  background: var(--elevated-bg);
+  border: 1px solid color-mix(in srgb, var(--gold-color) 45%, var(--card-border));
+}
+
+.selected-card-big-title {
+  font-size: clamp(1.08rem, 4.5vw, 1.32rem);
+  font-weight: 850;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.player-hand-row .triad-card {
-  aspect-ratio: 3 / 3.35;
+.selected-card-big-stars {
+  font-size: 0.78rem;
+  color: #fbbf24;
+  line-height: 1;
+  flex: none;
 }
 
-.player-hand-row .triad-card.is-selected {
+.selected-card-big-empty {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.peek-owner-tag {
+  font-size: 0.6rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  padding: 0.12rem 0.38rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+  flex: none;
+}
+
+.hand-five-grid .triad-card.is-selected {
   transform: translateY(-2px) scale(1.02);
-}
-
-.player-hand-row,
-.active-deck-strip {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.28rem;
-  min-inline-size: 0;
 }
 
 .duel-footer-dock {
@@ -1400,7 +1398,7 @@ div.triad-card {
 }
 
 .unowned-dex-slot {
-  aspect-ratio: 3 / 3.7;
+  aspect-ratio: 3 / 3.22;
   min-inline-size: 0;
   border-radius: 0.72rem;
   border: 1px dashed var(--card-border);
@@ -1582,11 +1580,15 @@ div.triad-card {
   min-inline-size: 0;
 }
 
-.revealed-card-slot,
+.revealed-card-slot {
+  width: 100%;
+  max-width: 6.7rem;
+}
+
 .card-back-mystery {
   width: 100%;
   max-width: 6.7rem;
-  aspect-ratio: 3 / 3.7;
+  aspect-ratio: 3 / 3.22;
 }
 
 .card-back-mystery {

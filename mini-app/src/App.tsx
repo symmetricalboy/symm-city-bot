@@ -867,8 +867,8 @@ export function App() {
                     <h3 className="sub-heading">⚔️ Active 5-Card Match Deck</h3>
                     <p className="tiny-hint">
                       {selectedDeckSlot !== null
-                        ? `Slot ${selectedDeckSlot + 1} selected — tap any owned card below to equip!`
-                        : 'Tap a deck slot to replace it, or tap Auto-Best 5:'}
+                        ? `Tap any owned card below to swap into Slot ${selectedDeckSlot + 1}:`
+                        : 'Tap a deck card to view & swap it, or tap Auto-Best 5:'}
                     </p>
                   </div>
                   <button
@@ -880,6 +880,21 @@ export function App() {
                     ⚡ Auto-Best 5
                   </button>
                 </div>
+
+                {selectedDeckSlot !== null && (() => {
+                  const selInst = ownedById.get(deckIds[selectedDeckSlot])
+                  const selCat = selInst ? catalogByKey.get(selInst.card_key) : null
+                  if (!selCat) return null
+                  return (
+                    <div className="selected-card-hero deck-selected-hero">
+                      <span className="peek-owner-tag">SLOT {selectedDeckSlot + 1}</span>
+                      <span className="selected-card-big-title">{selCat.name}</span>
+                      <span className="selected-card-big-stars" aria-hidden="true">
+                        {selCat.rarity > 0 ? '★'.repeat(selCat.rarity) : '◇'}
+                      </span>
+                    </div>
+                  )
+                })()}
 
                 <div className="active-deck-strip">
                   {deckIds.map((instId, idx) => {
@@ -1306,6 +1321,7 @@ export function App() {
                     <TriadCardView
                       card={{ ...entry.cat, is_foil: entry.owned.is_foil }}
                     />
+                    <div className="external-card-caption">{entry.cat.name}</div>
                   </div>
                 ) : (
                   <button
