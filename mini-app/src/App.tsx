@@ -517,30 +517,36 @@ export function App() {
     return true
   })
 
+  const isFullScreenDuel = Boolean(
+    currentMatch && tab === 'arena' && currentMatch.status !== 'open',
+  )
+
   return (
-    <div className="miniapp-root">
-      {/* Persistent Top Player HUD */}
-      <header className="hud-header">
-        <div className="hud-identity">
-          <span className="hud-logo">🃏</span>
-          <div>
-            <div className="hud-title">Symm Triad</div>
-            <div className="hud-sub">
-              {profile.user.display_name || profile.user.username || 'Duelist'} • Lvl{' '}
-              {profile.level}
+    <div className={`miniapp-root ${isFullScreenDuel ? 'in-live-duel' : ''}`}>
+      {/* Persistent Top Player HUD (hidden during live full-screen duel to fit 100dvh cleanly) */}
+      {!isFullScreenDuel && (
+        <header className="hud-header">
+          <div className="hud-identity">
+            <span className="hud-logo">🃏</span>
+            <div>
+              <div className="hud-title">Symm Triad</div>
+              <div className="hud-sub">
+                {profile.user.display_name || profile.user.username || 'Duelist'} • Lvl{' '}
+                {profile.level}
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="hud-stats">
-          <span className="hud-chip">
-            📚 {uniqueCollectibleCount}/128
-          </span>
-          <span className="hud-cxp-pill">
-            ✨ {profile.user.cxp.toLocaleString()} CXP
-          </span>
-        </div>
-      </header>
+          <div className="hud-stats">
+            <span className="hud-chip">
+              📚 {uniqueCollectibleCount}/128
+            </span>
+            <span className="hud-cxp-pill">
+              ✨ {profile.user.cxp.toLocaleString()} CXP
+            </span>
+          </div>
+        </header>
+      )}
 
       {/* Toast Notification */}
       {toast && (
@@ -551,7 +557,9 @@ export function App() {
 
       {/* If inside an open/active/claiming/just-completed match on Arena tab, render full Duel View! */}
       {currentMatch && tab === 'arena' ? (
-        <main className="main-scroll-area">
+        <main
+          className={`main-scroll-area ${isFullScreenDuel ? 'duel-viewport-main' : ''}`}
+        >
           <DuelBoardView
             match={currentMatch}
             myUserId={myUserId}
@@ -1110,8 +1118,8 @@ export function App() {
         </main>
       )}
 
-      {/* Bottom Accessible Tab Bar (hidden only during an active/claiming board so player has full screen) */}
-      {!(currentMatch && ['active', 'claiming'].includes(currentMatch.status)) && (
+      {/* Bottom Accessible Tab Bar (hidden during full-screen duel so entire match fits on 1 screen) */}
+      {!isFullScreenDuel && (
         <nav className="bottom-tabbar-shell" aria-label="Symm Triad sections">
           <div className="bottom-tablist" role="tablist" aria-label="Symm Triad sections">
             {(

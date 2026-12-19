@@ -98,7 +98,7 @@ export function DuelBoardView({
     return () => window.clearInterval(id)
   }, [match.status, match.turn_deadline_at, match.claim_deadline_at])
 
-  // Trigger dramatic callout banners & haptics when Symmetry Flips / Combos / Overtime occur!
+  // Trigger dramatic floating callouts & haptics when Symmetry Flips / Combos / Overtime occur!
   useEffect(() => {
     const lm = state?.last_move
     if (!lm) return
@@ -124,7 +124,7 @@ export function DuelBoardView({
     }
 
     if (lm.triggered_overtime || hasSym) {
-      const timer = window.setTimeout(() => setCalloutBanner(null), 2600)
+      const timer = window.setTimeout(() => setCalloutBanner(null), 2400)
       return () => window.clearTimeout(timer)
     }
   }, [state?.last_move])
@@ -230,190 +230,216 @@ export function DuelBoardView({
   const myScore = state?.scores?.[mySide] ?? 5
   const oppScore = state?.scores?.[oppSide] ?? 5
   const isMyTurn = match.status === 'active' && state?.turn_side === mySide
+  const earnedCxp =
+    mySide === 'A' ? match.challenger_cxp_delta : match.opponent_cxp_delta
+  const didWin = !match.is_draw && Number(match.winner_id) === Number(myUserId)
 
   const loserOriginalHand: HydratedHandCard[] =
     state?.original_hands?.[oppSide] ?? state?.hands?.[oppSide] ?? []
 
   return (
-    <div className="duel-arena-wrap">
-      {/* Top Match Meta & Anomaly Pill */}
-      <div className="duel-topbar">
-        <button
-          type="button"
-          className="anomaly-chip"
-          onClick={() => setShowAnomalyHelp((v) => !v)}
-        >
-          <span>🌀 {anomalyInfo.name}</span>
-          <span className="anomaly-sub">{anomalyInfo.short}</span>
-        </button>
+    <div className="duel-arena-screen">
+      {/* ROW 1: Compact Unified Score, Turn, Timer & Forfeit Bar */}
+      <div className="duel-hud-bar">
+        <div className="score-side score-ally">
+          <span className="score-num">{myScore}</span>
+          <span className="score-name">{myName}</span>
+        </div>
 
-        <div className="duel-topbar-right">
-          {state?.round_number > 1 && (
-            <span className="ot-badge">⚡ OT ROUND 2</span>
-          )}
+        <div className="duel-center-status">
+          <span className={`turn-indicator ${isMyTurn ? 'my-turn' : 'opp-turn'}`}>
+            {state?.round_number > 1 ? '⚡OT • ' : ''}
+            {match.status === 'active'
+              ? isMyTurn
+                ? 'YOUR TURN'
+                : `${oppName.split(' ')[0].slice(0, 9).toUpperCase()}`
+              : match.status === 'claiming'
+                ? 'CLAIMING'
+                : match.is_draw
+                  ? 'DRAW'
+                  : didWin
+                    ? 'VICTORY!'
+                    : 'DEFEAT'}
+          </span>
           {countdownSec !== null && match.status === 'active' && (
             <span
               className={`timer-pill ${countdownSec <= 10 ? 'timer-urgent' : ''}`}
             >
-              ⏱ {countdownSec}s
+              {countdownSec}s
             </span>
           )}
-        </div>
-      </div>
-
-      {showAnomalyHelp && (
-        <div className="anomaly-help-box">{anomalyInfo.description}</div>
-      )}
-
-      {/* Score Tug-of-War Bar */}
-      <div className="scoreboard-strip">
-        <div className="score-side score-ally">
-          <span className="score-num">{myScore}</span>
-          <span className="score-name">{myName} (You)</span>
-        </div>
-
-        <div className={`turn-indicator ${isMyTurn ? 'my-turn' : 'opp-turn'}`}>
-          {match.status === 'active'
-            ? isMyTurn
-              ? 'YOUR TURN'
-              : `${oppName.split(' ')[0].toUpperCase()}'S TURN`
-            : match.status === 'claiming'
-              ? 'TROPHY CLAIM!'
-              : 'FINAL'}
         </div>
 
         <div className="score-side score-enemy">
           <span className="score-name">{oppName}</span>
           <span className="score-num">{oppScore}</span>
+          {match.status === 'active' && (
+            <button
+              type="button"
+              className="btn-forfeit-icon"
+              disabled={busyAction}
+              onClick={onForfeitMatch}
+              title="Forfeit match"
+              aria-label="Forfeit match"
+            >
+              🏳️
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Opponent's Open Hand Strip */}
-      <div className="open-hand-strip opp-strip" aria-label={`${oppName}'s open hand`}>
-        <span className="hand-strip-label">Opponent Hand ({oppHand.length}):</span>
-        <div className="opp-mini-cards">
-          {oppHand.map((c) => (
-            <TriadCardView
-              key={c.instance_id}
-              card={c}
-              ownerSide={oppSide}
-              mySide={mySide}
-              compact
-            />
-          ))}
-        </div>
-      </div>
+      {/* ROW 2: Board Anomaly Chip + Opponent Open Hand Mini-Cards (merged into 1 row!) */}
+      <div className="duel-subbar">
+        <button
+          type="button"
+          className="anomaly-chip"
+          aria-expanded={showAnomalyHelp}
+          onClick={() => setShowAnomalyHelp((v) => !v)}
+        >
+          <span className="anomaly-chip-title">🌀 {anomalyInfo.name}</span>
+          <span className="anomaly-info-icon" aria-hidden="true">
+            ⓘ
+          </span>
+        </button>
 
-      {/* Floating Symmetry / Overtime Callout */}
-      {calloutBanner && (
-        <div className="symmetry-callout-banner" role="status">
-          {calloutBanner}
-        </div>
-      )}
-
-      {/* 3x3 Tactical Board */}
-      <div className="triad-board-grid" role="grid" aria-label="Symm Triad 3 by 3 grid">
-        {[0, 1, 2].map((rIdx) =>
-          [0, 1, 2].map((cIdx) => {
-            const cell = state.board[rIdx]?.[cIdx] ?? null
-            const preview = tilePreviews?.[rIdx]?.[cIdx] ?? null
-            const isCenter = rIdx === 1 && cIdx === 1
-            const isInv = isInvertedTile(rIdx, cIdx, match.anomaly)
-            const flipAnim = flipKindByCoord.get(`${rIdx},${cIdx}`) ?? null
-
-            return (
-              <div
-                key={`${rIdx}-${cIdx}`}
-                role="gridcell"
-                className={[
-                  'board-tile',
-                  isCenter && match.anomaly === 'nexus_overcharge'
-                    ? 'tile-nexus-overcharge'
-                    : '',
-                  isCenter && match.anomaly === 'crystalline_lock'
-                    ? 'tile-crystalline-lock'
-                    : '',
-                  isInv ? 'tile-inverted' : '',
-                  !cell && isMyTurn && selectedCard ? 'tile-playable' : '',
-                  preview?.triggersSymmetry ? 'tile-preview-symmetry' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-              >
-                {cell ? (
-                  <TriadCardView
-                    card={cell.card}
-                    ownerSide={cell.owner}
-                    mySide={mySide}
-                    effective={cell.effective}
-                    locked={cell.locked}
-                    flipAnim={flipAnim}
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    className="empty-tile-btn"
-                    disabled={!isMyTurn || !selectedCard || busyAction}
-                    onClick={() => {
-                      if (!selectedCard) return
-                      triggerHaptic('medium')
-                      void onPlayMove(selectedCard.instance_id, rIdx, cIdx)
-                    }}
-                    aria-label={`Place card at row ${rIdx + 1}, column ${cIdx + 1}`}
-                  >
-                    {isCenter && match.anomaly === 'nexus_overcharge' && (
-                      <span className="tile-terrain-hint">✦ +1 ALL</span>
-                    )}
-                    {isCenter && match.anomaly === 'crystalline_lock' && (
-                      <span className="tile-terrain-hint">🔒 SHIELD</span>
-                    )}
-                    {isInv && <span className="tile-terrain-hint">⇅ LOW WINS</span>}
-                    {!isCenter && !isInv && (rIdx === 1 || cIdx === 1) && (
-                      <span className="tile-axis-dot" />
-                    )}
-
-                    {preview && (
-                      <div className="move-preview-badges">
-                        {preview.triggersSymmetry && (
-                          <span className="pv-sym">
-                            ✦ SYMM{preview.triggersCombo ? '+COMBO' : ''}!
-                          </span>
-                        )}
-                        {preview.flips > 0 && (
-                          <span className="pv-flips">+{preview.flips} Flip</span>
-                        )}
-                        {preview.hasResonance && (
-                          <span className="pv-res">+1 Axis</span>
-                        )}
-                      </div>
-                    )}
-                  </button>
-                )}
-              </div>
-            )
-          }),
+        {match.status === 'completed' ? (
+          <span className="cxp-reward-pill">
+            ✨ +{earnedCxp.toLocaleString()} CXP
+          </span>
+        ) : (
+          <div className="opp-open-wrap" aria-label={`${oppName}'s open hand`}>
+            <span className="opp-mini-label">Opp:</span>
+            <div className="opp-mini-cards">
+              {oppHand.map((c) => (
+                <TriadCardView
+                  key={c.instance_id}
+                  card={c}
+                  ownerSide={oppSide}
+                  mySide={mySide}
+                  compact
+                />
+              ))}
+            </div>
+          </div>
         )}
       </div>
 
-      {/* Player's 5-Card Hand Dock (while match is active) */}
+      {/* ROW 3: Viewport-Responsive 3x3 Board Stage (auto-scales to remaining height!) */}
+      <div className="duel-board-stage">
+        {showAnomalyHelp && (
+          <button
+            type="button"
+            className="anomaly-floating-tip"
+            onClick={() => setShowAnomalyHelp(false)}
+          >
+            <strong>{anomalyInfo.name}:</strong> {anomalyInfo.description}{' '}
+            <span className="tip-dismiss">(tap to close)</span>
+          </button>
+        )}
+
+        {calloutBanner && (
+          <div className="symmetry-floating-callout" role="status">
+            {calloutBanner}
+          </div>
+        )}
+
+        <div
+          className="triad-board-grid"
+          role="grid"
+          aria-label="Symm Triad 3 by 3 grid"
+        >
+          {[0, 1, 2].map((rIdx) =>
+            [0, 1, 2].map((cIdx) => {
+              const cell = state.board[rIdx]?.[cIdx] ?? null
+              const preview = tilePreviews?.[rIdx]?.[cIdx] ?? null
+              const isCenter = rIdx === 1 && cIdx === 1
+              const isInv = isInvertedTile(rIdx, cIdx, match.anomaly)
+              const flipAnim = flipKindByCoord.get(`${rIdx},${cIdx}`) ?? null
+
+              return (
+                <div
+                  key={`${rIdx}-${cIdx}`}
+                  role="gridcell"
+                  className={[
+                    'board-tile',
+                    isCenter && match.anomaly === 'nexus_overcharge'
+                      ? 'tile-nexus-overcharge'
+                      : '',
+                    isCenter && match.anomaly === 'crystalline_lock'
+                      ? 'tile-crystalline-lock'
+                      : '',
+                    isInv ? 'tile-inverted' : '',
+                    !cell && isMyTurn && selectedCard ? 'tile-playable' : '',
+                    preview?.triggersSymmetry ? 'tile-preview-symmetry' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                >
+                  {cell ? (
+                    <TriadCardView
+                      card={cell.card}
+                      ownerSide={cell.owner}
+                      mySide={mySide}
+                      effective={cell.effective}
+                      locked={cell.locked}
+                      flipAnim={flipAnim}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      className="empty-tile-btn"
+                      disabled={!isMyTurn || !selectedCard || busyAction}
+                      onClick={() => {
+                        if (!selectedCard) return
+                        triggerHaptic('medium')
+                        void onPlayMove(selectedCard.instance_id, rIdx, cIdx)
+                      }}
+                      aria-label={`Place card at row ${rIdx + 1}, column ${cIdx + 1}`}
+                    >
+                      {isCenter && match.anomaly === 'nexus_overcharge' && (
+                        <span className="tile-terrain-hint">✦ +1 ALL</span>
+                      )}
+                      {isCenter && match.anomaly === 'crystalline_lock' && (
+                        <span className="tile-terrain-hint">🔒 SHIELD</span>
+                      )}
+                      {isInv && <span className="tile-terrain-hint">⇅ LOW WINS</span>}
+                      {!isCenter && !isInv && (rIdx === 1 || cIdx === 1) && (
+                        <span className="tile-axis-dot" />
+                      )}
+
+                      {preview && (
+                        <div className="move-preview-badges">
+                          {preview.triggersSymmetry && (
+                            <span className="pv-sym">
+                              ✦ SYMM{preview.triggersCombo ? '+COMBO' : ''}!
+                            </span>
+                          )}
+                          {preview.flips > 0 && (
+                            <span className="pv-flips">+{preview.flips} Flip</span>
+                          )}
+                          {preview.hasResonance && (
+                            <span className="pv-res">+1 Axis</span>
+                          )}
+                        </div>
+                      )}
+                    </button>
+                  )}
+                </div>
+              )
+            }),
+          )}
+        </div>
+      </div>
+
+      {/* ROW 4A: Player's 5-Card Hand Dock (while match is active) */}
       {match.status === 'active' && (
         <div className="player-hand-dock">
-          <div className="dock-header">
-            <span>
-              {isMyTurn
-                ? selectedCard
-                  ? `Selected: ${selectedCard.name} — tap any open tile!`
-                  : 'Tap one of your cards below:'
-                : `Waiting for ${oppName} to place a card...`}
-            </span>
-            <button
-              type="button"
-              className="btn-forfeit-mini"
-              disabled={busyAction}
-              onClick={onForfeitMatch}
-            >
-              Forfeit
-            </button>
+          <div className="dock-prompt-line">
+            {isMyTurn
+              ? selectedCard
+                ? `Playing ${selectedCard.name} — tap an open tile`
+                : 'Select one of your cards below'
+              : `Waiting for ${oppName} to play...`}
           </div>
           <div className="player-hand-row">
             {myHand.map((card) => (
@@ -434,67 +460,46 @@ export function DuelBoardView({
         </div>
       )}
 
-      {/* Loser Waiting Notice During Winner's 25s Trophy Claim */}
+      {/* ROW 4B: Compact Loser Waiting Dock During Winner's 25s Trophy Claim */}
       {match.status === 'claiming' && !isWinnerClaiming && (
-        <div className="panel-card post-match-banner loss-banner">
-          <h3>⚔️ {oppName} Won ({oppScore} – {myScore})</h3>
-          <p className="muted-copy">
-            {oppName} is choosing 1 card from your match hand to claim as their
-            trophy ({countdownSec ?? 0}s)...
-          </p>
+        <div className="duel-footer-dock">
+          <div className="footer-result-copy">
+            <strong>⚔️ {oppName} Won ({oppScore}–{myScore})</strong>
+            <span>Claiming 1 trophy card from your hand ({countdownSec ?? 0}s)...</span>
+          </div>
         </div>
       )}
 
-      {/* Completed Match Result Summary */}
+      {/* ROW 4C: Compact Single-Screen Completed Match Dock */}
       {match.status === 'completed' && (
-        <div
-          className={[
-            'panel-card post-match-banner',
-            match.is_draw
-              ? 'draw-banner'
-              : Number(match.winner_id) === Number(myUserId)
-                ? 'win-banner'
-                : 'loss-banner',
-          ].join(' ')}
-        >
-          <h3>
-            {match.is_draw
-              ? `🤝 True Symmetry Draw (${myScore} – ${oppScore})!`
-              : Number(match.winner_id) === Number(myUserId)
-                ? `🏆 Victory! (${myScore} – ${oppScore})`
-                : `⚔️ Defeat (${myScore} – ${oppScore})`}
-          </h3>
-
-          <div className="reward-pill-row">
-            <span className="cxp-reward-pill">
-              ✨ +
-              {(mySide === 'A'
-                ? match.challenger_cxp_delta
-                : match.opponent_cxp_delta
-              ).toLocaleString()}{' '}
-              CXP Earned!
-            </span>
-          </div>
-
+        <div className="duel-footer-dock completed-dock">
           {state?.stolen_card && (
-            <div className="stolen-showcase">
-              <span className="stolen-caption">
-                {Number(match.winner_id) === Number(myUserId)
-                  ? `🃏 Claimed from ${oppName} for keeps:`
-                  : `🃏 Claimed by ${oppName} for keeps:`}
-              </span>
-              <div className="stolen-card-holder">
-                <TriadCardView card={state.stolen_card} />
-              </div>
+            <div className="stolen-mini-thumb">
+              <TriadCardView card={state.stolen_card} />
             </div>
           )}
-
+          <div className="footer-result-copy">
+            <strong>
+              {match.is_draw
+                ? `🤝 True Symmetry Draw (${myScore}–${oppScore})`
+                : didWin
+                  ? `🏆 Victory! (${myScore}–${oppScore})`
+                  : `⚔️ Defeat (${myScore}–${oppScore})`}
+            </strong>
+            <span>
+              {state?.stolen_card
+                ? didWin
+                  ? `🃏 Claimed ${state.stolen_card.name} for keeps!`
+                  : `🃏 Lost ${state.stolen_card.name} to ${oppName}`
+                : `Earned +${earnedCxp.toLocaleString()} CXP`}
+            </span>
+          </div>
           <button
             type="button"
-            className="btn-primary btn-wide"
+            className="btn-primary btn-compact"
             onClick={onExitCompletedMatch}
           >
-            ⚔️ Back to Symm Triad Arena
+            Done
           </button>
         </div>
       )}
