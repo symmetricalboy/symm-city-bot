@@ -755,6 +755,23 @@ def _serialize_player_state(
     }
 
 
+def _extract_auth_identity(auth_user: dict[str, Any]) -> tuple[int, str, str | None]:
+    raw_id = auth_user.get("user_id")
+    if raw_id is None:
+        raw_id = auth_user["id"]
+    uid = int(raw_id)
+    explicit_disp = (auth_user.get("display_name") or "").strip()
+    first = (auth_user.get("first_name") or "").strip()
+    last = (auth_user.get("last_name") or "").strip()
+    disp = (
+        explicit_disp
+        or f"{first} {last}".strip()
+        or auth_user.get("username")
+        or f"User {uid}"
+    )
+    return uid, disp, auth_user.get("username")
+
+
 # ---------------------------------------------------------------------------
 # FASTAPI ENDPOINTS
 # ---------------------------------------------------------------------------
@@ -764,11 +781,7 @@ async def get_clicker_state(auth_user: dict = Depends(get_authenticated_user)):
     if not db.pool:
         raise HTTPException(status_code=503, detail="Database unavailable.")
 
-    uid = int(auth_user["id"])
-    first = (auth_user.get("first_name") or "").strip()
-    last = (auth_user.get("last_name") or "").strip()
-    disp = f"{first} {last}".strip() or auth_user.get("username") or f"User {uid}"
-    uname = auth_user.get("username")
+    uid, disp, uname = _extract_auth_identity(auth_user)
     now_utc = datetime.now(timezone.utc)
 
     async with db.pool.acquire() as conn:
@@ -799,11 +812,7 @@ async def sync_clicker_taps(
     if not db.pool:
         raise HTTPException(status_code=503, detail="Database unavailable.")
 
-    uid = int(auth_user["id"])
-    first = (auth_user.get("first_name") or "").strip()
-    last = (auth_user.get("last_name") or "").strip()
-    disp = f"{first} {last}".strip() or auth_user.get("username") or f"User {uid}"
-    uname = auth_user.get("username")
+    uid, disp, uname = _extract_auth_identity(auth_user)
     now_utc = datetime.now(timezone.utc)
     today_utc = now_utc.date()
 
@@ -946,11 +955,7 @@ async def collect_clicker_bank(auth_user: dict = Depends(get_authenticated_user)
     if not db.pool:
         raise HTTPException(status_code=503, detail="Database unavailable.")
 
-    uid = int(auth_user["id"])
-    first = (auth_user.get("first_name") or "").strip()
-    last = (auth_user.get("last_name") or "").strip()
-    disp = f"{first} {last}".strip() or auth_user.get("username") or f"User {uid}"
-    uname = auth_user.get("username")
+    uid, disp, uname = _extract_auth_identity(auth_user)
     now_utc = datetime.now(timezone.utc)
 
     async with db.pool.acquire() as conn:
@@ -1021,11 +1026,7 @@ async def buy_clicker_upgrade(
     if not track_def:
         raise HTTPException(status_code=400, detail="Unknown upgrade track.")
 
-    uid = int(auth_user["id"])
-    first = (auth_user.get("first_name") or "").strip()
-    last = (auth_user.get("last_name") or "").strip()
-    disp = f"{first} {last}".strip() or auth_user.get("username") or f"User {uid}"
-    uname = auth_user.get("username")
+    uid, disp, uname = _extract_auth_identity(auth_user)
     now_utc = datetime.now(timezone.utc)
 
     col_map = {
@@ -1134,11 +1135,7 @@ async def buy_or_equip_cosmetic(
     if not item:
         raise HTTPException(status_code=400, detail="Unknown cosmetic item.")
 
-    uid = int(auth_user["id"])
-    first = (auth_user.get("first_name") or "").strip()
-    last = (auth_user.get("last_name") or "").strip()
-    disp = f"{first} {last}".strip() or auth_user.get("username") or f"User {uid}"
-    uname = auth_user.get("username")
+    uid, disp, uname = _extract_auth_identity(auth_user)
     now_utc = datetime.now(timezone.utc)
 
     async with db.pool.acquire() as conn:
