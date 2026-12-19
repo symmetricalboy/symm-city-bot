@@ -253,65 +253,99 @@ export function DuelBoardView({
 
   return (
     <div className="duel-arena-screen">
-      {/* ROW 1: Single Unified Score, Anomaly, Turn, Timer & Forfeit Bar */}
-      <div className="duel-hud-bar">
-        <div className="score-side score-ally">
-          <span className="score-num">{myScore}</span>
-          <span className="score-name">{myName}</span>
-        </div>
-
-        <div className="duel-center-status">
+      {/* ROW 1: Spacious Multi-Tier Scoreboard, Anomaly Rule, Turn & Timer Card */}
+      <header className="duel-hud-card">
+        {/* Tier 1: Full Anomaly Rule Pill + Overtime Badge + Labeled Forfeit Button */}
+        <div className="duel-hud-top-row">
           <button
             type="button"
-            className="anomaly-mini-btn"
+            className="anomaly-full-btn"
             aria-expanded={showAnomalyHelp}
             onClick={() => setShowAnomalyHelp((v) => !v)}
-            title={`${anomalyInfo.name}: ${anomalyInfo.short}`}
           >
-            🌀 {anomalyInfo.name.split(' ')[0]} ⓘ
+            <span className="anomaly-icon" aria-hidden="true">
+              🌀
+            </span>
+            <span className="anomaly-text-wrap">
+              <strong>{anomalyInfo.name}</strong>
+              <span className="anomaly-short-sep">• {anomalyInfo.short}</span>
+            </span>
+            <span className="anomaly-info-badge" aria-hidden="true">
+              ⓘ
+            </span>
           </button>
 
-          <span className={`turn-indicator ${isMyTurn ? 'my-turn' : 'opp-turn'}`}>
-            {state?.round_number > 1 ? '⚡OT ' : ''}
-            {match.status === 'active'
-              ? isMyTurn
-                ? 'YOUR TURN'
-                : 'OPP TURN'
-              : match.status === 'claiming'
-                ? 'CLAIMING'
-                : match.is_draw
-                  ? 'DRAW'
-                  : didWin
-                    ? 'VICTORY!'
-                    : 'DEFEAT'}
-          </span>
+          <div className="duel-hud-actions">
+            {state?.round_number > 1 && (
+              <span className="ot-pill-badge">⚡ OT</span>
+            )}
+            {match.status === 'active' && (
+              <button
+                type="button"
+                className="btn-forfeit-pill"
+                disabled={busyAction}
+                onClick={onForfeitMatch}
+              >
+                🏳️ Forfeit
+              </button>
+            )}
+          </div>
+        </div>
 
-          {countdownSec !== null && match.status === 'active' && (
-            <span
-              className={`timer-pill ${countdownSec <= 10 ? 'timer-urgent' : ''}`}
-            >
-              {countdownSec}s
+        {/* Tier 2: Symmetric 3-Column Scoreboard (Ally | Turn + Timer | Opponent) */}
+        <div className="duel-hud-main-row">
+          <div className="hud-player-col hud-ally-col">
+            <span className="score-num">{myScore}</span>
+            <div className="hud-name-stack">
+              <span className="hud-role-label">YOU</span>
+              <span className="hud-player-name">{myName}</span>
+            </div>
+          </div>
+
+          <div className="hud-turn-stack">
+            <span className={`turn-indicator ${isMyTurn ? 'my-turn' : 'opp-turn'}`}>
+              {match.status === 'active'
+                ? isMyTurn
+                  ? 'YOUR TURN'
+                  : 'OPP TURN'
+                : match.status === 'claiming'
+                  ? 'CLAIMING'
+                  : match.is_draw
+                    ? 'DRAW'
+                    : didWin
+                      ? 'VICTORY!'
+                      : 'DEFEAT'}
             </span>
-          )}
+            {countdownSec !== null &&
+              (match.status === 'active' || match.status === 'claiming') && (
+                <span
+                  className={`timer-readout ${countdownSec <= 10 ? 'timer-urgent' : ''}`}
+                >
+                  ⏱ {countdownSec}s
+                </span>
+              )}
+          </div>
+
+          <div className="hud-player-col hud-enemy-col">
+            <div className="hud-name-stack hud-name-right">
+              <span className="hud-role-label">
+                {match.mode === 'practice' ? 'CITY BOT' : 'OPPONENT'}
+              </span>
+              <span className="hud-player-name">{oppName}</span>
+            </div>
+            <span className="score-num">{oppScore}</span>
+          </div>
         </div>
 
-        <div className="score-side score-enemy">
-          <span className="score-name">{oppName}</span>
-          <span className="score-num">{oppScore}</span>
-          {match.status === 'active' && (
-            <button
-              type="button"
-              className="btn-forfeit-icon"
-              disabled={busyAction}
-              onClick={onForfeitMatch}
-              title="Forfeit match"
-              aria-label="Forfeit match"
-            >
-              🏳️
-            </button>
-          )}
+        {/* Tier 3: Symmetrical 10-Point Score Tug-of-War Meter */}
+        <div className="score-tug-bar" aria-hidden="true">
+          <div
+            className="score-tug-ally"
+            style={{ width: `${Math.max(0, Math.min(100, myScore * 10))}%` }}
+          />
+          <div className="score-tug-center-tick" />
         </div>
-      </div>
+      </header>
 
       {/* ROW 2: Opponent's Full-Size 5-Card Open Hand (same size as Player's 5-Card Hand!) */}
       {match.status === 'active' && (

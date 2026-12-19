@@ -869,75 +869,176 @@ div.triad-card {
   gap: 0.32rem;
 }
 
-/* Row 1: Unified Score, Anomaly, Turn Status, Countdown & Forfeit */
-.duel-hud-bar {
+/* Row 1: Spacious Multi-Tier Scoreboard, Anomaly Rule, Turn & Timer Card */
+.duel-hud-card {
   flex: none;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.28rem 0.48rem;
-  border-radius: 0.72rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.42rem;
+  padding: 0.5rem 0.62rem 0.52rem;
+  border-radius: 0.9rem;
   background: var(--card-bg);
   border: 1px solid var(--card-border);
   min-inline-size: 0;
 }
 
-.duel-center-status {
+.duel-hud-top-row {
   display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: 0.24rem;
-  flex: none;
-}
-
-.anomaly-mini-btn {
-  border: 1px solid var(--card-border);
-  background: var(--elevated-bg);
-  color: var(--text-primary);
-  border-radius: 999px;
-  padding: 0.16rem 0.42rem;
-  font-size: 0.62rem;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.score-side {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
+  gap: 0.4rem;
   min-inline-size: 0;
 }
 
-.score-num {
-  font-size: 1.15rem;
-  line-height: 1;
-  font-weight: 900;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+.anomaly-full-btn {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.24rem 0.52rem;
+  border-radius: 999px;
+  border: 1px solid var(--card-border);
+  background: var(--elevated-bg);
+  color: var(--text-primary);
+  font-size: 0.7rem;
+  text-align: left;
+  cursor: pointer;
 }
 
-.score-ally .score-num {
-  color: var(--ally-color);
+.anomaly-icon {
+  flex: none;
+  font-size: 0.78rem;
 }
 
-.score-enemy .score-num {
-  color: var(--enemy-color);
-}
-
-.score-name {
-  font-size: 0.72rem;
-  font-weight: 700;
-  max-inline-size: 5.2rem;
+.anomaly-text-wrap {
+  min-inline-size: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.anomaly-short-sep {
+  margin-left: 0.26rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.anomaly-info-badge {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--accent);
+  font-weight: 800;
+}
+
+.duel-hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: none;
+}
+
+.ot-pill-badge {
+  font-size: 0.64rem;
+  font-weight: 900;
+  padding: 0.2rem 0.45rem;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #090d16;
+}
+
+.btn-forfeit-pill {
+  border: 1px solid var(--card-border);
+  background: var(--elevated-bg);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 0.22rem 0.55rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.duel-hud-main-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.45rem;
+  min-inline-size: 0;
+}
+
+.hud-player-col {
+  display: flex;
+  align-items: center;
+  gap: 0.48rem;
+  min-inline-size: 0;
+}
+
+.hud-enemy-col {
+  justify-content: flex-end;
+}
+
+.score-num {
+  font-size: 1.65rem;
+  line-height: 1;
+  font-weight: 900;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  flex: none;
+}
+
+.hud-ally-col .score-num {
+  color: var(--ally-color);
+}
+
+.hud-enemy-col .score-num {
+  color: var(--enemy-color);
+}
+
+.hud-name-stack {
+  display: grid;
+  gap: 0.06rem;
+  min-inline-size: 0;
+}
+
+.hud-name-right {
+  text-align: right;
+}
+
+.hud-role-label {
+  font-size: 0.56rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  line-height: 1;
+}
+
+.hud-player-name {
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1.16;
+  color: var(--text-primary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-clamp: 2;
+  overflow: clip;
+  overflow-wrap: break-word;
+}
+
+.hud-turn-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  flex: none;
+}
+
 .turn-indicator {
-  font-size: 0.62rem;
+  font-size: 0.66rem;
   font-weight: 900;
   letter-spacing: 0.04em;
-  padding: 0.2rem 0.48rem;
+  padding: 0.24rem 0.62rem;
   border-radius: 999px;
   white-space: nowrap;
 }
@@ -951,34 +1052,44 @@ div.triad-card {
 .turn-indicator.opp-turn {
   background: var(--elevated-bg);
   color: var(--text-muted);
+  border: 1px solid var(--card-border);
 }
 
-.timer-pill {
+.timer-readout {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   font-weight: 800;
-  padding: 0.16rem 0.4rem;
-  border-radius: 999px;
-  background: var(--elevated-bg);
-  border: 1px solid var(--card-border);
+  line-height: 1;
+  color: var(--text-muted);
 }
 
 .timer-urgent {
   color: var(--enemy-color);
-  border-color: var(--enemy-color);
 }
 
-.btn-forfeit-icon {
+.score-tug-bar {
   position: relative;
-  border: 1px solid var(--card-border);
-  background: var(--elevated-bg);
-  color: var(--text-muted);
-  border-radius: 0.45rem;
-  padding: 0.16rem 0.34rem;
-  font-size: 0.7rem;
-  line-height: 1;
-  cursor: pointer;
-  flex: none;
+  block-size: 0.34rem;
+  inline-size: 100%;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--enemy-color) 68%, var(--elevated-bg));
+  overflow: clip;
+}
+
+.score-tug-ally {
+  block-size: 100%;
+  background: var(--ally-color);
+  transition: width 0.28s ease;
+}
+
+.score-tug-center-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: rgba(255, 255, 255, 0.75);
 }
 
 /* Row 2: Opponent's Full-Size 5-Card Hand Dock (matches Player's 5-Card Hand size!) */
