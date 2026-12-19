@@ -281,7 +281,7 @@ export function App() {
       }
     }, 8000)
     return () => window.clearInterval(id)
-  }, [boot, tab, currentMatch])
+  }, [boot, topSection, activeGame, tab, currentMatch])
 
   // Sync native <dialog> modals
   useEffect(() => {
@@ -332,6 +332,34 @@ export function App() {
   }, [groupedOwnedByKey, catalogByKey])
 
   const deckIds = boot?.profile.deck_card_ids ?? []
+
+  const handleDirectoryLoaded = useCallback(
+    (dir: CxpDirectoryMember[], isContestActive: boolean) => {
+      setCxpDirectory(dir)
+      setContestActive(isContestActive)
+    },
+    [],
+  )
+
+  const handleToggleCompareUser = useCallback(
+    (uid: number) => {
+      setComparedUserIds((prev) => {
+        if (prev.includes(uid)) {
+          return prev.length <= 1 ? prev : prev.filter((x) => x !== uid)
+        }
+        return prev.length >= 6 ? prev : [...prev, uid]
+      })
+    },
+    [],
+  )
+
+  const leadDeckCard = useMemo(() => {
+    const cards = boot?.profile.cards ?? []
+    const firstId = boot?.profile.deck_card_ids?.[0]
+    const ow = firstId ? ownedById.get(firstId) : cards[0]
+    const ct = ow ? catalogByKey.get(ow.card_key) : null
+    return ow && ct ? { ...ct, is_foil: ow.is_foil } : null
+  }, [boot?.profile.deck_card_ids, boot?.profile.cards, ownedById, catalogByKey])
 
   // -------------------------------------------------------------------
   // ACTION HANDLERS
@@ -535,7 +563,7 @@ export function App() {
     return (
       <main className="loading-screen">
         <div className="spinner-orb">🏙️</div>
-        <p className="muted-copy">Connecting to Symm Triad...</p>
+        <p className="muted-copy">Connecting to symm.city...</p>
       </main>
     )
   }
@@ -544,15 +572,15 @@ export function App() {
     return (
       <main className="loading-screen">
         <section className="panel-card auth-gate-card">
-          <div className="logo-big">🃏</div>
-          <h1>Symm Triad</h1>
+          <div className="logo-big">🏙️</div>
+          <h1>symm.city</h1>
           <p className="muted-copy">
             {loadErr ||
-              'Launch Symm Triad inside Telegram via @symmcitybot (/triad) to connect your CXP balance and card collection.'}
+              'Launch the symm.city Mini App inside Telegram via @symmcitybot to view live CXP graphs, leaderboards, and play Symm Triad.'}
           </p>
           <a
             className="btn-primary btn-wide"
-            href="https://t.me/symmcitybot?start=triad"
+            href="https://t.me/symmcitybot?startapp"
           >
             🚀 Open in @symmcitybot
           </a>
@@ -578,33 +606,6 @@ export function App() {
   const isFullScreenDuel = Boolean(
     isInTriad && currentMatch && tab === 'arena' && currentMatch.status !== 'open',
   )
-
-  const handleDirectoryLoaded = useCallback(
-    (dir: CxpDirectoryMember[], isContestActive: boolean) => {
-      setCxpDirectory(dir)
-      setContestActive(isContestActive)
-    },
-    [],
-  )
-
-  const handleToggleCompareUser = useCallback(
-    (uid: number) => {
-      setComparedUserIds((prev) => {
-        if (prev.includes(uid)) {
-          return prev.length <= 1 ? prev : prev.filter((x) => x !== uid)
-        }
-        return prev.length >= 6 ? prev : [...prev, uid]
-      })
-    },
-    [],
-  )
-
-  const leadDeckCard = useMemo(() => {
-    const firstId = profile.deck_card_ids[0]
-    const ow = firstId ? ownedById.get(firstId) : profile.cards[0]
-    const ct = ow ? catalogByKey.get(ow.card_key) : null
-    return ow && ct ? { ...ct, is_foil: ow.is_foil } : null
-  }, [profile.deck_card_ids, profile.cards, ownedById, catalogByKey])
 
   return (
     <div className={`miniapp-root ${isFullScreenDuel ? 'in-live-duel' : ''}`}>
