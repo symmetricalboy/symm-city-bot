@@ -32,7 +32,11 @@ from memory_engine import memory_engine
 from handlers.owner_menu import get_config_conversation_handler
 from handlers.channel_admin import get_channel_admin_conversation, handle_post_action, handle_forward_decision
 from handlers.verification import welcome_new_member, verify_user
-from handlers.service_cleaner import clean_service_messages
+from handlers.service_cleaner import (
+    clean_channel_auto_forward_pin,
+    clean_service_messages,
+    ensure_app_perma_pin,
+)
 from handlers.cxp import (
     track_message_activity,
     evaluate_reaction,
@@ -275,6 +279,14 @@ def main() -> None:
     )
     application.add_handler(
         MessageHandler(filters.StatusUpdate.ALL, clean_service_messages)
+    )
+    application.add_handler(
+        MessageHandler(
+            filters.IS_AUTOMATIC_FORWARD,
+            clean_channel_auto_forward_pin,
+            block=False,
+        ),
+        group=2,
     )
     application.add_handler(CallbackQueryHandler(verify_user, pattern=r"^verify_"))
     application.add_handler(CallbackQueryHandler(translate_callback, pattern=r"^tr_"))
@@ -524,6 +536,12 @@ def main() -> None:
             )
         except Exception as menu_err:
             logger.warning("Could not configure WebApp chat menu button: %s", menu_err)
+
+        # Ensure the Mini App perma-pin is active in the main group & clear any channel auto-pins
+        try:
+            await ensure_app_perma_pin(application.bot)
+        except Exception as pin_err:
+            logger.warning("Could not ensure Mini App perma-pin on startup: %s", pin_err)
 
         using_polling = True
         if PUBLIC_DOMAIN:

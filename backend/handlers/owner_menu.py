@@ -16,6 +16,7 @@ import warnings
 from telegram.warnings import PTBUserWarning
 
 from database import db
+from handlers.service_cleaner import ensure_app_perma_pin
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +99,12 @@ def _build_owner_main_menu(config, *, is_owner: bool) -> tuple[str, InlineKeyboa
         if img_on
         else "🎨 **AI Image Generation & Editing:** `DISABLED` 🚫"
     )
+    pin_id = config.get("app_pinned_message_id") if config else None
+    pin_status_line = (
+        f"📌 **Group Mini App Perma-Pin:** `Active (#{pin_id})` ✅"
+        if pin_id
+        else "📌 **Group Mini App Perma-Pin:** `Not posted yet`"
+    )
     keyboard = [
         [InlineKeyboardButton("⚙️ Group & Channel", callback_data="group_menu")],
         [InlineKeyboardButton("👥 Manage Channel Admins", callback_data="manage_channel_admins")],
@@ -110,12 +117,14 @@ def _build_owner_main_menu(config, *, is_owner: bool) -> tuple[str, InlineKeyboa
             else "🎨 Image Generation: OFF 🚫 (Tap to Enable)"
         )
         keyboard.append([InlineKeyboardButton(toggle_label, callback_data="toggle_image_gen")])
+        keyboard.append([InlineKeyboardButton("📌 Post / Refresh App Perma-Pin", callback_data="refresh_app_pin")])
     keyboard.append([InlineKeyboardButton("📝 Draft Channel Post", callback_data="start_drafting")])
 
     welcome_text = (
         "👋 **Owner Menu**\n\n"
         "Your bot is currently configured and active! Use the buttons below to manage settings.\n\n"
-        f"{img_status_line}"
+        f"{img_status_line}\n"
+        f"{pin_status_line}"
     )
     return welcome_text, InlineKeyboardMarkup(keyboard)
 
@@ -244,6 +253,34 @@ async def toggle_image_gen(update: Update, context: CallbackContext) -> int:
     )
     await query.answer(toast)
 
+    welcome_text, reply_markup = _build_owner_main_menu(updated_config, is_owner=True)
+    await query.edit_message_text(
+        welcome_text, reply_markup=reply_markup, parse_mode="Markdown"
+    )
+    return ConversationHandler.END
+
+
+async def refresh_app_pin(update: Update, context: CallbackContext) -> int:
+    """Post or refresh the persistent Mini App pinned launcher message in the main group."""
+    query = update.callback_query
+    user_id = update.effective_user.id if update.effective_user else None
+    if not _is_bot_owner(user_id):
+        await query.answer("Only the bot owner can manage the group perma-pin.", show_alert=True)
+        return ConversationHandler.END
+
+    try:
+        new_pin_id = await ensure_app_perma_pin(context.bot, force_repost=True)
+    except Exception as e:
+        logger.error("Failed to refresh app perma-pin: %s", e)
+        await query.answer(f"Failed to pin message: {e}", show_alert=True)
+        return ConversationHandler.END
+
+    if not new_pin_id:
+        await query.answer("Main group is not configured yet.", show_alert=True)
+        return ConversationHandler.END
+
+    await query.answer(f"📌 Posted & pinned Mini App launcher (#{new_pin_id})!")
+    updated_config = await db.get_config()
     welcome_text, reply_markup = _build_owner_main_menu(updated_config, is_owner=True)
     await query.edit_message_text(
         welcome_text, reply_markup=reply_markup, parse_mode="Markdown"
@@ -957,6 +994,7 @@ def get_config_conversation_handler() -> ConversationHandler:
             CallbackQueryHandler(group_menu, pattern="^group_menu$"),
             CallbackQueryHandler(back_to_main, pattern="^back_main$"),
             CallbackQueryHandler(toggle_image_gen, pattern="^toggle_image_gen$"),
+            CallbackQueryHandler(refresh_app_pin, pattern="^refresh_app_pin$"),
             CallbackQueryHandler(check_permissions, pattern="^check_perms$"),
             CallbackQueryHandler(manage_channel_admins, pattern="^manage_channel_admins$"),
             CallbackQueryHandler(prompt_add_channel_admin, pattern="^add_channel_admin$"),

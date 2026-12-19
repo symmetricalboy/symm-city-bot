@@ -49,6 +49,7 @@ class Database:
                 ALTER TABLE bot_config ADD COLUMN IF NOT EXISTS contest_end DATE;
                 ALTER TABLE bot_config ADD COLUMN IF NOT EXISTS rules_message TEXT;
                 ALTER TABLE bot_config ADD COLUMN IF NOT EXISTS image_gen_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+                ALTER TABLE bot_config ADD COLUMN IF NOT EXISTS app_pinned_message_id BIGINT;
                 
                 CREATE TABLE IF NOT EXISTS users (
                     user_id BIGINT PRIMARY KEY,
@@ -414,6 +415,7 @@ class Database:
             "contest_start",
             "contest_end",
             "image_gen_enabled",
+            "app_pinned_message_id",
         }
         updates = []
         values = []
