@@ -406,6 +406,37 @@ class Database:
 
                 CREATE INDEX IF NOT EXISTS idx_clicker_total_taps
                     ON clicker_user_state (total_taps DESC);
+
+                CREATE TABLE IF NOT EXISTS slots_user_state (
+                    user_id BIGINT PRIMARY KEY,
+                    spins INTEGER NOT NULL DEFAULT 30,
+                    last_regen_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    regen_level SMALLINT NOT NULL DEFAULT 0,
+                    bank_level SMALLINT NOT NULL DEFAULT 0,
+                    juice_level SMALLINT NOT NULL DEFAULT 0,
+                    luck_level SMALLINT NOT NULL DEFAULT 0,
+                    raid_level SMALLINT NOT NULL DEFAULT 0,
+                    hype_points INTEGER NOT NULL DEFAULT 0,
+                    hype_stage INTEGER NOT NULL DEFAULT 0,
+                    pending_raid JSONB,
+                    daily_drop_date DATE,
+                    equipped_skin VARCHAR(48) NOT NULL DEFAULT 'vegas_gold',
+                    unlocked_skins TEXT[] NOT NULL DEFAULT ARRAY['vegas_gold']::TEXT[],
+                    claimed_milestones TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+                    total_pulls BIGINT NOT NULL DEFAULT 0,
+                    total_spins_spent BIGINT NOT NULL DEFAULT 0,
+                    total_wins BIGINT NOT NULL DEFAULT 0,
+                    total_jackpots INTEGER NOT NULL DEFAULT 0,
+                    total_raids INTEGER NOT NULL DEFAULT 0,
+                    biggest_win_cxp BIGINT NOT NULL DEFAULT 0,
+                    total_won_cxp BIGINT NOT NULL DEFAULT 0,
+                    total_spent_cxp BIGINT NOT NULL DEFAULT 0,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_slots_total_won
+                    ON slots_user_state (total_won_cxp DESC, biggest_win_cxp DESC);
                 """
             )
             await self._sync_triad_catalog(conn)

@@ -35,7 +35,7 @@ symm-city-bot/
 - **Chat & Reaction Economy**: Earn `50 CXP` per message (1-minute cooldown) and `±50 CXP` from emoji reactions scaled by the reactor's level influence.
 - **Leaderboards, Podiums, & History Charts**: Dark-mode Top 3 Podium renders (`/leaderboard`, `/lb`, `/contest`) and balance/source breakdown charts (`/history`, `/h`, `/chart`, `/pnl`).
 - **Player Gifting & Admin Grants**: Transfer CXP with `/give` (`/gift`, `/donate`, `/send`) or manage balances via `/admingive`.
-- **Mini-Games & Trivia**: `/steal` (`/s`), 5-line `/gamble` (`/g`, `/slots`) slot machine with adjacent & split-pair payouts across all 8 symbols, DM-authored group trivia (`/question`, `/answer`, `/cancel`), and **Symm Triad** (`/triad`, `/cards`, `/duel`, `/tt`) 3×3 tactical card duels.
+- **Mini-Games & Trivia**: `/steal` (`/s`), DM-authored group trivia (`/question`, `/answer`, `/cancel`), **Symm Slots** (`/slots`, `/gamble`, `/g`, `/spin`), **CXP Clicker** (`/clicker`, `/button`), and **Symm Triad** (`/triad`, `/cards`, `/duel`, `/tt`) 3×3 tactical card duels.
 
 ### 🤖 Continual-Memory AI & Image Studio (`/ask`, `/?`, & Direct Replies)
 - **Conversational Memory**: Powered by `gemini-3.5-flash-lite` (`thinking_level="high"`) and `768`-dim `gemini-embedding-2` (`pgvector`) with a 100-message floating chat window, member profiles, and agentic archive search (`search_chat_history`, `get_member_memories`, `remember_fact`).
@@ -50,10 +50,11 @@ symm-city-bot/
 
 ## 📱 Telegram Mini App (`mini-app/`)
 
-Built natively for `@symmcitybot` with **Vite**, **React 19**, **TypeScript**, and **FastAPI** (`/api/triad/*` & `/api/cxp/*`), the **symm.city Mini App** features three top-level sections:
+Built natively for `@symmcitybot` with **Vite**, **React 19**, **TypeScript**, and **FastAPI** (`/api/triad/*`, `/api/slots/*`, `/api/clicker/*`, & `/api/cxp/*`), the **symm.city Mini App** features three top-level sections:
 
-### 1. 🎮 Games Menu — Symm Triad & CXP Clicker
+### 1. 🎮 Games Menu — Symm Triad, Symm Slots, & CXP Clicker
 - **🃏 Symm Triad**: *Triple Triad (Final Fantasy VIII)*–inspired 3×3 tactical card game (`⚔️ Arena`, `🃏 Deck`, `📦 Packs`, `🏆 Ranks`) with 128 symmetrical Season 1 cards, Symmetry Flip & BFS Ripple Combos, rotating Board Anomalies, Axis Resonance, CXP card packs, duplicate scrap/fusion, 3 AI practice bots, and PvP permanent card stealing + `+1,200` to `+2,000 CXP` rewards.
+- **🎰 Symm Slots**: *Coin Master* & *Boinkers*–inspired 5-payline free-bet arcade slot machine (`🎰 Machine`, `⚡ Upgrades`, `🎟️ Spins`, `🏆 Rollers`) with 8 custom vector SVG symbols, zero CXP bet cost (`100 CXP` base stake per spin), `1×`–`25×` Multi-Spin gears, regenerating Spin Batches & upgradable Spin Bank (`30` → `175` spins), Reel 3 suspense drumroll teases, `+SPINS` Energy Capsules, interactive 3-Hammer Piggy Vault Raids, Hype Frenzy Chests, Daily Spin Drops, Thirsty Spin Refill Packs, 5 Cabinet Skins, and procedural WebAudio slot SFX.
 - **🔘 CXP Clicker**: Tactile tap-to-earn arcade clicker (`🔘 Clicker`, `⚡ Upgrades`, `🎨 Style`, `🏆 Clickers`) starting at `+1 CXP` per tap of the 3D Big Dumb Button with 60fps glitter/confetti/firework particles, Disco Fever overdrive, floating Golden Disco Orbs, 5 anti-inflation upgrade tracks (`Tap Power`, `Auto-Clicker`, manual-collection `Piggy Bank Vault`, `Glitter Luck`, `Capacitor`), 10 decorative button colorways, 6 particle FX packs, 6 procedural WebAudio synth sound packs, 7 button engravings, and milestone trophies.
 
 ### 2. 📈 Interactive CXP History Graphs & Multi-User Comparison

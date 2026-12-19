@@ -5,6 +5,7 @@ import {
   cxpApi,
   extractRequestedMatchId,
   extractStartParam,
+  slotsApi,
   triadApi,
 } from './api'
 import {
@@ -21,6 +22,11 @@ import {
   type CxpLeaderboardTab,
 } from './components/CxpLeaderboardView'
 import { DuelBoardView } from './components/DuelBoardView'
+import { SlotSymbolIcon } from './components/SlotSymbolIcon'
+import {
+  SlotsGameView,
+  type SlotsSubTab,
+} from './components/SlotsGameView'
 import { TriadCardView } from './components/TriadCardView'
 import { triggerHaptic } from './telegram'
 import { formatRank } from './triadPreview'
@@ -31,10 +37,18 @@ import type {
   ClickerBootstrapPayload,
   CxpDirectoryMember,
   OwnedCard,
+  SlotBootstrapPayload,
   TriadMatch,
 } from './types'
 
-type AppView = 'home' | 'games' | 'triad' | 'clicker' | 'graphs' | 'leaderboard'
+type AppView =
+  | 'home'
+  | 'games'
+  | 'triad'
+  | 'slots'
+  | 'clicker'
+  | 'graphs'
+  | 'leaderboard'
 type TriadTab = 'arena' | 'deck' | 'shop' | 'ranks'
 
 const RARITY_LABELS: Record<number, string> = {
@@ -55,6 +69,15 @@ function getInitialAppView(): AppView {
   ) {
     return 'triad'
   }
+  if (
+    sp === 'slots' ||
+    sp === 'slot' ||
+    sp === 'gamble' ||
+    sp === 'spin' ||
+    sp === 'bet'
+  ) {
+    return 'slots'
+  }
   if (sp === 'clicker' || sp === 'click' || sp === 'button') return 'clicker'
   if (sp === 'games') return 'games'
   if (sp === 'graphs' || sp === 'history' || sp === 'chart') return 'graphs'
@@ -72,9 +95,12 @@ export function App() {
 
   const [appView, setAppView] = useState<AppView>(getInitialAppView)
   const [triadTab, setTriadTab] = useState<TriadTab>('arena')
+  const [slotsTab, setSlotsTab] = useState<SlotsSubTab>('play')
   const [clickerTab, setClickerTab] = useState<ClickerSubTab>('play')
   const [graphsTab, setGraphsTab] = useState<CxpGraphsTab>('balance')
   const [lbTab, setLbTab] = useState<CxpLeaderboardTab>('podium')
+  const [slotsPreview, setSlotsPreview] =
+    useState<SlotBootstrapPayload | null>(null)
   const [clickerPreview, setClickerPreview] =
     useState<ClickerBootstrapPayload | null>(null)
 
@@ -134,7 +160,9 @@ export function App() {
     triggerHaptic('select')
     setAppView((cur) => {
       const parent: AppView =
-        cur === 'triad' || cur === 'clicker' ? 'games' : 'home'
+        cur === 'triad' || cur === 'slots' || cur === 'clicker'
+          ? 'games'
+          : 'home'
       try {
         window.history.replaceState({ appView: parent }, '')
       } catch {
@@ -158,6 +186,7 @@ export function App() {
         target === 'home' ||
         target === 'games' ||
         target === 'triad' ||
+        target === 'slots' ||
         target === 'clicker' ||
         target === 'graphs' ||
         target === 'leaderboard'
@@ -208,6 +237,7 @@ export function App() {
       home: 'symm.city Mini App',
       games: 'Games | symm.city',
       triad: 'Symm Triad | symm.city',
+      slots: 'Symm Slots | symm.city',
       clicker: 'CXP Clicker | symm.city',
       graphs: 'CXP Graphs | symm.city',
       leaderboard: 'Leaderboards | symm.city',
@@ -286,6 +316,10 @@ export function App() {
 
   useEffect(() => {
     if (appView === 'home' || appView === 'games') {
+      void slotsApi
+        .state()
+        .then((res) => setSlotsPreview(res))
+        .catch(() => {})
       void clickerApi
         .state()
         .then((res) => setClickerPreview(res))
@@ -726,10 +760,11 @@ export function App() {
       currentMatch.status !== 'open',
   )
 
-  // Bottom tab bar ONLY shows inside a sub-app ('triad', 'clicker', 'graphs', 'leaderboard') and NEVER on 'home' or 'games' menus!
+  // Bottom tab bar ONLY shows inside a sub-app ('triad', 'slots', 'clicker', 'graphs', 'leaderboard') and NEVER on 'home' or 'games' menus!
   const hasBottomTabBar =
     !isFullScreenDuel &&
     (appView === 'triad' ||
+      appView === 'slots' ||
       appView === 'clicker' ||
       appView === 'graphs' ||
       appView === 'leaderboard')
@@ -741,11 +776,13 @@ export function App() {
         ? 'Games'
         : appView === 'triad'
           ? 'Symm Triad'
-          : appView === 'clicker'
-            ? 'CXP Clicker'
-            : appView === 'graphs'
-              ? 'CXP Graphs'
-              : 'Leaderboards'
+          : appView === 'slots'
+            ? 'Symm Slots'
+            : appView === 'clicker'
+              ? 'CXP Clicker'
+              : appView === 'graphs'
+                ? 'CXP Graphs'
+                : 'Leaderboards'
 
   const headerIcon =
     appView === 'home'
@@ -754,13 +791,16 @@ export function App() {
         ? '🎮'
         : appView === 'triad'
           ? '🃏'
-          : appView === 'clicker'
-            ? '🔘'
-            : appView === 'graphs'
-              ? '📈'
-              : '🏆'
+          : appView === 'slots'
+            ? '🎰'
+            : appView === 'clicker'
+              ? '🔘'
+              : appView === 'graphs'
+                ? '📈'
+                : '🏆'
 
-  const isGameSubApp = appView === 'triad' || appView === 'clicker'
+  const isGameSubApp =
+    appView === 'triad' || appView === 'slots' || appView === 'clicker'
   const backButtonLabel = isGameSubApp ? '← Games' : '← Home'
   const backButtonAria = isGameSubApp
     ? 'Back to Games menu'
@@ -967,29 +1007,33 @@ export function App() {
                       )}
                     </div>
                     <p className="hub-card-tagline">
-                      Community Arcade • Symm Triad &amp; CXP Clicker
+                      Community Arcade • Symm Triad, Symm Slots &amp; Clicker
                     </p>
                   </div>
                 </header>
 
                 <p className="hub-card-desc">
-                  Duel <strong>@symmcity</strong> members in 3×3 tactical{' '}
-                  <strong>Symm Triad</strong> card battles or smash the glittery{' '}
-                  <strong>CXP Clicker</strong> Big Dumb Button &amp; collect your
-                  Auto-Click Bank.
+                  Duel <strong>@symmcity</strong> members in 3×3{' '}
+                  <strong>Symm Triad</strong> battles, rip Multi-Spins &amp; Piggy
+                  Vault Raids in <strong>Symm Slots</strong>, or smash the glittery{' '}
+                  <strong>CXP Clicker</strong> Big Dumb Button.
                 </p>
 
                 <div className="hub-card-chips">
-                  <span>🃏 Symm Triad ({uniqueCollectibleCount}/128)</span>
-                  <span>🔘 CXP Clicker</span>
+                  <span>🃏 Triad ({uniqueCollectibleCount}/128)</span>
+                  <span>
+                    🎰 Slots (
+                    {slotsPreview
+                      ? `${slotsPreview.state.spins} Spins`
+                      : 'Free Spins'}
+                    )
+                  </span>
                   {clickerPreview && clickerPreview.state.bank_stored > 0 ? (
                     <span>
                       🏦 +{clickerPreview.state.bank_stored} Bank Ready
                     </span>
                   ) : (
-                    <span>
-                      ⚔️ {profile.stats.pvp_wins}W-{profile.stats.pvp_losses}L
-                    </span>
+                    <span>🔘 CXP Clicker</span>
                   )}
                 </div>
               </article>
@@ -1180,7 +1224,109 @@ export function App() {
                   </div>
                 </article>
 
-                {/* Second Game Card: CXP Clicker */}
+                {/* Second Game Card: Symm Slots */}
+                <article className="game-launcher-card slots-launcher-card">
+                  <div className="game-launcher-top">
+                    <div
+                      className="slots-launcher-mini-reels"
+                      aria-hidden="true"
+                    >
+                      <span className="slots-launcher-mini-cell">
+                        <SlotSymbolIcon symbol="seven" />
+                      </span>
+                      <span className="slots-launcher-mini-cell">
+                        <SlotSymbolIcon symbol="vault" />
+                      </span>
+                      <span className="slots-launcher-mini-cell">
+                        <SlotSymbolIcon symbol="diamond" />
+                      </span>
+                    </div>
+                    <div className="game-launcher-meta">
+                      <div className="row-between">
+                        <h3 className="game-launcher-title">🎰 Symm Slots</h3>
+                        {slotsPreview && slotsPreview.state.spins > 0 && (
+                          <span className="open-duels-live-pill">
+                            🎟️ {slotsPreview.state.spins}/
+                            {slotsPreview.state.bank_capacity} Spins!
+                          </span>
+                        )}
+                      </div>
+                      <p className="game-launcher-desc">
+                        Free-bet 100-CXP arcade reels with custom neon icons!
+                        Rip 1×–25× Multi-Spins, crack 3-Hammer Piggy Vault
+                        Raids, fill Hype Frenzy Chests, and upgrade your Spin
+                        Generator &amp; Bank.
+                      </p>
+                      <div className="game-launcher-stats">
+                        <span>
+                          ⚡ +{slotsPreview?.state.regen_batch ?? 5}/
+                          {slotsPreview?.state.regen_interval_min ?? 20}m
+                        </span>
+                        <span>
+                          💰 {slotsPreview?.state.effective_spin_cxp ?? 100}{' '}
+                          CXP/spin
+                        </span>
+                        <span>
+                          🏆 +
+                          {(
+                            slotsPreview?.state.total_won_cxp ?? 0
+                          ).toLocaleString()}{' '}
+                          Won
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="btn-primary btn-wide"
+                    onClick={() => {
+                      triggerHaptic('medium')
+                      setSlotsTab('play')
+                      navigateTo('slots')
+                    }}
+                  >
+                    🎰 Spin Symm Slots
+                  </button>
+
+                  <div className="game-quick-shortcuts">
+                    <button
+                      type="button"
+                      className="btn-secondary btn-compact"
+                      onClick={() => {
+                        triggerHaptic('select')
+                        setSlotsTab('upgrades')
+                        navigateTo('slots')
+                      }}
+                    >
+                      ⚡ Upgrades
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-compact"
+                      onClick={() => {
+                        triggerHaptic('select')
+                        setSlotsTab('shop')
+                        navigateTo('slots')
+                      }}
+                    >
+                      🎟️ Spin Shop
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-compact"
+                      onClick={() => {
+                        triggerHaptic('select')
+                        setSlotsTab('ranks')
+                        navigateTo('slots')
+                      }}
+                    >
+                      🏆 High Rollers
+                    </button>
+                  </div>
+                </article>
+
+                {/* Third Game Card: CXP Clicker */}
                 <article className="game-launcher-card clicker-launcher-card">
                   <div className="game-launcher-top">
                     {(() => {
@@ -1290,9 +1436,9 @@ export function App() {
                   <div>
                     <strong>More symm.city Games Coming Soon</strong>
                     <p className="tiny-hint">
-                      Chat arcade classics (<code>/gamble</code>, <code>/steal</code>,{' '}
-                      <code>/trivia</code>) also report directly into CXP Graphs &amp;
-                      Leaderboards!
+                      Chat arcade classics (<code>/steal</code> &amp;{' '}
+                      <code>/trivia</code>) also report directly into CXP Graphs
+                      &amp; Leaderboards!
                     </p>
                   </div>
                 </div>
@@ -1827,7 +1973,18 @@ export function App() {
             </>
           )}
 
-          {/* ================= SUB-APP 1B: CXP CLICKER (USES ITS OWN 4-TAB BOTTOM BAR) ================= */}
+          {/* ================= SUB-APP 1B: SYMM SLOTS (USES ITS OWN 4-TAB BOTTOM BAR) ================= */}
+          {appView === 'slots' && (
+            <SlotsGameView
+              activePage={slotsTab}
+              myUserId={myUserId}
+              onLiveCxpChange={handleLiveCxpChange}
+              onNavigateSubTab={(tab) => setSlotsTab(tab)}
+              onShowToast={showToast}
+            />
+          )}
+
+          {/* ================= SUB-APP 1C: CXP CLICKER (USES ITS OWN 4-TAB BOTTOM BAR) ================= */}
           {appView === 'clicker' && (
             <ClickerGameView
               activePage={clickerTab}
@@ -1898,6 +2055,44 @@ export function App() {
                 onClick={() => {
                   triggerHaptic('select')
                   setTriadTab(key)
+                }}
+              >
+                <span className="tab-icon" aria-hidden="true">
+                  {icon}
+                </span>
+                <span className="tab-label">{label}</span>
+              </button>
+            ))}
+          </div>
+        </nav>
+      )}
+
+      {/* Symm Slots Sub-App Bottom Tab Bar */}
+      {appView === 'slots' && (
+        <nav className="bottom-tabbar-shell" aria-label="Symm Slots sections">
+          <div
+            className="bottom-tablist"
+            role="tablist"
+            aria-label="Symm Slots sections"
+          >
+            {(
+              [
+                ['play', '🎰', 'Machine'],
+                ['upgrades', '⚡', 'Upgrades'],
+                ['shop', '🎟️', 'Spins'],
+                ['ranks', '🏆', 'Rollers'],
+              ] as const
+            ).map(([key, icon, label]) => (
+              <button
+                key={key}
+                id={`slots-tab-${key}`}
+                type="button"
+                role="tab"
+                aria-selected={slotsTab === key}
+                className="bottom-tab-btn"
+                onClick={() => {
+                  triggerHaptic('select')
+                  setSlotsTab(key)
                 }}
               >
                 <span className="tab-icon" aria-hidden="true">

@@ -99,6 +99,7 @@ from triad_api import (
 )
 from cxp_analytics_api import cxp_analytics_router
 from clicker_api import clicker_router
+from slots_api import slots_router
 
 # Suppress Python 3.14 SyntaxWarning from anyio dependency
 warnings.filterwarnings(
@@ -161,16 +162,33 @@ async def auth_middleware(update: Update, context) -> None:
                 or message_text.startswith("/start trivia")
                 or first_cmd in ("/question", "/trivia", "/quiz", "/q", "/cancel", "/abort")
                 or message_text.startswith("/start triad")
-                or first_cmd in ("/triad", "/cards", "/duel", "/tt")
+                or message_text.startswith("/start slots")
+                or message_text.startswith("/start gamble")
+                or message_text.startswith("/start clicker")
+                or first_cmd in (
+                    "/triad",
+                    "/cards",
+                    "/duel",
+                    "/tt",
+                    "/slots",
+                    "/slot",
+                    "/spin",
+                    "/gamble",
+                    "/g",
+                    "/bet",
+                    "/clicker",
+                    "/click",
+                    "/button",
+                )
                 or in_question_flow
                 or callback_data.startswith("qconfirm_")
             ):
-                # Allow users to use the bot in DM for channel linking, trivia creation, and Symm Triad Mini App launches
+                # Allow users to use the bot in DM for channel linking, trivia creation, and Mini App game launches
                 pass
             else:
                 if update.message:
                     await update.message.reply_text(
-                        "This bot provides direct-message access for Symm Triad (/triad), linking channels (/setchannel), and submitting trivia questions (/question or /trivia)."
+                        "This bot provides direct-message access for Symm Triad (/triad), Symm Slots (/slots), CXP Clicker (/clicker), linking channels (/setchannel), and submitting trivia questions (/question or /trivia)."
                     )
                 raise ApplicationHandlerStop()
 
@@ -269,6 +287,22 @@ def main() -> None:
             "start",
             triad_start_dm_cmd,
             filters=filters.ChatType.PRIVATE & filters.Regex(r"^/start(?:@\w+)?\s+triad"),
+        )
+    )
+    application.add_handler(
+        CommandHandler(
+            "start",
+            gamble_cmd,
+            filters=filters.ChatType.PRIVATE
+            & filters.Regex(r"^/start(?:@\w+)?\s+(?:slots|gamble|spin)"),
+        )
+    )
+    application.add_handler(
+        CommandHandler(
+            "start",
+            clicker_cmd,
+            filters=filters.ChatType.PRIVATE
+            & filters.Regex(r"^/start(?:@\w+)?\s+(?:clicker|click|button)"),
         )
     )
     application.add_handler(get_config_conversation_handler())
@@ -487,6 +521,7 @@ def main() -> None:
     fastapi_app.include_router(triad_router)
     fastapi_app.include_router(cxp_analytics_router)
     fastapi_app.include_router(clicker_router)
+    fastapi_app.include_router(slots_router)
     set_ptb_application(application)
 
     @fastapi_app.get("/health")

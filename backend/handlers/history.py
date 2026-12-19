@@ -850,9 +850,12 @@ def build_cxp_history_report(
                     bucket["best_win"] = d
             elif d == 0 and sub == "push":
                 bucket["pushes"] += 1
-            elif d < 0 or sub in ("loss", "partial"):
+            elif sub not in ("upgrade_buy", "spin_buy", "skin_buy") and (
+                d < 0 or sub in ("loss", "partial")
+            ):
                 bucket["losses"] += 1
-            bucket["wagered"] += int(meta.get("bet") or abs(d))
+            if sub not in ("upgrade_buy", "spin_buy", "skin_buy"):
+                bucket["wagered"] += int(meta.get("bet") or abs(d))
         elif cat_key == "steal":
             if sub == "stole" or d > 0:
                 bucket["stole_count"] += 1
@@ -1284,7 +1287,7 @@ def render_history_chart_png(target_name: str, report: dict) -> io.BytesIO:
     row_defs = [
         ("Messages", cats["message"]),
         ("Reactions", cats["reaction"]),
-        ("Gambling", cats["gamble"]),
+        ("Symm Slots", cats["gamble"]),
         ("Stealing", cats["steal"]),
         ("Trivia", cats["trivia"]),
         ("Player Gives", cats["give"]),
@@ -1439,18 +1442,24 @@ def format_history_caption_html(target_name: str, report: dict) -> str:
         react_detail = ""
     line_reactions = f"❤️ <b>Reactions:</b> <code>{_fmt_signed(r['net'])} CXP</code>{react_detail}"
 
-    # 3. Gambling
+    # 3. Symm Slots (and legacy /gamble)
     g = cats["gamble"]
     if g["count"] > 0:
         won_str = f"+{g['gained']:,}" if g["gained"] > 0 else "0"
         lost_str = f"{g['lost']:,}" if g["lost"] < 0 else "0"
         push_suffix = f"-{g['pushes']}P" if g.get("pushes", 0) > 0 else ""
+        if g["losses"] > 0 or g.get("pushes", 0) > 0:
+            rec_str = f"{g['wins']}W-{g['losses']}L{push_suffix}"
+            loss_word = "lost/spent"
+        else:
+            rec_str = f"{g['wins']}W"
+            loss_word = "spent"
         gamble_detail = (
-            f" <i>({won_str} won / {lost_str} lost • {g['wins']}W-{g['losses']}L{push_suffix})</i>"
+            f" <i>({won_str} won / {lost_str} {loss_word} • {rec_str})</i>"
         )
     else:
         gamble_detail = ""
-    line_gambling = f"🎰 <b>Gambling:</b> <code>{_fmt_signed(g['net'])} CXP</code>{gamble_detail}"
+    line_gambling = f"🎰 <b>Symm Slots:</b> <code>{_fmt_signed(g['net'])} CXP</code>{gamble_detail}"
 
     # 4. Stealing
     s = cats["steal"]

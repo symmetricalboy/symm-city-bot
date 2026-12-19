@@ -516,3 +516,221 @@ export interface ClickerBootstrapPayload {
   catalog: ClickerCatalog
   leaderboard: ClickerLeaderboardEntry[]
 }
+
+// -------------------------------------------------------------------
+// SYMM SLOTS TYPES
+// -------------------------------------------------------------------
+export type SlotSymbolKey =
+  | 'cherry'
+  | 'coin'
+  | 'clover'
+  | 'bell'
+  | 'energy'
+  | 'vault'
+  | 'diamond'
+  | 'seven'
+
+export type SlotUpgradeTrackKey = 'regen' | 'bank' | 'juice' | 'luck' | 'raid'
+
+export type SlotWinTier = 'miss' | 'win' | 'big' | 'mega' | 'raid' | 'jackpot'
+
+export interface SlotSymbolDef {
+  index: number
+  key: SlotSymbolKey
+  name: string
+  tier: 'common' | 'uncommon' | 'special' | 'rare' | 'jackpot'
+  accent: string
+  three_mult: number
+  pair_mult: number
+  special: 'free_spins' | 'vault_raid' | 'jackpot' | null
+  free_spins_base?: number
+  desc: string
+}
+
+export interface SlotPaylineDef {
+  index: number
+  name: string
+  color: string
+  cells: [number, number][]
+}
+
+export interface SlotUpgradeTier {
+  level: number
+  name: string
+  value_label: string
+  cost: number
+  spins?: number
+  interval_min?: number
+  capacity?: number
+  mult?: number
+  align_chance?: number
+  luck_ratio?: number
+}
+
+export interface SlotUpgradeTrackDef {
+  key: SlotUpgradeTrackKey
+  name: string
+  icon: string
+  unit: string
+  description: string
+  tiers: SlotUpgradeTier[]
+}
+
+export interface SlotSpinPackDef {
+  key: 'sip_10' | 'sixpack_30' | 'barrel_75'
+  name: string
+  spins: number
+  cost_cxp: number
+  badge: string
+  popular?: boolean
+  tagline: string
+}
+
+export interface SlotCabinetSkinDef {
+  key: string
+  name: string
+  cost: number
+  badge: string
+  frame_grad: string
+  accent_color: string
+  glow_color: string
+  reel_tint: string
+  tagline: string
+}
+
+export interface SlotMilestoneDef {
+  key: string
+  name: string
+  icon: string
+  desc: string
+  reward_cxp: number
+  reward_spins: number
+}
+
+export interface SlotHypeState {
+  stage_number: number
+  chest_name: string
+  points: number
+  target: number
+  reward_cxp: number
+  reward_spins: number
+}
+
+export interface SlotRaidSafeView {
+  index: number
+  opened: boolean
+  cxp: number | null
+  tier: 'standard' | 'gold' | 'mega' | null
+}
+
+export interface SlotPendingRaidView {
+  multiplier: number
+  picks_left: number
+  total_won: number
+  safes: SlotRaidSafeView[]
+}
+
+export interface SlotPlayerState {
+  user_id: number
+  cxp: number
+  level: number
+  spins: number
+  bank_capacity: number
+  regen_batch: number
+  regen_interval_min: number
+  regen_interval_sec: number
+  next_drop_sec: number
+  base_spin_cxp: number
+  effective_spin_cxp: number
+  juice_mult: number
+  raid_mult: number
+  regen_level: number
+  bank_level: number
+  juice_level: number
+  luck_level: number
+  raid_level: number
+  hype: SlotHypeState
+  pending_raid: SlotPendingRaidView | null
+  daily_drop_available: boolean
+  equipped_skin: string
+  unlocked_skins: string[]
+  claimed_milestones: string[]
+  total_pulls: number
+  total_spins_spent: number
+  total_wins: number
+  total_jackpots: number
+  total_raids: number
+  biggest_win_cxp: number
+  total_won_cxp: number
+  total_spent_cxp: number
+  server_ts: number
+}
+
+export interface SlotWinningLine {
+  line_index: number
+  line_name: string
+  color: string
+  symbol_key: SlotSymbolKey
+  symbol_name: string
+  match_count: 2 | 3
+  cells: [number, number][]
+  multiplier: number
+  cxp_payout: number
+  free_spins: number
+  triggers_raid: boolean
+}
+
+export interface SlotHypeChestReward {
+  stage_number: number
+  chest_name: string
+  cxp: number
+  free_spins: number
+}
+
+export interface SlotSpinOutcome {
+  multiplier: number
+  stake_value_cxp: number
+  grid: SlotSymbolKey[][]
+  winning_lines: SlotWinningLine[]
+  total_multiplier: number
+  payout_cxp: number
+  free_spins_won: number
+  triggers_raid: boolean
+  jackpots_hit: number
+  reel3_tease: boolean
+  hype_gained: number
+  win_tier: SlotWinTier
+  hype_chests: SlotHypeChestReward[]
+}
+
+export interface SlotLeaderboardEntry {
+  rank: number
+  user_id: number
+  display_name: string
+  total_pulls: number
+  total_spins_spent: number
+  total_wins: number
+  total_jackpots: number
+  total_raids: number
+  biggest_win_cxp: number
+  total_won_cxp: number
+  equipped_skin: string
+  level: number
+}
+
+export interface SlotCatalog {
+  symbols: SlotSymbolDef[]
+  paylines: SlotPaylineDef[]
+  multi_options: number[]
+  upgrades: Record<SlotUpgradeTrackKey, SlotUpgradeTrackDef>
+  spin_packs: SlotSpinPackDef[]
+  skins: SlotCabinetSkinDef[]
+  milestones: SlotMilestoneDef[]
+}
+
+export interface SlotBootstrapPayload {
+  ok: boolean
+  state: SlotPlayerState
+  catalog: SlotCatalog
+  leaderboard: SlotLeaderboardEntry[]
+}

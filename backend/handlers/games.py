@@ -10,6 +10,7 @@ from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     Update,
+    WebAppInfo,
 )
 from telegram.constants import ParseMode
 from telegram.warnings import PTBUserWarning
@@ -38,40 +39,6 @@ logger = logging.getLogger(__name__)
 ) = range(5)
 
 ANSWER_ALLOWED_RE = re.compile(r"^[a-zA-Z0-9 ]+$")
-
-# Slot machine symbols: (emoji, 3-of-a-kind multiplier, label)
-SLOT_SYMBOLS = [
-    ("🍒", 1.5, "Cherries"),
-    ("🍋", 1.75, "Lemons"),
-    ("🍊", 2.0, "Oranges"),
-    ("🍇", 2.5, "Grapes"),
-    ("🔔", 3.5, "Bells"),
-    ("🍀", 5.0, "Clovers"),
-    ("💎", 9.0, "Diamonds"),
-    ("7️⃣", 16.0, "Jackpot Sevens"),
-]
-
-# Adjacent 2-of-a-kind multipliers on ANY of the 5 paylines (3 rows + 2 diagonals)
-LINE_PAIR_MULTIPLIERS = {
-    0: 1.0,   # 🍒🍒 (push on single pair; profit when stacked)
-    1: 0.2,   # 🍋🍋 (partial save; stacks across lines)
-    2: 0.2,   # 🍊🍊 (partial save; stacks across lines)
-    3: 0.4,   # 🍇🍇 (partial save; stacks across lines)
-    4: 0.6,   # 🔔🔔 (60% save; stacks to push/profit)
-    5: 1.0,   # 🍀🍀 (push on single pair; profit when stacked)
-    6: 1.2,   # 💎💎
-    7: 1.6,   # 7️⃣7️⃣
-}
-
-# Non-adjacent ("split") 2-of-a-kind multipliers (col 1 == col 3, e.g. 🍊 │ 🍒 │ 🍊): 50% of adjacent pair
-LINE_SPLIT_PAIR_MULTIPLIERS = {
-    sym_idx: round(mult * 0.5, 4)
-    for sym_idx, mult in LINE_PAIR_MULTIPLIERS.items()
-}
-
-SLOT_BASE_WEIGHTS = [13.0, 19.8, 18.8, 16.4, 13.8, 9.3, 5.4, 3.5]
-SLOT_HIGH_WEIGHTS = [14.8, 18.0, 17.0, 15.8, 14.1, 10.1, 6.1, 4.1]
-SLOT_ALIGN_WEIGHTS = [34.0, 25.5, 18.8, 11.4, 5.6, 2.7, 1.3, 0.7]
 
 
 def _get_bot_owner_id() -> int | None:
@@ -238,385 +205,109 @@ async def _maybe_announce_level_up(
 
 
 # =====================================================================
-# 1. SLOT MACHINE (/gamble)
+# 1. SYMM SLOTS MINI APP LAUNCHER (/slots, /gamble, /g, /bet, /slot, /spin)
 # =====================================================================
 
 
-def spin_slot_machine(bet: int) -> dict:
-    """
-    Spin a 3-reel x 3-row slot machine with 5 equal paylines (Top, Middle, Bottom rows + 2 Diagonals).
-    All winning paylines stack for multiple payouts, and higher bets unlock better symbol & alignment odds.
-    """
-    luck = min(1.0, math.log10(max(1, bet)) / 4.0)
-    weights = [
-        base + (high - base) * luck
-        for base, high in zip(SLOT_BASE_WEIGHTS, SLOT_HIGH_WEIGHTS)
-    ]
-
-    # Spin 3 reels x 3 rows; allow up to 2 of the same symbol per reel (so multi-line row+diagonal
-    # 3-of-a-kinds can hit together) while disallowing confusing vertical 3-of-a-kinds in one column.
-    reels: list[list[int]] = []
-    for _ in range(3):
-        while True:
-            col = random.choices(range(len(SLOT_SYMBOLS)), weights=weights, k=3)
-            if not (col[0] == col[1] == col[2]):
-                reels.append(col)
-                break
-
-    # Bet-correlated single/multi-line alignment luck across any of the 5 paylines
-    line_coords = [
-        [(0, 0), (1, 0), (2, 0)],  # Top Row
-        [(0, 1), (1, 1), (2, 1)],  # Middle Row
-        [(0, 2), (1, 2), (2, 2)],  # Bottom Row
-        [(0, 0), (1, 1), (2, 2)],  # Diagonal ↘
-        [(0, 2), (1, 1), (2, 0)],  # Diagonal ↗
-    ]
-    if random.random() < (0.001 + 0.008 * luck):
-        num_lines = 2 if random.random() < (0.08 + 0.12 * luck) else 1
-        sym = random.choices(range(len(SLOT_SYMBOLS)), weights=SLOT_ALIGN_WEIGHTS, k=1)[0]
-        chosen_lines = random.sample(line_coords, k=num_lines)
-        forced_cells = {(c, r) for coords in chosen_lines for c, r in coords}
-        for c, r in forced_cells:
-            reels[c][r] = sym
-        # If placing sym formed a vertical 3-in-a-column, nudge an off-payline row in that column
-        # instead of reverting the forced winning payline.
-        for c in range(3):
-            if reels[c][0] == reels[c][1] == reels[c][2]:
-                off_rows = [r for r in range(3) if (c, r) not in forced_cells]
-                if off_rows:
-                    r_off = random.choice(off_rows)
-                    alt_syms = [s for s in range(len(SLOT_SYMBOLS)) if s != sym]
-                    alt_weights = [weights[s] for s in alt_syms]
-                    reels[c][r_off] = random.choices(alt_syms, weights=alt_weights, k=1)[0]
-
-    # Convert reels[col][row] -> grid[row][col]
-    grid_idx = [[reels[col][row] for col in range(3)] for row in range(3)]
-    grid_emoji = [[SLOT_SYMBOLS[idx][0] for idx in row] for row in grid_idx]
-
-    paylines = [
-        ("Top Row", [grid_idx[0][0], grid_idx[0][1], grid_idx[0][2]]),
-        ("Middle Row", [grid_idx[1][0], grid_idx[1][1], grid_idx[1][2]]),
-        ("Bottom Row", [grid_idx[2][0], grid_idx[2][1], grid_idx[2][2]]),
-        ("Diagonal ↘", [grid_idx[0][0], grid_idx[1][1], grid_idx[2][2]]),
-        ("Diagonal ↗", [grid_idx[2][0], grid_idx[1][1], grid_idx[0][2]]),
-    ]
-
-    winning_lines = []
-    total_multiplier = 0.0
-
-    for line_name, line_syms in paylines:
-        if line_syms[0] == line_syms[1] == line_syms[2]:
-            sym_idx = line_syms[0]
-            emoji, mult, _ = SLOT_SYMBOLS[sym_idx]
-            total_multiplier += mult
-            winning_lines.append((line_name, f"{emoji} {emoji} {emoji}", mult))
-        else:
-            pair_sym = (
-                line_syms[0]
-                if line_syms[0] == line_syms[1]
-                else (line_syms[1] if line_syms[1] == line_syms[2] else None)
-            )
-            if pair_sym is not None and pair_sym in LINE_PAIR_MULTIPLIERS:
-                emoji = SLOT_SYMBOLS[pair_sym][0]
-                pair_mult = LINE_PAIR_MULTIPLIERS[pair_sym]
-                total_multiplier += pair_mult
-                winning_lines.append((f"{line_name} Pair", f"{emoji} {emoji}", pair_mult))
-            elif line_syms[0] == line_syms[2] and line_syms[0] in LINE_SPLIT_PAIR_MULTIPLIERS:
-                split_sym = line_syms[0]
-                emoji = SLOT_SYMBOLS[split_sym][0]
-                split_mult = LINE_SPLIT_PAIR_MULTIPLIERS[split_sym]
-                total_multiplier += split_mult
-                winning_lines.append((f"{line_name} Split Pair", f"{emoji} · {emoji}", split_mult))
-
-    total_multiplier = round(total_multiplier, 4)
-    if total_multiplier <= 0:
-        payout = 0
-    elif abs(total_multiplier - 1.0) < 1e-9:
-        payout = bet
-    elif total_multiplier > 1.0:
-        payout = max(bet + 1, int(math.ceil(bet * total_multiplier)))
-    else:
-        # Guarantee at least 1 CXP returned whenever any pair hits (even on a 1 CXP bet)
-        if bet == 1:
-            payout = 1
-        else:
-            payout = max(1, min(bet - 1, int(round(bet * total_multiplier))))
-
-    return {
-        "grid": grid_emoji,
-        "winning_lines": winning_lines,
-        "total_multiplier": total_multiplier,
-        "payout": payout,
-        "luck": luck,
-    }
-
-
-def _format_multiplier(mult: float) -> str:
-    return f"{int(mult)}x" if mult == int(mult) else f"{mult:g}x"
+def _build_slots_group_url(bot_username: str | None) -> str:
+    uname = (bot_username or "symmcitybot").lstrip("@")
+    short_name = (os.getenv("MINI_APP_SHORT_NAME") or "").strip().strip("/")
+    if short_name:
+        return f"https://t.me/{uname}/{short_name}?startapp=slots"
+    return f"https://t.me/{uname}?startapp=slots"
 
 
 async def gamble_cmd(update: Update, context: CallbackContext):
-    """Member command: /gamble <amount>. Bet CXP on the slot machine."""
+    """Launch the Symm Slots Mini App (with live Spin Bank status) in Group Chat or Private DM."""
     if not update.effective_chat or not update.message:
         return
 
+    from slots_api import get_user_slots_summary_for_bot
+    from triad_api import build_mini_app_launch_url
+
+    bot_uname = (context.bot.username or "symmcitybot").lstrip("@")
+
     if update.effective_chat.type == "private":
-        await update.message.reply_text(
-            "🎰 Please use `/gamble <amount>` inside the group chat!",
-            parse_mode=ParseMode.MARKDOWN,
+        u = update.effective_user
+        actor_id = u.id if u else None
+        actor_name = (
+            (u.first_name + (f" {u.last_name}" if u.last_name else ""))
+            if u
+            else "Member"
         )
-        return
+        actor_uname = getattr(u, "username", None) if u else None
+    else:
+        config = await db.get_config()
+        main_group_id = config.get("main_group_id") if config else None
+        if not main_group_id or update.effective_chat.id != main_group_id:
+            return
+        actor_id, actor_name, user_obj, is_unlinked_channel = await _resolve_group_actor(
+            update
+        )
+        actor_uname = getattr(user_obj, "username", None) if user_obj else None
+        if is_unlinked_channel:
+            actor_id = None
 
-    config = await db.get_config()
-    main_group_id = config.get("main_group_id") if config else None
-    if not main_group_id or update.effective_chat.id != main_group_id:
-        return
+    bank_line = ""
+    if actor_id and actor_id > 0:
+        summary = await get_user_slots_summary_for_bot(
+            actor_id, actor_name or f"User {actor_id}", actor_uname
+        )
+        if summary:
+            spins = summary["spins"]
+            cap = summary["bank_capacity"]
+            batch = summary["regen_batch"]
+            nxt = summary["next_drop_sec"]
+            if spins >= cap:
+                timer_note = "BANK FULL!" if spins == cap else "OVERCHARGED!"
+            else:
+                mins = nxt // 60
+                secs = nxt % 60
+                timer_note = f"+{batch} Spins in {mins}m {secs:02d}s"
+            bank_line = (
+                f"\n🎟️ <b>{html.escape(actor_name)}'s Spin Bank:</b> "
+                f"<code>{spins} / {cap} Spins</code> <i>({timer_note})</i>\n"
+            )
 
-    thread_id = update.message.message_thread_id
-    actor_id, actor_name, user_obj, is_unlinked_channel = await _resolve_group_actor(
-        update
+    text = (
+        "🎰 <b>Symm Slots — Arcade Slot Machine</b>\n"
+        f"{bank_line}\n"
+        "• <b>Free-Bet Spins:</b> Zero CXP bet cost — every <code>1×</code> spin plays as a <b>100 CXP</b> stake!\n"
+        "• <b>Multi-Spin Gears:</b> Rip <code>1×</code> to <code>25×</code> pulls with custom neon icons, synth audio &amp; Reel 3 suspense\n"
+        "• <b>Bonus Features:</b> Hit ⚡ <b>Spin Capsules</b> for Free Spins, 🐷 <b>Piggy Vaults</b> for 3-Hammer Vault Raids, &amp; fill the <b>Hype Frenzy Bar</b>\n"
+        "• <b>Upgrades &amp; Refills:</b> Level up your Spin Generator, Spin Bank, Reel Juice, Luck &amp; grab Thirsty Spin Packs!"
     )
-    if not actor_id:
-        return
 
-    if is_unlinked_channel:
-        bot_username = context.bot.username
-        keyboard = InlineKeyboardMarkup(
+    if update.effective_chat.type == "private":
+        base = build_mini_app_launch_url(match_id=None)
+        sep = "&" if "?" in base else "?"
+        kb = InlineKeyboardMarkup(
             [
                 [
                     InlineKeyboardButton(
-                        "🔗 Link Channel",
-                        url=f"https://t.me/{bot_username}?start=setchannel",
+                        "🎰 Spin Symm Slots",
+                        web_app=WebAppInfo(url=f"{base}{sep}startapp=slots"),
                     )
                 ]
             ]
         )
         await update.message.reply_text(
-            "⚠️ Please link your channel to your user account first before gambling CXP.",
-            reply_markup=keyboard,
-        )
-        return
-
-    if actor_id < 0:
-        await context.bot.send_message(
-            chat_id=update.effective_chat.id,
-            message_thread_id=thread_id,
-            text="⚠️ Anonymous group admins don't have a personal CXP balance — please switch to your personal account (or a linked channel) to gamble!",
-        )
-        return
-
-    if not context.args:
-        help_text = (
-            "🎰 <b>symm.city Slot Machine</b>\n\n"
-            "<b>Usage:</b> <code>/gamble &lt;amount|all&gt;</code> (e.g. <code>/gamble 50</code> — 1-hour cooldown)\n"
-            "<i>All 3 horizontal rows &amp; both diagonals pay out — and multiple winning lines stack! "
-            "Higher bets unlock better symbol odds &amp; multi-line luck!</i>\n\n"
-            "<b>3-in-a-Row Paytable (Any Row or Diagonal):</b>\n"
-            "🍒 <code>1.5x</code>  •  🍋 <code>1.75x</code>  •  🍊 <code>2x</code>  •  🍇 <code>2.5x</code>\n"
-            "🔔 <code>3.5x</code>  •  🍀 <code>5x</code>  •  💎 <code>9x</code>  •  7️⃣ <code>16x</code>\n\n"
-            "<b>Adjacent Pair Paytable (Any Row or Diagonal):</b>\n"
-            "🍋 <code>0.2x</code>  •  🍊 <code>0.2x</code>  •  🍇 <code>0.4x</code>  •  🔔 <code>0.6x</code>\n"
-            "🍒 <code>1x</code>  •  🍀 <code>1x</code>  •  💎 <code>1.2x</code>  •  7️⃣ <code>1.6x</code>\n"
-            "<i>Split pairs (<code>X │ · │ X</code>) on any row or diagonal also pay <b>50%</b> of the pair rate!</i>"
-        )
-        await context.bot.send_message(
-            chat_id=update.effective_chat.id,
-            message_thread_id=thread_id,
-            text=help_text,
+            text,
             parse_mode=ParseMode.HTML,
+            reply_markup=kb,
         )
         return
 
-    safe_name = html.escape(actor_name)
-    cooldown_rem = await db.get_gamble_cooldown_remaining(actor_id)
-    if cooldown_rem > 0:
-        minutes = int(cooldown_rem // 60)
-        seconds = int(cooldown_rem % 60)
-        await context.bot.send_message(
-            chat_id=update.effective_chat.id,
-            message_thread_id=thread_id,
-            text=f"⏳ <b>{safe_name}</b>, you are on cooldown! Please wait <code>{minutes}m {seconds}s</code> before spinning the slots again.",
-            parse_mode=ParseMode.HTML,
-        )
-        return
-
-    raw_arg = context.args[0].strip().lower()
-    if raw_arg in ("all", "max"):
-        user_data = await db.get_user(actor_id)
-        bet = (user_data.get("cxp") or 0) if user_data else 0
-        if bet <= 0:
-            if bet < 0:
-                err_msg = (
-                    f"❌ You cannot gamble, <b>{safe_name}</b> — your balance is currently negative "
-                    f"(<code>{bet:,} CXP</code>), and you need at least <code>1 CXP</code> available to place a bet."
-                )
-            else:
-                err_msg = (
-                    f"❌ You cannot gamble, <b>{safe_name}</b> — you currently have <code>0 CXP</code>, "
-                    f"and you need at least <code>1 CXP</code> available to place a bet."
-                )
-            await context.bot.send_message(
-                chat_id=update.effective_chat.id,
-                message_thread_id=thread_id,
-                text=err_msg,
-                parse_mode=ParseMode.HTML,
-            )
-            return
-    else:
-        bet = _parse_signed_int_amount(raw_arg)
-        if bet is None:
-            await context.bot.send_message(
-                chat_id=update.effective_chat.id,
-                message_thread_id=thread_id,
-                text="❌ Invalid bet amount! Please enter a whole number of CXP (at least <code>1</code>), e.g. <code>/gamble 50</code>.",
-                parse_mode=ParseMode.HTML,
-            )
-            return
-        if bet < 1:
-            await context.bot.send_message(
-                chat_id=update.effective_chat.id,
-                message_thread_id=thread_id,
-                text=f"❌ You cannot bet <code>{bet:,} CXP</code> — your bet must be at least <code>1 CXP</code>! Example: <code>/gamble 50</code>",
-                parse_mode=ParseMode.HTML,
-            )
-            return
-
-    spin = spin_slot_machine(bet)
-    settlement = await db.place_bet_and_settle(
-        actor_id,
-        bet,
-        spin["payout"],
-        spin_meta={
-            "multiplier": round(spin["total_multiplier"], 4),
-            "winning_lines": len(spin["winning_lines"]),
-        },
+    kb = InlineKeyboardMarkup(
+        [[InlineKeyboardButton("🎰 Spin Symm Slots", url=_build_slots_group_url(bot_uname))]]
     )
-
-    if not settlement.get("ok"):
-        if settlement.get("reason") == "cooldown":
-            rem = settlement.get("remaining_seconds", 0)
-            minutes = int(rem // 60)
-            seconds = int(rem % 60)
-            await context.bot.send_message(
-                chat_id=update.effective_chat.id,
-                message_thread_id=thread_id,
-                text=f"⏳ <b>{safe_name}</b>, you are on cooldown! Please wait <code>{minutes}m {seconds}s</code> before spinning the slots again.",
-                parse_mode=ParseMode.HTML,
-            )
-        elif settlement.get("reason") == "insufficient_cxp":
-            cur_cxp = settlement.get("current_cxp", 0)
-            if cur_cxp < 0:
-                err_msg = (
-                    f"❌ You cannot bet <code>{bet:,} CXP</code>, <b>{safe_name}</b> — "
-                    f"your balance is currently negative (<code>{cur_cxp:,} CXP</code>), so you have no CXP available to gamble."
-                )
-            elif cur_cxp == 0:
-                err_msg = (
-                    f"❌ You cannot bet <code>{bet:,} CXP</code>, <b>{safe_name}</b> — "
-                    f"you currently have <code>0 CXP</code> available to gamble."
-                )
-            else:
-                err_msg = (
-                    f"❌ You cannot bet <code>{bet:,} CXP</code>, <b>{safe_name}</b> — "
-                    f"you only have <code>{cur_cxp:,} CXP</code> available."
-                )
-            await context.bot.send_message(
-                chat_id=update.effective_chat.id,
-                message_thread_id=thread_id,
-                text=err_msg,
-                parse_mode=ParseMode.HTML,
-            )
-        else:
-            await context.bot.send_message(
-                chat_id=update.effective_chat.id,
-                message_thread_id=thread_id,
-                text="❌ Could not process your bet right now. Please try again.",
-            )
-        return
-
-    grid = spin["grid"]
-    winning_lines = spin["winning_lines"]
-    payout = spin["payout"]
-    net_delta = settlement["net_delta"]
-    old_cxp = settlement["old_cxp"]
-    new_cxp = settlement["new_cxp"]
-
-    grid_display = (
-        f"{grid[0][0]} │ {grid[0][1]} │ {grid[0][2]}\n"
-        f"{grid[1][0]} │ {grid[1][1]} │ {grid[1][2]}\n"
-        f"{grid[2][0]} │ {grid[2][1]} │ {grid[2][2]}"
-    )
-
-    if payout > 0:
-        lines_summary = "\n".join(
-            f"✨ <b>{line_name}:</b> {icons} (<code>{_format_multiplier(mult)}</code>)"
-            for line_name, icons, mult in winning_lines
-        )
-        total_mult_str = _format_multiplier(round(spin["total_multiplier"], 4))
-        multi_note = (
-            f"🔥 <b>Combined Multiplier:</b> <code>{total_mult_str}</code> ({len(winning_lines)} winning lines!)\n"
-            if len(winning_lines) >= 2
-            else ""
-        )
-
-        if net_delta > 0:
-            if spin["total_multiplier"] >= 14.0:
-                header = "🚨 <b>JACKPOT!! SYMM SLOTS</b> 🚨"
-            elif len(winning_lines) >= 2:
-                header = f"🎰 <b>SYMM SLOTS — {len(winning_lines)}x MULTI-LINE WIN!</b> 🎰"
-            else:
-                header = "🎰 <b>SYMM SLOTS — WINNER!</b> 🎰"
-            outcome_line = (
-                f"🏆 <b>Payout:</b> <code>{payout:,} CXP</code> (Net: <code>+{net_delta:,} CXP</code>)\n"
-            )
-        elif net_delta == 0:
-            header = (
-                f"🎰 <b>SYMM SLOTS — {len(winning_lines)}x MULTI-LINE PUSH!</b> 🎰"
-                if len(winning_lines) >= 2
-                else "🎰 <b>SYMM SLOTS — PUSH!</b> 🎰"
-            )
-            outcome_line = (
-                f"🔄 <b>Push!</b> Bet returned: <code>{payout:,} CXP</code> (Net: <code>0 CXP</code>)\n"
-            )
-        else:
-            header = "🎰 <b>SYMM SLOTS — PARTIAL SAVE!</b> 🎰"
-            outcome_line = (
-                f"🛟 <b>Partial Return:</b> <code>{payout:,} CXP</code> (Net: <code>{net_delta:,} CXP</code>)\n"
-            )
-
-        msg = (
-            f"{header}\n"
-            f"👤 <b>{safe_name}</b> bet <code>{bet:,} CXP</code>\n"
-            f"━━━━━━━━━\n"
-            f"{grid_display}\n"
-            f"━━━━━━━━━\n"
-            f"{lines_summary}\n\n"
-            f"{multi_note}"
-            f"{outcome_line}"
-            f"💰 <b>Balance:</b> <code>{new_cxp:,} CXP</code>"
-        )
-    else:
-        msg = (
-            f"🎰 <b>SYMM SLOTS</b> 🎰\n"
-            f"👤 <b>{safe_name}</b> bet <code>{bet:,} CXP</code>\n"
-            f"━━━━━━━━━\n"
-            f"{grid_display}\n"
-            f"━━━━━━━━━\n"
-            f"💸 <b>No match!</b> Lost <code>{bet:,} CXP</code>.\n"
-            f"💰 <b>Balance:</b> <code>{new_cxp:,} CXP</code>"
-        )
-
     await context.bot.send_message(
         chat_id=update.effective_chat.id,
-        message_thread_id=thread_id,
-        text=msg,
+        message_thread_id=update.message.message_thread_id,
+        text=text,
         parse_mode=ParseMode.HTML,
+        reply_markup=kb,
     )
-
-    if net_delta > 0:
-        await _maybe_announce_level_up(
-            context, actor_id, old_cxp, new_cxp, fallback_user_obj=user_obj
-        )
 
 
 # =====================================================================

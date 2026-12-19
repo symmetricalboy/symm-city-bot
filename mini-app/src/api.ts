@@ -10,6 +10,12 @@ import type {
   CxpLeaderboardMetric,
   CxpLeaderboardPayload,
   OwnedCard,
+  SlotBootstrapPayload,
+  SlotLeaderboardEntry,
+  SlotMilestoneDef,
+  SlotPlayerState,
+  SlotSpinOutcome,
+  SlotUpgradeTrackKey,
   TriadMatch,
 } from './types'
 
@@ -46,6 +52,7 @@ export function extractStartParam(): string {
   return (
     window.Telegram?.WebApp?.initDataUnsafe?.start_param ||
     params.get('tgWebAppStartParam') ||
+    params.get('startapp') ||
     ''
   )
     .trim()
@@ -303,6 +310,92 @@ export const clickerApi = {
     }>('/api/clicker/cosmetic', {
       method: 'POST',
       body: JSON.stringify({ kind, item_key: itemKey }),
+    }),
+}
+
+export const slotsApi = {
+  state: () => requestJson<SlotBootstrapPayload>('/api/slots/state'),
+
+  spin: (multiplier: number) =>
+    requestJson<{
+      ok: boolean
+      spin: SlotSpinOutcome
+      new_milestones: SlotMilestoneDef[]
+      state: SlotPlayerState
+    }>('/api/slots/spin', {
+      method: 'POST',
+      body: JSON.stringify({ multiplier }),
+    }),
+
+  raid: (vaultIndex: number) =>
+    requestJson<{
+      ok: boolean
+      picked: Array<{
+        index: number
+        cxp: number
+        tier: 'standard' | 'gold' | 'mega'
+      }>
+      raid_completed: boolean
+      total_raid_cxp: number
+      missed_safes: Array<{
+        index: number
+        cxp: number
+        tier: 'standard' | 'gold' | 'mega'
+      }>
+      new_milestones: SlotMilestoneDef[]
+      state: SlotPlayerState
+    }>('/api/slots/raid', {
+      method: 'POST',
+      body: JSON.stringify({ vault_index: vaultIndex }),
+    }),
+
+  upgrade: (track: SlotUpgradeTrackKey) =>
+    requestJson<{
+      ok: boolean
+      upgraded_track: SlotUpgradeTrackKey
+      new_level: number
+      tier_name: string
+      cost_cxp: number
+      bonus_spins: number
+      state: SlotPlayerState
+      leaderboard: SlotLeaderboardEntry[]
+    }>('/api/slots/upgrade', {
+      method: 'POST',
+      body: JSON.stringify({ track }),
+    }),
+
+  buySpins: (packKey: 'sip_10' | 'sixpack_30' | 'barrel_75') =>
+    requestJson<{
+      ok: boolean
+      pack_key: string
+      pack_name: string
+      spins_added: number
+      cost_cxp: number
+      state: SlotPlayerState
+    }>('/api/slots/buy-spins', {
+      method: 'POST',
+      body: JSON.stringify({ pack_key: packKey }),
+    }),
+
+  dailyDrop: () =>
+    requestJson<{
+      ok: boolean
+      spins_added: number
+      state: SlotPlayerState
+    }>('/api/slots/daily-drop', {
+      method: 'POST',
+    }),
+
+  skin: (skinKey: string) =>
+    requestJson<{
+      ok: boolean
+      purchased: boolean
+      cost_cxp: number
+      state: SlotPlayerState
+      leaderboard: SlotLeaderboardEntry[]
+    }>('/api/slots/skin', {
+      method: 'POST',
+      body: JSON.stringify({ skin_key: skinKey }),
     }),
 }
 
