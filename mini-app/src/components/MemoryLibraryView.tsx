@@ -94,7 +94,7 @@ export function MemoryLibraryView({
   )
   const [sortBy, setSortBy] = useState<
     'featured' | 'recent' | 'alpha' | 'random'
-  >('featured')
+  >('recent')
   const [shuffleNonce, setShuffleNonce] = useState(0)
   const [selectedSubject, setSelectedSubject] = useState<{
     name: string
@@ -286,7 +286,7 @@ export function MemoryLibraryView({
     setActiveShelf('all')
     setActiveScope('ALL')
     setSelectedSubject(null)
-    setSortBy('featured')
+    setSortBy('recent')
   }
 
   const citizensDirectory: MemoryCitizenFilterItem[] = useMemo(() => {
@@ -680,8 +680,8 @@ export function MemoryLibraryView({
               <div className="filter-scroll-row">
                 {(
                   [
-                    ['featured', 'Featured'],
                     ['recent', 'Most Recent'],
+                    ['featured', 'Top Signal'],
                     ['alpha', 'Title A–Z'],
                     ['random', 'Random Shuffle'],
                   ] as const

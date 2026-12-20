@@ -194,7 +194,7 @@ async def explore_memories(
     scope: str = Query(default="ALL", max_length=20),
     subject_user_id: int | None = Query(default=None),
     subject_name: str | None = Query(default=None, max_length=120),
-    sort: str = Query(default="featured", max_length=20),
+    sort: str = Query(default="recent", max_length=20),
     limit: int = Query(default=36, ge=1, le=80),
     offset: int = Query(default=0, ge=0, le=5000),
     _auth_user: dict = Depends(get_authenticated_user),
@@ -206,7 +206,7 @@ async def explore_memories(
     shelf_key = shelf if shelf in SHELF_BY_KEY else "all"
     shelf_cats = SHELF_BY_KEY[shelf_key]["categories"]
     norm_scope = scope.upper() if scope.upper() in {"ALL", "COMMUNITY", "USER"} else "ALL"
-    norm_sort = sort.lower() if sort.lower() in {"featured", "recent", "alpha", "random"} else "featured"
+    norm_sort = sort.lower() if sort.lower() in {"featured", "recent", "alpha", "random"} else "recent"
 
     async with db.pool.acquire() as conn:
         # 1. Global archive telemetry & per-category counts
