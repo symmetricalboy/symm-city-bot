@@ -2678,32 +2678,14 @@ class Database:
                             "cxp": cur_cxp,
                         }
                     if cost_cxp > 0:
-                        new_cxp = cur_cxp - cost_cxp
-                        await conn.execute(
-                            "UPDATE users SET cxp = $2 WHERE user_id = $1",
+                        _, new_cxp = await self._adjust_cxp_in_tx(
+                            conn,
                             int(user_id),
-                            new_cxp,
-                        )
-                        await conn.execute(
-                            """
-                            INSERT INTO user_daily_cxp (user_id, date, delta_cxp)
-                            VALUES ($1, $2, $3)
-                            ON CONFLICT (user_id, date)
-                            DO UPDATE SET delta_cxp = user_daily_cxp.delta_cxp + EXCLUDED.delta_cxp
-                            """,
-                            int(user_id),
+                            -int(cost_cxp),
                             utc_date,
-                            -int(cost_cxp),
-                        )
-                        await conn.execute(
-                            """
-                            INSERT INTO cxp_history (user_id, delta_cxp, balance_after, category, sub_type, metadata)
-                            VALUES ($1, $2, $3, 'curio', 'app_bg_buy', $4::jsonb)
-                            """,
-                            int(user_id),
-                            -int(cost_cxp),
-                            new_cxp,
-                            json.dumps({"bg_key": bg_key}),
+                            category="curio",
+                            sub_type="app_bg_buy",
+                            metadata={"bg_key": bg_key, "cost_cxp": int(cost_cxp)},
                         )
                     unlocked.append(bg_key)
                     purchased = True
