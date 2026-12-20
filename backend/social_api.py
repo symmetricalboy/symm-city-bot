@@ -660,6 +660,7 @@ async def get_user_profile(
                 f"@{(u_dict.get('username') or '').strip().lstrip('@')}" if u_dict.get("username") else "",
                 (u_dict.get("username") or "").strip().lstrip("@"),
                 canonical_name,
+                *known_aliases,
             ]
             if s and len(s) >= 2
         }
@@ -670,7 +671,8 @@ async def get_user_profile(
                     SELECT COUNT(*)::int
                     FROM memory_documents md
                     WHERE md.subject_user_id = $1
-                       OR (md.subject_user_id IS NULL AND LOWER(TRIM(md.subject_name)) = ANY($2::text[]))
+                       OR ((md.subject_user_id IS NULL OR md.subject_user_id <= 0)
+                           AND LOWER(TRIM(md.subject_name)) = ANY($2::text[]))
                     """,
                     uid,
                     list(candidate_subject_names),

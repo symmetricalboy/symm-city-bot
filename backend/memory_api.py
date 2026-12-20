@@ -280,40 +280,76 @@ async def explore_memories(
         ]
 
         # 3. Searchable Citizens Filter Directory (users with associated memories or profiles)
-        citizen_rows = await conn.fetch(
-            """
-            SELECT
-                u.user_id,
-                COALESCE(NULLIF(TRIM(u.display_name), ''), ump.canonical_name, 'Citizen') AS display_name,
-                COALESCE(u.username, ump.username) AS username,
-                ump.canonical_name,
-                COUNT(md.id)::int AS memory_count
-            FROM users u
-            LEFT JOIN channel_links cl ON u.user_id = cl.channel_id
-            LEFT JOIN user_memory_profiles ump ON ump.user_id = u.user_id
-            LEFT JOIN memory_documents md ON md.subject_user_id = u.user_id
-            WHERE cl.channel_id IS NULL
-              AND (u.is_blacklisted IS NULL OR u.is_blacklisted = FALSE)
-              AND u.user_id > 0
-              AND u.user_id NOT IN (777000, 136817688, 1087968824)
-            GROUP BY u.user_id, u.display_name, u.username, ump.canonical_name, ump.username, u.cxp
-            HAVING COUNT(md.id) > 0 OR ump.user_id IS NOT NULL OR COALESCE(u.cxp, 0) > 0
-            ORDER BY COUNT(md.id) DESC, COALESCE(u.cxp, 0) DESC, display_name ASC
-            LIMIT 150
-            """
-        )
-        citizens_payload = []
-        for cr in citizen_rows:
-            c_dn = str(cr["display_name"] or "").strip()
-            c_un = str(cr["username"] or "").strip().lstrip("@")
-            citizens_payload.append(
-                {
-                    "user_id": int(cr["user_id"]),
-                    "display_name": c_dn or (f"@{c_un}" if c_un else f"User {cr['user_id']}"),
-                    "username": c_un or None,
-                    "memory_count": int(cr["memory_count"] or 0),
-                }
+        citizens_payload: list[dict[str, Any]] = []
+        try:
+            citizen_rows = await conn.fetch(
+                """
+                WITH direct_counts AS (
+                    SELECT subject_user_id AS user_id, COUNT(*)::int AS cnt
+                    FROM memory_documents
+                    WHERE subject_user_id IS NOT NULL AND subject_user_id > 0
+                    GROUP BY subject_user_id
+                ),
+                name_counts AS (
+                    SELECT LOWER(TRIM(subject_name)) AS norm_name, COUNT(*)::int AS cnt
+                    FROM memory_documents
+                    WHERE (subject_user_id IS NULL OR subject_user_id <= 0)
+                      AND subject_name IS NOT NULL
+                      AND TRIM(subject_name) <> ''
+                    GROUP BY LOWER(TRIM(subject_name))
+                )
+                SELECT
+                    u.user_id,
+                    COALESCE(NULLIF(TRIM(u.display_name), ''), ump.canonical_name, 'Citizen') AS display_name,
+                    COALESCE(u.username, ump.username) AS username,
+                    (
+                        COALESCE(dc.cnt, 0)
+                        + COALESCE(nc_disp.cnt, 0)
+                        + CASE
+                            WHEN ump.canonical_name IS NOT NULL
+                                 AND LOWER(TRIM(ump.canonical_name)) <> LOWER(TRIM(COALESCE(u.display_name, '')))
+                            THEN COALESCE(nc_canon.cnt, 0)
+                            ELSE 0
+                          END
+                    )::int AS memory_count
+                FROM users u
+                LEFT JOIN channel_links cl ON u.user_id = cl.channel_id
+                LEFT JOIN user_memory_profiles ump ON ump.user_id = u.user_id
+                LEFT JOIN direct_counts dc ON dc.user_id = u.user_id
+                LEFT JOIN name_counts nc_disp
+                  ON NULLIF(LOWER(TRIM(u.display_name)), '') IS NOT NULL
+                 AND nc_disp.norm_name = LOWER(TRIM(u.display_name))
+                LEFT JOIN name_counts nc_canon
+                  ON NULLIF(LOWER(TRIM(ump.canonical_name)), '') IS NOT NULL
+                 AND nc_canon.norm_name = LOWER(TRIM(ump.canonical_name))
+                WHERE cl.channel_id IS NULL
+                  AND (u.is_blacklisted IS NULL OR u.is_blacklisted = FALSE)
+                  AND u.user_id > 0
+                  AND u.user_id NOT IN (777000, 136817688, 1087968824)
+                  AND (
+                      COALESCE(dc.cnt, 0) > 0
+                      OR COALESCE(nc_disp.cnt, 0) > 0
+                      OR COALESCE(nc_canon.cnt, 0) > 0
+                      OR ump.user_id IS NOT NULL
+                      OR COALESCE(u.cxp, 0) > 0
+                  )
+                ORDER BY memory_count DESC, COALESCE(u.cxp, 0) DESC, display_name ASC
+                LIMIT 150
+                """
             )
+            for cr in citizen_rows:
+                c_dn = str(cr["display_name"] or "").strip()
+                c_un = str(cr["username"] or "").strip().lstrip("@")
+                citizens_payload.append(
+                    {
+                        "user_id": int(cr["user_id"]),
+                        "display_name": c_dn or (f"@{c_un}" if c_un else f"User {cr['user_id']}"),
+                        "username": c_un or None,
+                        "memory_count": int(cr["memory_count"] or 0),
+                    }
+                )
+        except Exception as cit_err:
+            logger.warning("Failed to build citizens filter list in /api/memories/explore: %s", cit_err)
 
         # 4. Build dynamic WHERE filters & multi-signal search ranking for `memory_documents`
         where_clauses: list[str] = ["TRUE"]
@@ -338,7 +374,7 @@ async def explore_memories(
                 target_uid = int(subject_user_id)
                 u_aliases_row = await conn.fetchrow(
                     """
-                    SELECT u.display_name, u.username, ump.canonical_name
+                    SELECT u.display_name, u.username, ump.canonical_name, ump.known_aliases
                     FROM users u
                     LEFT JOIN user_memory_profiles ump ON ump.user_id = u.user_id
                     WHERE u.user_id = $1
@@ -347,12 +383,14 @@ async def explore_memories(
                 )
                 alias_names: list[str] = []
                 if u_aliases_row:
-                    for raw_alias in (
+                    raw_candidates = [
                         u_aliases_row["display_name"],
                         u_aliases_row["canonical_name"],
                         u_aliases_row["username"],
                         f"@{str(u_aliases_row['username']).lstrip('@')}" if u_aliases_row["username"] else None,
-                    ):
+                        *_parse_json_list(u_aliases_row["known_aliases"]),
+                    ]
+                    for raw_alias in raw_candidates:
                         cleaned_alias = str(raw_alias or "").strip().lower()
                         if len(cleaned_alias) >= 2 and cleaned_alias not in alias_names:
                             alias_names.append(cleaned_alias)
@@ -360,7 +398,7 @@ async def explore_memories(
                 if alias_names:
                     p_aliases = _add_param(alias_names)
                     where_clauses.append(
-                        f"(md.subject_user_id = {p_suid} OR (md.subject_user_id IS NULL AND LOWER(TRIM(md.subject_name)) = ANY({p_aliases}::text[])))"
+                        f"(md.subject_user_id = {p_suid} OR ((md.subject_user_id IS NULL OR md.subject_user_id <= 0) AND LOWER(TRIM(md.subject_name)) = ANY({p_aliases}::text[])))"
                     )
                 else:
                     where_clauses.append(f"md.subject_user_id = {p_suid}")

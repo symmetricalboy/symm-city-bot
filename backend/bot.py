@@ -512,7 +512,7 @@ def main() -> None:
     # We need a FastAPI application to serve the bot webhooks & Symm Triad Mini App API
     from fastapi import FastAPI, Request, Response
     from fastapi.middleware.cors import CORSMiddleware
-    from fastapi.responses import RedirectResponse
+    from fastapi.responses import JSONResponse, RedirectResponse
     import uvicorn
 
     fastapi_app = FastAPI(title="symm.city bot & Symm Triad API")
@@ -537,6 +537,14 @@ def main() -> None:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @fastapi_app.exception_handler(Exception)
+    async def unhandled_api_exception_handler(request: Request, exc: Exception):
+        logger.exception("Unhandled API exception on %s %s: %s", request.method, request.url.path, exc)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "Server error while processing request."},
+        )
     fastapi_app.include_router(oidc_auth_router)
     fastapi_app.include_router(triad_router)
     fastapi_app.include_router(cxp_analytics_router)
