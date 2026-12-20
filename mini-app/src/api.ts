@@ -19,6 +19,9 @@ import type {
   CxpHistoryPayload,
   CxpLeaderboardMetric,
   CxpLeaderboardPayload,
+  DonateCheckoutPayload,
+  DonateStatusPayload,
+  DonateVerifyPayload,
   GameLeaderboardsPayload,
   GiftShopBootstrapPayload,
   MemoryExplorePayload,
@@ -690,6 +693,25 @@ export const socialApi = {
     }>('/api/social/titles/select', {
       method: 'POST',
       body: JSON.stringify({ title_key: titleKey }),
+    }),
+}
+
+export const donateApi = {
+  status: () => requestJson<DonateStatusPayload>('/api/donate/status'),
+
+  checkout: (amountUsd: number, returnOrigin?: string) =>
+    requestJson<DonateCheckoutPayload>('/api/donate/checkout', {
+      method: 'POST',
+      body: JSON.stringify({
+        amount_usd: amountUsd,
+        return_origin: returnOrigin ?? window.location.origin,
+      }),
+    }),
+
+  verify: (sessionId: string) =>
+    requestJson<DonateVerifyPayload>('/api/donate/verify', {
+      method: 'POST',
+      body: JSON.stringify({ session_id: sessionId }),
     }),
 }
 

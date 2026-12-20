@@ -1882,3 +1882,44 @@ export interface BuildStatePayload {
   raid_logs: BuildRaidLog[]
   leaderboard: BuildLeaderboardRow[]
 }
+
+export interface DonationHistoryItem {
+  session_id: string
+  amount_usd: number
+  cxp_reward: number
+  livemode: boolean
+  completed_at: string | null
+}
+
+export interface DonateStatusPayload {
+  ok: boolean
+  configured: boolean
+  livemode: boolean
+  publishable_key: string
+  cxp_per_dollar: number
+  min_usd: number
+  max_usd: number
+  total_usd: number
+  total_cxp: number
+  donation_count: number
+  recent: DonationHistoryItem[]
+}
+
+export interface DonateCheckoutPayload {
+  ok: boolean
+  session_id: string
+  checkout_url: string
+  amount_usd: number
+  cxp_reward: number
+  livemode: boolean
+}
+
+export interface DonateVerifyPayload {
+  ok: boolean
+  paid: boolean
+  already_completed: boolean
+  status: string
+  amount_usd: number
+  cxp_reward: number
+  new_cxp: number | null
+}

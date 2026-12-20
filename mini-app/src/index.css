@@ -10161,3 +10161,128 @@ html[data-motion-paused='true'] .cyber-bg-stage > div,
 html[data-motion-paused='true'] .bg-preview-stage > div {
   animation: none !important;
 }
+
+/* Store Donate Tab (Stripe Checkout) */
+.donate-panel-card {
+  display: grid;
+  gap: 0.95rem;
+  max-inline-size: 38rem;
+  margin-inline: auto;
+}
+
+.donate-status-banner {
+  padding: 0.72rem 0.9rem;
+  border-radius: 0.78rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--elevated-bg));
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.donate-pending-box {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.95rem;
+  border-radius: 0.85rem;
+  border: 1px dashed color-mix(in srgb, var(--gold-color) 55%, transparent);
+  background: color-mix(in srgb, var(--gold-color) 8%, var(--elevated-bg));
+}
+
+.donate-presets-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+@media (max-width: 480px) {
+  .donate-presets-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.donate-input-group {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.donate-dollar-field {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 0.85rem;
+  border: 1px solid var(--card-border);
+  background: var(--elevated-bg);
+}
+
+.donate-dollar-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.donate-dollar-prefix {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.donate-dollar-input {
+  flex: 1;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 1.2rem;
+  font-weight: 700;
+  padding: 0.45rem 0.2rem;
+}
+
+.donate-dollar-suffix {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--muted-text);
+}
+
+.donate-reward-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.8rem 1rem;
+  border-radius: 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--gold-color) 42%, transparent);
+  background: color-mix(in srgb, var(--gold-color) 10%, var(--elevated-bg));
+}
+
+.donate-reward-amount {
+  font-size: 1.15rem;
+  color: var(--gold-color);
+}
+
+.donate-checkout-btn {
+  min-block-size: 2.9rem;
+  font-size: 0.96rem;
+}
+
+.donate-history-section {
+  display: grid;
+  gap: 0.7rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--card-border);
+}
+
+.donate-history-list {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.donate-history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--card-border);
+  background: var(--elevated-bg);
+}

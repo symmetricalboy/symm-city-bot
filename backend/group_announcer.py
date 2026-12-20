@@ -393,3 +393,24 @@ async def announce_prestige_milestone(
         button_label=button_label,
         start_param=start_param,
     )
+
+
+async def announce_stripe_donation(
+    *,
+    display_name: str,
+    amount_usd: int,
+    cxp_reward: int,
+    livemode: bool = True,
+) -> None:
+    safe_name = html.escape(display_name)
+    mode_tag = "" if livemode else " <i>(Test Mode)</i>"
+    text = (
+        f"💚 <b>COMMUNITY SUPPORTER!</b>{mode_tag}\n\n"
+        f"Huge thanks to <b>{safe_name}</b> for donating <b>${amount_usd:,}</b> to support <b>symm.city</b>! "
+        f"As a thank-you gift, they received <code>+{cxp_reward:,} CXP</code>! ✨"
+    )
+    await send_group_event_announcement(
+        text,
+        button_label="💚 Visit Store",
+        start_param="donate",
+    )

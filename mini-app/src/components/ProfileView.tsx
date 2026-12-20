@@ -31,7 +31,9 @@ interface ProfileViewProps {
   targetUserId: number
   onSelectTargetUser: (userId: number) => void
   onSendCurioGift: (recipientUserId: number) => void
-  onOpenStoreTab: (tab: 'gifts' | 'colors' | 'backgrounds' | 'titles') => void
+  onOpenStoreTab: (
+    tab: 'gifts' | 'colors' | 'backgrounds' | 'titles' | 'donate',
+  ) => void
   onTargetedSteal: (targetUserId: number) => void
   onCompareGraph: (userIds: number[]) => void
   onExploreUserMemories: (opts: {

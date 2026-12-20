@@ -849,6 +849,9 @@ def _describe_cxp_activity_row(
 
     if cat == "message":
         return "Group chat message"
+    if cat == "donation":
+        amt = metadata.get("amount_usd")
+        return f"Community Donation thank-you gift (${amt})" if amt else "Community Donation thank-you gift"
     if cat == "ai_chat":
         if metadata.get("generated_image"):
             return "AI Chat bonus (image studio)"

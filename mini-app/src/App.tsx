@@ -259,8 +259,13 @@ function getInitialAppView(): AppView {
     sp === 'themes' ||
     sp === 'colors' ||
     sp === 'backgrounds' ||
-    sp === 'titles'
+    sp === 'titles' ||
+    sp === 'donate'
   ) {
+    return 'shop'
+  }
+  const donateParam = new URLSearchParams(window.location.search).get('donate')
+  if (donateParam === 'success' || donateParam === 'cancelled') {
     return 'shop'
   }
   if (
@@ -302,6 +307,10 @@ function getInitialStatsTab(): StatsSubTab {
 
 function getInitialShopTab(): GiftShopSubTab {
   const sp = extractStartParam()
+  const donateParam = new URLSearchParams(window.location.search).get('donate')
+  if (donateParam === 'success' || donateParam === 'cancelled' || sp === 'donate') {
+    return 'donate'
+  }
   if (sp === 'themes' || sp === 'colors') return 'colors'
   if (sp === 'backgrounds') return 'backgrounds'
   if (sp === 'titles') return 'titles'
@@ -1553,6 +1562,14 @@ export function App() {
                 label: 'Titles',
                 active: shopTab === 'titles',
                 onSelect: () => setShopTab('titles'),
+              },
+              {
+                key: 'donate',
+                id: 'shop-tab-donate',
+                icon: 'cxp-coin',
+                label: 'Donate',
+                active: shopTab === 'donate',
+                onSelect: () => setShopTab('donate'),
               },
             ]
           : appView === 'triad'

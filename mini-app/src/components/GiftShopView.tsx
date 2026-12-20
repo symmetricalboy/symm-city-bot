@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { socialApi } from '../api'
+import { donateApi, socialApi } from '../api'
 import { triggerHaptic } from '../telegram'
 import {
   applyAppBackgroundToDocument,
@@ -16,13 +16,19 @@ import type {
   CitizenTitlesPayload,
   CurioCatalogItem,
   CurioColorVariant,
+  DonateStatusPayload,
   GiftShopBootstrapPayload,
 } from '../types'
 import { CurioArtIcon } from './CurioArtIcon'
 import { CyberBackgroundCanvas } from './CyberBackgroundCanvas'
 import { CyberIcon } from './CyberIcon'
 
-export type GiftShopSubTab = 'gifts' | 'colors' | 'backgrounds' | 'titles'
+export type GiftShopSubTab =
+  | 'gifts'
+  | 'colors'
+  | 'backgrounds'
+  | 'titles'
+  | 'donate'
 
 interface GiftShopViewProps {
   activePage: GiftShopSubTab
@@ -78,6 +84,7 @@ export function GiftShopView({
   const searchInputId = useId()
   const giftNoteInputId = useId()
   const titleSearchId = useId()
+  const donateAmountId = useId()
 
   const [boot, setBoot] = useState<GiftShopBootstrapPayload | null>(null)
   const [loading, setLoading] = useState(true)
@@ -100,6 +107,18 @@ export function GiftShopView({
   const [titleTierFilter, setTitleTierFilter] = useState<string>('ALL')
   const [titleSearch, setTitleSearch] = useState('')
   const [busyTitleKey, setBusyTitleKey] = useState<string | null>(null)
+
+  // Donate tab state (Stripe Checkout — 10,000 CXP per $1 USD)
+  const [donateStatus, setDonateStatus] = useState<DonateStatusPayload | null>(null)
+  const [donateLoading, setDonateLoading] = useState(false)
+  const [donateAmountStr, setDonateAmountStr] = useState('5')
+  const [donateBusy, setDonateBusy] = useState(false)
+  const [pendingSessionId, setPendingSessionId] = useState<string | null>(null)
+  const [verifyingSession, setVerifyingSession] = useState(false)
+  const [donateBanner, setDonateBanner] = useState<{
+    kind: 'success' | 'info' | 'error'
+    text: string
+  } | null>(null)
 
   // Buy / Gift Modal (<dialog>)
   const [selectedCurio, setSelectedCurio] = useState<CurioCatalogItem | null>(
@@ -157,6 +176,151 @@ export function GiftShopView({
       void loadTitles()
     }
   }, [activePage, titlesData, titlesLoading, loadTitles])
+
+  const loadDonateStatus = useCallback(async () => {
+    setDonateLoading(true)
+    try {
+      const res = await donateApi.status()
+      setDonateStatus(res)
+    } catch (e) {
+      setDonateBanner({
+        kind: 'error',
+        text: e instanceof Error ? e.message : 'Could not load donation info.',
+      })
+    } finally {
+      setDonateLoading(false)
+    }
+  }, [])
+
+  const verifyDonationSession = useCallback(
+    async (sessionId: string, silentIfUnpaid = false) => {
+      if (!sessionId || verifyingSession) return
+      setVerifyingSession(true)
+      try {
+        const res = await donateApi.verify(sessionId)
+        if (res.paid) {
+          setPendingSessionId(null)
+          if (typeof res.new_cxp === 'number') {
+            setBoot((prev) => (prev ? { ...prev, cxp: res.new_cxp! } : prev))
+            onLiveCxpChange(res.new_cxp)
+          }
+          triggerHaptic('heavy')
+          const msg = res.already_completed
+            ? `Donation of $${res.amount_usd.toLocaleString()} confirmed (+${res.cxp_reward.toLocaleString()} CXP already credited)!`
+            : `Thank you for donating $${res.amount_usd.toLocaleString()}! +${res.cxp_reward.toLocaleString()} CXP gifted to your balance!`
+          setDonateBanner({ kind: 'success', text: msg })
+          onShowToast(msg)
+          void loadDonateStatus()
+        } else if (!silentIfUnpaid) {
+          setDonateBanner({
+            kind: 'info',
+            text: 'Payment is not marked paid yet. Complete checkout in your browser, then tap Verify Payment.',
+          })
+        }
+      } catch (e) {
+        if (!silentIfUnpaid) {
+          triggerHaptic('error')
+          setDonateBanner({
+            kind: 'error',
+            text:
+              e instanceof Error
+                ? e.message
+                : 'Could not verify Stripe payment.',
+          })
+        }
+      } finally {
+        setVerifyingSession(false)
+      }
+    },
+    [verifyingSession, onLiveCxpChange, onShowToast, loadDonateStatus],
+  )
+
+  useEffect(() => {
+    if (activePage === 'donate' && !donateStatus && !donateLoading) {
+      void loadDonateStatus()
+    }
+  }, [activePage, donateStatus, donateLoading, loadDonateStatus])
+
+  // Auto-verify returning from Stripe Checkout (?donate=success&session_id=...)
+  useEffect(() => {
+    if (activePage !== 'donate') return
+    const params = new URLSearchParams(window.location.search)
+    const donateFlag = params.get('donate')
+    const sessionId = params.get('session_id')
+    if (!donateFlag) return
+    // Clean URL params immediately so refreshes don't re-trigger
+    params.delete('donate')
+    params.delete('session_id')
+    const cleanQuery = params.toString()
+    const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`
+    window.history.replaceState({}, '', cleanUrl)
+
+    if (donateFlag === 'success' && sessionId) {
+      void verifyDonationSession(sessionId, false)
+    } else if (donateFlag === 'cancelled') {
+      setDonateBanner({
+        kind: 'info',
+        text: 'Stripe checkout was cancelled. No charge was made.',
+      })
+    }
+  }, [activePage, verifyDonationSession])
+
+  // Auto-verify when returning to Telegram Mini App after external Stripe checkout
+  useEffect(() => {
+    if (!pendingSessionId) return
+    const onVisible = () => {
+      if (!document.hidden) {
+        void verifyDonationSession(pendingSessionId, true)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [pendingSessionId, verifyDonationSession])
+
+  const parsedDonateUsd = useMemo(() => {
+    const clean = donateAmountStr.replace(/[^0-9]/g, '')
+    if (!clean) return 0
+    const n = Number.parseInt(clean, 10)
+    return Number.isFinite(n) ? n : 0
+  }, [donateAmountStr])
+
+  const cxpPerDollar = donateStatus?.cxp_per_dollar ?? 10_000
+  const minDonateUsd = donateStatus?.min_usd ?? 1
+  const maxDonateUsd = donateStatus?.max_usd ?? 1000
+  const isValidDonateAmount =
+    parsedDonateUsd >= minDonateUsd && parsedDonateUsd <= maxDonateUsd
+  const previewDonateCxp = isValidDonateAmount
+    ? parsedDonateUsd * cxpPerDollar
+    : 0
+
+  const handleStartStripeCheckout = async () => {
+    if (donateBusy || !isValidDonateAmount) return
+    setDonateBusy(true)
+    setDonateBanner(null)
+    try {
+      const res = await donateApi.checkout(parsedDonateUsd, window.location.origin)
+      triggerHaptic('medium')
+      setPendingSessionId(res.session_id)
+      const tg = window.Telegram?.WebApp
+      if (tg?.initData && tg?.openLink) {
+        tg.openLink(res.checkout_url)
+        setDonateBanner({
+          kind: 'info',
+          text: `Opened Stripe Checkout ($${res.amount_usd.toLocaleString()}) in your browser. Once finished, return here and tap Verify Payment to receive +${res.cxp_reward.toLocaleString()} CXP!`,
+        })
+      } else {
+        window.location.assign(res.checkout_url)
+      }
+    } catch (e) {
+      triggerHaptic('error')
+      const msg =
+        e instanceof Error ? e.message : 'Could not start Stripe checkout.'
+      setDonateBanner({ kind: 'error', text: msg })
+      onShowToast(msg)
+    } finally {
+      setDonateBusy(false)
+    }
+  }
 
   // Live preview color while browsing the Colors tab; revert on leave
   useEffect(() => {
@@ -1030,6 +1194,196 @@ export function GiftShopView({
                       </article>
                     )
                   })}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
+
+      {/* ================= PAGE 5: DONATE VIA STRIPE (10,000 CXP / $1 USD) ================= */}
+      <div
+        role="tabpanel"
+        aria-labelledby="shop-tab-donate"
+        hidden={activePage !== 'donate'}
+      >
+        {activePage === 'donate' && (
+          <div className="tab-panel-inner cyber-view-enter">
+            <section className="panel-card cyber-bracket-card donate-panel-card">
+              <div className="row-between">
+                <div>
+                  <h2 className="section-heading icon-inline-row">
+                    <CyberIcon name="cxp-coin" size={20} />
+                    <span>Support symm.city</span>
+                  </h2>
+                  <p className="tiny-hint">
+                    Donate any whole US dollar amount via Stripe Checkout. As a
+                    thank-you gift, you receive{' '}
+                    <strong>{cxpPerDollar.toLocaleString()} CXP per $1</strong>{' '}
+                    credited straight to your balance!
+                  </p>
+                </div>
+                {donateStatus && !donateStatus.livemode && (
+                  <span className="pill-badge">Test Mode</span>
+                )}
+              </div>
+
+              {donateBanner && (
+                <div
+                  className={
+                    donateBanner.kind === 'error'
+                      ? 'error-note icon-inline-row'
+                      : 'donate-status-banner icon-inline-row'
+                  }
+                >
+                  <CyberIcon
+                    name={
+                      donateBanner.kind === 'error'
+                        ? 'warning'
+                        : donateBanner.kind === 'success'
+                          ? 'check'
+                          : 'info'
+                    }
+                    size={16}
+                  />
+                  <span>{donateBanner.text}</span>
+                </div>
+              )}
+
+              {pendingSessionId && (
+                <div className="donate-pending-box">
+                  <div className="tiny-hint">
+                    Completed checkout in your browser? Tap below to confirm and
+                    claim your CXP gift right away.
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-primary btn-wide btn-with-icon"
+                    disabled={verifyingSession}
+                    onClick={() =>
+                      void verifyDonationSession(pendingSessionId, false)
+                    }
+                  >
+                    <CyberIcon name="refresh" size={15} />
+                    <span>
+                      {verifyingSession
+                        ? 'Verifying with Stripe...'
+                        : 'Verify Completed Payment'}
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              <div className="donate-presets-row" role="group" aria-label="Preset dollar amounts">
+                {[1, 5, 10, 25, 50, 100].map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    className={`mini-filter-btn ${parsedDonateUsd === amt ? 'active' : ''}`}
+                    onClick={() => {
+                      triggerHaptic('select')
+                      setDonateAmountStr(String(amt))
+                    }}
+                  >
+                    ${amt}
+                  </button>
+                ))}
+              </div>
+
+              <div className="donate-input-group">
+                <label htmlFor={donateAmountId} className="control-group-label">
+                  Donation Amount (whole US dollars, ${minDonateUsd}–$
+                  {maxDonateUsd.toLocaleString()})
+                </label>
+                <div className="donate-dollar-field">
+                  <span className="donate-dollar-prefix" aria-hidden="true">
+                    $
+                  </span>
+                  <input
+                    id={donateAmountId}
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    className="text-search-input donate-dollar-input"
+                    placeholder="5"
+                    value={donateAmountStr}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 4)
+                      setDonateAmountStr(digits)
+                    }}
+                  />
+                  <span className="donate-dollar-suffix">USD</span>
+                </div>
+              </div>
+
+              <div className="donate-reward-preview">
+                <span className="tiny-hint">Thank-You Gift Reward</span>
+                <strong className="donate-reward-amount icon-inline-row">
+                  <CyberIcon name="cxp-coin" size={18} />
+                  <span>
+                    {isValidDonateAmount
+                      ? `+${previewDonateCxp.toLocaleString()} CXP`
+                      : `Enter $${minDonateUsd}–$${maxDonateUsd.toLocaleString()}`}
+                  </span>
+                </strong>
+              </div>
+
+              <button
+                type="button"
+                className="btn-primary btn-wide btn-with-icon donate-checkout-btn"
+                disabled={
+                  donateBusy ||
+                  !isValidDonateAmount ||
+                  (donateStatus !== null && !donateStatus.configured)
+                }
+                onClick={() => void handleStartStripeCheckout()}
+              >
+                <CyberIcon name="external-link" size={16} />
+                <span>
+                  {donateBusy
+                    ? 'Starting Stripe Checkout...'
+                    : donateStatus && !donateStatus.configured
+                      ? 'Stripe Not Configured'
+                      : isValidDonateAmount
+                        ? `Donate $${parsedDonateUsd.toLocaleString()} with Stripe`
+                        : 'Enter a Whole Dollar Amount'}
+                </span>
+              </button>
+
+              {donateStatus && donateStatus.donation_count > 0 && (
+                <div className="donate-history-section">
+                  <div className="economy-pulse-grid">
+                    <div className="pulse-tile">
+                      <span className="pulse-lbl">Your Total Donated</span>
+                      <strong>${donateStatus.total_usd.toLocaleString()}</strong>
+                    </div>
+                    <div className="pulse-tile">
+                      <span className="pulse-lbl">CXP Gifted</span>
+                      <strong>
+                        +{donateStatus.total_cxp.toLocaleString()}
+                      </strong>
+                    </div>
+                  </div>
+                  <div className="donate-history-list">
+                    {donateStatus.recent.map((item) => (
+                      <div key={item.session_id} className="donate-history-row">
+                        <div>
+                          <strong>${item.amount_usd.toLocaleString()} USD</strong>
+                          <span className="tiny-hint">
+                            {' '}
+                            &bull;{' '}
+                            {item.completed_at
+                              ? new Date(item.completed_at).toLocaleDateString()
+                              : 'Completed'}
+                            {!item.livemode ? ' (Test)' : ''}
+                          </span>
+                        </div>
+                        <span className="pill-badge">
+                          +{item.cxp_reward.toLocaleString()} CXP
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </section>

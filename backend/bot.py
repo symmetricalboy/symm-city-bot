@@ -103,6 +103,7 @@ from triad_api import (
 from cxp_analytics_api import cxp_analytics_router
 from clicker_api import clicker_router
 from build_api import router as build_router
+from donate_api import donate_router
 from group_announcer import set_announcer_application
 from memory_api import memory_router
 from oidc_auth_api import oidc_auth_router
@@ -556,6 +557,7 @@ def main() -> None:
     fastapi_app.include_router(quiz_router)
     fastapi_app.include_router(memory_router)
     fastapi_app.include_router(build_router)
+    fastapi_app.include_router(donate_router)
     set_ptb_application(application)
     set_announcer_application(application)
 

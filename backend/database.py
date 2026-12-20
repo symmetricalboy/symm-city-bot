@@ -631,6 +631,20 @@ class Database:
 
                 CREATE INDEX IF NOT EXISTS idx_build_raids_participants
                     ON build_raids (created_at DESC, attacker_id, defender_id);
+
+                CREATE TABLE IF NOT EXISTS stripe_donations (
+                    session_id VARCHAR(128) PRIMARY KEY,
+                    user_id BIGINT NOT NULL,
+                    amount_usd INTEGER NOT NULL,
+                    cxp_reward INTEGER NOT NULL,
+                    status VARCHAR(24) NOT NULL DEFAULT 'pending',
+                    livemode BOOLEAN NOT NULL DEFAULT FALSE,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    completed_at TIMESTAMPTZ
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_stripe_donations_user
+                    ON stripe_donations (user_id, created_at DESC);
                 """
             )
             await self._sync_triad_catalog(conn)
@@ -6205,6 +6219,150 @@ class Database:
                 limit,
             )
             return [dict(r) for r in rows]
+
+    # ------------------------------------------------------------------
+    # Stripe Donations (10,000 CXP Thank-You Gift per $1 USD)
+    # ------------------------------------------------------------------
+    async def create_stripe_donation(
+        self,
+        *,
+        session_id: str,
+        user_id: int,
+        amount_usd: int,
+        cxp_reward: int,
+        livemode: bool,
+    ) -> None:
+        if not self.pool:
+            return
+        async with self.pool.acquire() as conn:
+            await conn.execute(
+                """
+                INSERT INTO stripe_donations (session_id, user_id, amount_usd, cxp_reward, status, livemode)
+                VALUES ($1, $2, $3, $4, 'pending', $5)
+                ON CONFLICT (session_id) DO NOTHING
+                """,
+                session_id,
+                user_id,
+                amount_usd,
+                cxp_reward,
+                livemode,
+            )
+
+    async def complete_stripe_donation(
+        self,
+        *,
+        session_id: str,
+        user_id: int,
+        amount_usd: int,
+        cxp_reward: int,
+        livemode: bool,
+    ) -> dict[str, Any]:
+        if not self.pool:
+            raise RuntimeError("Database not initialized")
+        utc_date = datetime.now(timezone.utc).date()
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    """
+                    INSERT INTO stripe_donations (
+                        session_id, user_id, amount_usd, cxp_reward, status, livemode, completed_at
+                    )
+                    VALUES ($1, $2, $3, $4, 'completed', $5, CURRENT_TIMESTAMP)
+                    ON CONFLICT (session_id) DO UPDATE
+                    SET status = 'completed',
+                        completed_at = CURRENT_TIMESTAMP,
+                        livemode = EXCLUDED.livemode
+                    WHERE stripe_donations.status != 'completed'
+                    RETURNING session_id, user_id, amount_usd, cxp_reward
+                    """,
+                    session_id,
+                    user_id,
+                    amount_usd,
+                    cxp_reward,
+                    livemode,
+                )
+                if not row:
+                    existing = await conn.fetchrow(
+                        "SELECT amount_usd, cxp_reward FROM stripe_donations WHERE session_id = $1",
+                        session_id,
+                    )
+                    cur_cxp = await conn.fetchval(
+                        "SELECT COALESCE(cxp, 0) FROM users WHERE user_id = $1",
+                        user_id,
+                    )
+                    return {
+                        "already_completed": True,
+                        "amount_usd": int(existing["amount_usd"]) if existing else amount_usd,
+                        "cxp_reward": int(existing["cxp_reward"]) if existing else cxp_reward,
+                        "new_cxp": int(cur_cxp or 0),
+                    }
+
+                credited_usd = int(row["amount_usd"])
+                credited_cxp = int(row["cxp_reward"])
+                _, new_cxp = await self._adjust_cxp_in_tx(
+                    conn,
+                    user_id,
+                    credited_cxp,
+                    utc_date,
+                    category="donation",
+                    sub_type="stripe_donation",
+                    metadata={
+                        "session_id": session_id,
+                        "amount_usd": credited_usd,
+                        "livemode": livemode,
+                    },
+                )
+                return {
+                    "already_completed": False,
+                    "amount_usd": credited_usd,
+                    "cxp_reward": credited_cxp,
+                    "new_cxp": int(new_cxp),
+                }
+
+    async def get_user_stripe_donations(
+        self, user_id: int, limit: int = 15
+    ) -> dict[str, Any]:
+        if not self.pool:
+            return {"total_usd": 0, "total_cxp": 0, "donation_count": 0, "recent": []}
+        async with self.pool.acquire() as conn:
+            agg = await conn.fetchrow(
+                """
+                SELECT COALESCE(SUM(amount_usd), 0) AS total_usd,
+                       COALESCE(SUM(cxp_reward), 0) AS total_cxp,
+                       COUNT(*) AS donation_count
+                FROM stripe_donations
+                WHERE user_id = $1 AND status = 'completed'
+                """,
+                user_id,
+            )
+            rows = await conn.fetch(
+                """
+                SELECT session_id, amount_usd, cxp_reward, livemode, completed_at
+                FROM stripe_donations
+                WHERE user_id = $1 AND status = 'completed'
+                ORDER BY completed_at DESC NULLS LAST, created_at DESC
+                LIMIT $2
+                """,
+                user_id,
+                limit,
+            )
+            return {
+                "total_usd": int(agg["total_usd"] or 0) if agg else 0,
+                "total_cxp": int(agg["total_cxp"] or 0) if agg else 0,
+                "donation_count": int(agg["donation_count"] or 0) if agg else 0,
+                "recent": [
+                    {
+                        "session_id": r["session_id"],
+                        "amount_usd": int(r["amount_usd"]),
+                        "cxp_reward": int(r["cxp_reward"]),
+                        "livemode": bool(r["livemode"]),
+                        "completed_at": (
+                            r["completed_at"].isoformat() if r["completed_at"] else None
+                        ),
+                    }
+                    for r in rows
+                ],
+            }
 
 
 db = Database()
