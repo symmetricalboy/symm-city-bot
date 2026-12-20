@@ -882,12 +882,12 @@ export function CyberBackgroundCanvas({
         const camYaw = t * 0.28 + Math.sin(t * 0.17) * 0.6
         const camPitch = Math.sin(t * 0.23) * 0.68 + Math.cos(t * 0.11) * 0.22
         const camRoll = Math.sin(t * 0.14) * 0.35
-        // Pulls in dramatically close (1.52) then drifts out wide (3.15)
+        // Pulls in dramatically close (1.55) then drifts out wide (3.20)
         const zoomWave = 0.5 + 0.5 * Math.sin(t * 0.34 - 0.6)
-        const camDist = preview ? 2.45 : 1.55 + Math.pow(zoomWave, 1.25) * 1.65
+        const camDist = 1.55 + Math.pow(zoomWave, 1.25) * 1.65
         // Gentle orbital drift so the singularity glides organically across the viewport
-        const driftX = preview ? 0 : Math.sin(t * 0.19) * width * 0.08
-        const driftY = preview ? 0 : Math.cos(t * 0.15) * height * 0.06
+        const driftX = Math.sin(t * 0.19) * width * 0.08
+        const driftY = Math.cos(t * 0.15) * height * 0.06
         const fov = baseScale * 1.75
 
         const cyaw = Math.cos(camYaw)
