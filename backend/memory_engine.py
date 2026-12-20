@@ -10,6 +10,7 @@ import asyncio
 import html
 import json
 import logging
+import os
 import re
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
@@ -61,14 +62,24 @@ VALID_CATEGORIES = {
 }
 
 BOT_NOISE_PREFIXES = (
+    "[Mini App Event]",
     "🎰",
     "🚨 JACKPOT",
     "⏳",
     "📊 Statistics",
     "📊 CXP History",
     "🏆 ",
+    "🏅 ",
     "🎯 ",
-    "🛡️ Shield",
+    "🛡️ ",
+    "🔰 ",
+    "🪤 ",
+    "🥷 ",
+    "💚 ",
+    "🏺 ",
+    "🃏 ",
+    "🎙️ ",
+    "🌆 ",
     "🎉 ",
     "⚠️ Unlinked",
     "💝 ",
@@ -92,6 +103,9 @@ BOT_NOISE_PREFIXES = (
     "🇯🇵 [JA]",
     "🇸🇦 [AR]",
 )
+
+CURATION_INTERVAL_SECONDS = 6 * 3600
+SYMM_OWNER_USER_ID = int(os.getenv("BOT_OWNER_ID") or 6897577770)
 
 NOISE_COMMAND_RE = re.compile(
     r"^/(gamble|g|bet|slots|slot|spin|steal|s|rob|yoink|heist|mug|level|lvl|xp|cxp|stats|rank|bal|balance|me|leaderboard|lb|top|ranks|leaders|history|h|hist|chart|charts|graph|ledger|pnl|give|gift|donate|send|admingive|admingift|admindonate|adminsend|ping|status|latency|pong|checkid|uid|whois|time|tz|clock|now|settime|settz|help|commands|cmds|rules|en|es|fr|de|it|nl|pt|ru|uk|ua|el|gr|sk|tr|fa|farsi|id|hi|da|dr|ja|jp|ar|translate|tl)(\s|$|@)",
@@ -238,7 +252,7 @@ DIGESTION_RESPONSE_SCHEMA: dict[str, Any] = {
                 ],
             },
         },
-        "profile_updates": {
+        "alias_updates": {
             "type": "array",
             "items": {
                 "type": "object",
@@ -246,74 +260,145 @@ DIGESTION_RESPONSE_SCHEMA: dict[str, Any] = {
                     "user_id": {"type": "integer"},
                     "canonical_name": {"type": "string"},
                     "username": {"type": "string"},
-                    "bio_summary": {
-                        "type": "string",
-                        "description": "Updated 1-3 sentence biographical summary merging known & newly learned facts.",
-                    },
-                    "personality_and_style": {
-                        "type": "string",
-                        "description": "How this person talks, jokes, and vibes in chat.",
-                    },
-                    "new_interests": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                    },
-                    "new_facts": {
+                    "new_aliases": {
                         "type": "array",
                         "items": {"type": "string"},
                     },
                 },
-                "required": [
-                    "user_id",
-                    "canonical_name",
-                    "bio_summary",
-                    "personality_and_style",
-                    "new_interests",
-                    "new_facts",
-                ],
+                "required": ["user_id", "canonical_name", "new_aliases"],
             },
         },
     },
-    "required": ["memories", "profile_updates"],
+    "required": ["memories"],
 }
 
-DIGESTION_SYSTEM_PROMPT = """You are the long-term memory consolidation engine for the **symm.city** Telegram group chat (@symmcity / symm.city), founded by **symmetricalboy** (symm / Dylan).
+DIGESTION_SYSTEM_PROMPT = """You are the long-term memory extraction engine for the **symm.city** Telegram group chat (@symmcity / symm.city), founded by **symmetricalboy** (symm / Dylan).
 
-Analyze the chronological slice of group chat messages and extract durable, high-value memories about:
+Analyze the chronological slice of HUMAN group chat messages and extract durable, high-value memories about:
 1. **Individual Community Members (`scope = "USER"`)** — use the exact numeric `user_id` shown in the speaker tag:
-   - `USER_FACT`: Real name, age/birth year, country/city/timezone, languages spoken, job/studies, family/partner/pets, hardware/devices (phones, smartwatches, guitars, consoles, PCs), projects they build.
-   - `INTEREST`: Games, music, programming languages, AI models/tools, crypto/TON, hobbies, philosophical topics.
-   - `PREFERENCE_TASTE`: Strong likes, pet peeves/hatreds (e.g. hating Apple/ads/emails), favorite foods/media.
-   - `COMMUNICATION_STYLE`: Distinct slang, humor style (dry, chaotic, sarcastic, multilingual), banter habits.
-   - `SOCIAL_TIE`: Friendships, rivalries, playful feuds, or collaborations with other group members.
-   - `EVENT_PAST` / `EVENT_FUTURE`: Memorable life updates, launches, exams, trips, or milestones.
+   - `USER_FACT`: Real name, age/birth year, country/city/timezone, languages spoken, job/studies, family/partner/pets, hardware/devices (phones, smartwatches, guitars, consoles, PCs), creative/coding projects they build.
+   - `INTEREST`: Music, programming languages, AI models/tools, design, philosophy, hobbies, games outside symm.city.
+   - `PREFERENCE_TASTE`: Strong likes, pet peeves/hatreds, favorite foods/media/aesthetics.
+   - `COMMUNICATION_STYLE`: Distinct slang, humor style, banter habits.
+   - `SOCIAL_TIE`: Friendships, collaborations, or memorable dynamics between group members.
+   - `EVENT_PAST` / `EVENT_FUTURE`: Real-life updates, project launches, exams, trips, or milestones.
 2. **Shared Community Lore & Projects (`scope = "COMMUNITY"`, `subject_user_id = 0`)**:
-   - `COMMUNITY_LORE`: Inside jokes, legendary CXP gambling wins/wipeouts/milestones, memorable group debates, funny running gags.
-   - `PROJECT_KNOWLEDGE`: Facts discussed about Symmetris, Wristy, Ask Everything, Comail, FlappySky, Give a Thing, symm.city bot features, or member projects.
+   - `COMMUNITY_LORE`: Organic human inside jokes, memorable group debates, philosophical tangents, and running gags.
+   - `PROJECT_KNOWLEDGE`: Engineering/design facts discussed about Symmetris, Wristy, Ask Everything, Comail, FlappySky, Give a Thing, symm.city architecture, ATProto tools, or member projects.
    - `DIRECTIVE`: Explicit group instructions for how the bot should behave or remember things.
 
-RULES:
-- Ignore trivial small talk ("ok", "lol", single emojis) unless part of a notable joke or fact.
-- NEVER confuse speakers! Attribute facts strictly to the exact `user_id` who stated or owns them.
-- Do NOT extract facts from bot messages (`[BOT]`) unless capturing a legendary community event (such as a massive CXP slot win/wipeout or major milestone).
-- Give canonical, reusable `title`s (e.g. "SnotGoblin's Ibanez RGA42FM Guitar", "Amir's Life & Languages in Iran") so updates merge cleanly.
-- If a slice contains nothing worth remembering long-term, return empty arrays `{"memories": [], "profile_updates": []}`.
+STRICT ANTI-NOISE & ANTI-RECENCY RULES:
+- NEVER store memories about routine `symm.city` Mini App game outcomes, slot machine spins/jackpots/streaks, Piggy Vault raids, CXP balances, Clicker taps, Triad bot matches, heist shields/traps, or achievement unlock broadcasts! Those live in SQL game tables and DO NOT belong in long-term memory.
+- The ONLY exception for a `symm.city` game moment is if **3 or more human messages** engage in an extended, funny human conversation/debate *about* it — and even then, record the **human joke/banter** at modest importance (`4.5–6.0`), NEVER raw slot payout telemetry.
+- Do NOT extract facts from `[BOT]` or `[BOT_CONTEXT]` messages.
+- Score newly mentioned single-conversation topics conservatively (`4.5–6.5`). Reserve `7.0+` strictly for foundational biographical `USER_FACT`s, major `PROJECT_KNOWLEDGE`, or explicit `DIRECTIVE`s.
+- Give canonical, reusable `title`s (e.g. "SnotGoblin's Ibanez RGA42FM Guitar", "Amir's Life & Languages in Iran") so future mentions merge cleanly.
+- Do NOT rewrite user bios here (holistic dossiers are synthesized separately from each user's full multi-year archive). Only emit `alias_updates` if a member reveals a new real name or nickname.
+- If a slice contains only small talk or routine arcade chatter, return `{"memories": [], "alias_updates": []}`.
 """
 
+HOLISTIC_DOSSIER_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "canonical_name": {"type": "string"},
+        "known_aliases": {
+            "type": "array",
+            "items": {"type": "string"},
+        },
+        "bio_summary": {
+            "type": "string",
+            "description": "2-4 rich, timeless biographical sentences capturing who this person fundamentally is across their entire history.",
+        },
+        "personality_and_style": {
+            "type": "string",
+            "description": "1-3 vivid sentences capturing their enduring voice, humor, intellect, and conversational vibe.",
+        },
+        "interests": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "8-16 enduring high-signal passions, crafts, and interests (no symm.city slot/arcade filler).",
+        },
+        "notable_facts": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "6-14 specific, high-signal biographical facts, creations, gear, and real milestones.",
+        },
+    },
+    "required": [
+        "canonical_name",
+        "known_aliases",
+        "bio_summary",
+        "personality_and_style",
+        "interests",
+        "notable_facts",
+    ],
+}
 
-MINIAPP_DIGESTION_SYSTEM_PROMPT = """You are the long-term memory consolidation engine for the **symm.city** Telegram Mini App & community arcade (@symmcity), founded by **symmetricalboy** (symm / Dylan).
+HOLISTIC_DOSSIER_SYSTEM_PROMPT = """You are the Chief Biographer & Personality Archivist for **symm.city**.
 
-Analyze the chronological batch of notable Mini App events (Symm Triad Story Chapter clears & PvP card steals, Symm Slots 777 Jackpots & mega wins, Curio Gift Shop deliveries & rare collectibles, Reversal Trap upsets, maxed upgrades, and high-tier achievements) and extract durable, high-signal memories:
-1. **Individual Member Milestones (`scope = "USER"`, exact `subject_user_id` > 0)**:
-   - Notable game accomplishments, generosity (gifting curios), collection milestones, rivalries, or signature playstyles.
-2. **Community Arcade Lore (`scope = "COMMUNITY"`, `subject_user_id = 0`)**:
-   - Legendary jackpots, hilarious trap reversals, historic Story Campaign conquests, or gift-giving sprees worth remembering in chat banter.
+You are given the **complete stratified historical memory inventory** for one community citizen — spanning their earliest archived memories (including Bluesky history and early 2025/2026 chat roots) through the present, along with reinforcement counts (`[x2]`, `[x4]`, etc.) showing recurring themes over time.
 
-RULES:
-- Consolidate repetitive minor events into 1 clean canonical memory title per member/milestone rather than creating noisy duplicates.
-- Attribute strictly to the exact `user_id` shown in the event log.
-- If nothing in the batch warrants a durable long-term memory, return `{"memories": [], "profile_updates": []}`.
+Your task is to synthesize a **timeless, holistic, deeply insightful Citizen Dossier**:
+1. **Full-Depth Identity Over Recency**: Weight enduring passions, multi-year projects, creative work, career/studies, hardware/instruments, worldview, and recurring personality traits far above anything they happened to chat about in the last hour or day. Recent topics are tiny footnotes unless reinforced repeatedly across time.
+2. **ZERO Arcade / Slot-Machine Telemetry**: NEVER define a citizen's bio, personality, interests, or notable facts by their `symm.city` slot machine jackpots, CXP win streaks, Piggy Vault raids, heist shields, or Mini App achievement unlocks! (If the citizen is `symm` / `symmetricalboy` / Dylan, DO highlight him as the creator/architect of `symm.city`, `Symmetris`, `Wristy`, ATProto apps, electronic music, etc. — as a *creator and builder*, never as a slot-machine player!)
+3. **Specificity & Insight**: Isolate concrete, interesting details (e.g., specific instruments like an Ibanez RGA42FM, specific software/music history like FL Studio since 2005, specific philosophies on symmetry/AI/ATProto, languages spoken, real cities/timezones) rather than generic platitudes.
 """
+
+CURATOR_AUDIT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "prune_ids": {
+            "type": "array",
+            "items": {"type": "integer"},
+            "description": "IDs of memories that are pure automated symm.city Mini App game-outcome/broadcast telemetry (slot jackpots, vault raids, routine achievement unlocks, heist logs) with no enduring human biographical or project design value.",
+        },
+        "reweights": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "integer"},
+                    "new_importance": {"type": "number"},
+                },
+                "required": ["id", "new_importance"],
+            },
+        },
+    },
+    "required": ["prune_ids", "reweights"],
+}
+
+CURATOR_MERGE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "should_merge": {"type": "boolean"},
+        "is_pure_arcade_spam": {
+            "type": "boolean",
+            "description": "True ONLY if BOTH memories are pure automated symm.city slot/arcade payout/achievement broadcast spam that should be deleted outright.",
+        },
+        "merged_title": {"type": "string"},
+        "merged_category": {
+            "type": "string",
+            "enum": sorted(VALID_CATEGORIES),
+        },
+        "merged_summary": {"type": "string"},
+        "merged_content": {"type": "string"},
+        "merged_importance": {"type": "number"},
+        "merged_keywords": {
+            "type": "array",
+            "items": {"type": "string"},
+        },
+    },
+    "required": [
+        "should_merge",
+        "is_pure_arcade_spam",
+        "merged_title",
+        "merged_category",
+        "merged_summary",
+        "merged_content",
+        "merged_importance",
+        "merged_keywords",
+    ],
+}
 
 READONLY_DB_SCHEMA_SUMMARY = (
     "Public PostgreSQL tables (READ-ONLY SELECT/WITH queries only): "
@@ -662,12 +747,24 @@ def sanitize_telegram_html(raw: str) -> str:
     return text
 
 
-def is_meaningful_message_for_digestion(m: dict) -> bool:
-    """Return True if a message contains real conversation rather than automated game/command noise."""
+def is_meaningful_message_for_digestion(
+    m: dict,
+    *,
+    human_reply_counts: dict[int, int] | None = None,
+) -> bool:
+    """
+    Return True if a message contains real human conversation rather than automated
+    game/broadcast/command noise. Bot messages are excluded by default unless 3+ human
+    messages in the batch directly replied to that specific bot message!
+    """
     txt = (m.get("content") or "").strip()
     if not txt:
         return False
-    if m.get("is_bot") and txt.startswith(BOT_NOISE_PREFIXES):
+    if m.get("is_bot"):
+        mid = int(m.get("message_id") or 0)
+        replies = (human_reply_counts or {}).get(mid, 0)
+        if replies >= 3:
+            return True
         return False
     if NOISE_COMMAND_RE.match(txt):
         return False
@@ -716,22 +813,27 @@ class MemoryEngine:
                         await asyncio.sleep(1.5)
                         continue
 
-                    # 2. Check if notable Mini App activity events are ready for memory consolidation
-                    ma_stats = await db.count_undigested_mini_app_activities()
-                    ma_cnt = ma_stats["count"]
-                    ma_oldest = ma_stats["oldest_ts"]
-                    ma_age = (
-                        (datetime.now(timezone.utc) - ma_oldest).total_seconds()
-                        if ma_oldest
-                        else 0
+                    # 2. Initial v1 Memory Curation Overhaul OR Scheduled 6-Hour Curator Job
+                    cur_state = await db.get_memory_curation_state()
+                    now_utc = datetime.now(timezone.utc)
+                    last_cur = cur_state.get("last_curation_at")
+                    since_cur = (
+                        (now_utc - last_cur).total_seconds()
+                        if isinstance(last_cur, datetime)
+                        else CURATION_INTERVAL_SECONDS + 1
                     )
-                    if ma_cnt >= 10 or (ma_cnt >= 3 and ma_age >= 600):
-                        ma_ok = await self.digest_next_mini_app_activity_batch(batch_size=35)
-                        if ma_ok:
-                            await asyncio.sleep(2.0)
-                            continue
+                    if not cur_state.get("v1_done"):
+                        logger.info("Running initial v1 Memory Curator cleanup & full-history dossier rebuild...")
+                        await self.run_memory_curation_cycle(force_full_rebuild=True)
+                        await asyncio.sleep(2.0)
+                        continue
+                    elif since_cur >= CURATION_INTERVAL_SECONDS:
+                        logger.info("Running scheduled 6-hour Memory Curator maintenance pass...")
+                        await self.run_memory_curation_cycle(force_full_rebuild=False)
+                        await asyncio.sleep(2.0)
+                        continue
 
-                    # 3. Check if main_group_id has undigested messages ready to consolidate
+                    # 3. Check if main_group_id has undigested HUMAN chat messages ready to consolidate
                     config = await db.get_config()
                     main_group_id = config.get("main_group_id") if config else None
                     if main_group_id:
@@ -739,7 +841,7 @@ class MemoryEngine:
                         cnt = stats["count"]
                         oldest_ts = stats["oldest_ts"]
                         age_secs = (
-                            (datetime.now(timezone.utc) - oldest_ts).total_seconds()
+                            (now_utc - oldest_ts).total_seconds()
                             if oldest_ts
                             else 0
                         )
@@ -752,6 +854,13 @@ class MemoryEngine:
                                 continue
                             else:
                                 await asyncio.sleep(180.0)
+
+                    # 4. Refresh holistic dossiers for any citizen marked dirty after new memories settle
+                    dirty_uids = await db.get_dirty_dossier_user_ids(limit=3, force_all=False)
+                    if dirty_uids:
+                        for d_uid in dirty_uids:
+                            await self.compile_holistic_user_dossier(d_uid)
+                            await asyncio.sleep(1.0)
             except asyncio.CancelledError:
                 break
             except Exception as e:
@@ -794,10 +903,12 @@ class MemoryEngine:
         source_start_msg_id: int | None = None,
         source_end_msg_id: int | None = None,
         embed_now: bool = True,
+        source_origin: str = "chat",
+        cap_initial_importance: bool = True,
     ) -> tuple[int, int]:
-        """Persist extracted `memories` and `profile_updates` from a digestion JSON response."""
+        """Persist extracted `memories` (and lightweight `alias_updates`) without overwriting holistic bios."""
         raw_memories = parsed.get("memories") or []
-        profile_updates = parsed.get("profile_updates") or []
+        alias_updates = parsed.get("alias_updates") or []
 
         vectors: list[list[float] | None] = []
         if embed_now and raw_memories:
@@ -851,27 +962,26 @@ class MemoryEngine:
                 source_end_msg_id=source_end_msg_id,
                 embedding=vec,
                 keywords=kws,
+                source_origin=source_origin,
+                cap_initial_importance=cap_initial_importance,
             )
             if doc_id:
                 saved_docs += 1
 
-        saved_profiles = 0
-        for pu in profile_updates:
-            uid = int(pu.get("user_id") or 0)
+        saved_aliases = 0
+        for au in alias_updates:
+            uid = int(au.get("user_id") or 0)
             if uid <= 0:
                 continue
             await db.upsert_user_memory_profile(
                 user_id=uid,
-                canonical_name=pu.get("canonical_name") or f"User {uid}",
-                username=pu.get("username"),
-                bio_summary=pu.get("bio_summary"),
-                personality_and_style=pu.get("personality_and_style"),
-                interests=pu.get("new_interests") or [],
-                notable_facts=pu.get("new_facts") or [],
+                canonical_name=au.get("canonical_name") or f"User {uid}",
+                username=au.get("username"),
+                known_aliases=au.get("new_aliases") or [],
             )
-            saved_profiles += 1
+            saved_aliases += 1
 
-        return saved_docs, saved_profiles
+        return saved_docs, saved_aliases
 
     async def digest_next_batch(
         self,
@@ -894,9 +1004,22 @@ class MemoryEngine:
                 return False
 
             all_msg_ids = [int(m["message_id"]) for m in batch]
-            meaningful = [m for m in batch if is_meaningful_message_for_digestion(m)]
+            human_reply_counts: dict[int, int] = {}
+            for m in batch:
+                if not m.get("is_bot") and m.get("reply_to_message_id"):
+                    rmid = int(m["reply_to_message_id"])
+                    human_reply_counts[rmid] = human_reply_counts.get(rmid, 0) + 1
 
-            if len(meaningful) < 2:
+            meaningful = [
+                m
+                for m in batch
+                if is_meaningful_message_for_digestion(
+                    m, human_reply_counts=human_reply_counts
+                )
+            ]
+            human_only = [m for m in meaningful if not m.get("is_bot")]
+
+            if len(human_only) < 2:
                 await db.mark_messages_digested(chat_id, all_msg_ids)
                 return True
 
@@ -976,78 +1099,439 @@ class MemoryEngine:
             )
             return True
 
-    async def digest_next_mini_app_activity_batch(
-        self,
-        batch_size: int = 35,
-    ) -> bool:
+    async def compile_holistic_user_dossier(self, user_id: int) -> bool:
         """
-        Consolidate notable Mini App events (`mini_app_activity_log` where `importance >= 4`)
-        into `memory_documents`, `memory_keyword_index`, `pgvector` embeddings, and `user_memory_profiles`
-        so the AI remembers Mini App accomplishments outside group chat!
+        Synthesize a citizen's holistic Dossier (`bio_summary`, `personality_and_style`,
+        `interests`, `notable_facts`) from a stratified full-history inventory of ALL their
+        stored `memory_documents` across all time eras and categories — eliminating recency
+        bias and stripping all arcade/slot-machine telemetry.
         """
-        if not get_gemini_client() or not db.pool:
+        if not get_gemini_client() or not db.pool or user_id <= 0:
             return False
 
+        is_owner = int(user_id) == SYMM_OWNER_USER_ID
+        bundle = await db.get_stratified_memories_for_user_dossier(
+            user_id, include_owner_projects=is_owner
+        )
+        all_mems: list[dict[str, Any]] = bundle["memories"]
+        proj_mems: list[dict[str, Any]] = bundle["projects"]
+        u_row = bundle["user"]
+        p_row = bundle["existing_profile"]
+
+        if not all_mems and not proj_mems:
+            # Mark clean so we don't loop on empty users
+            if p_row:
+                await db.save_holistic_user_dossier(
+                    user_id,
+                    canonical_name=p_row.get("canonical_name") or (u_row.get("display_name") if u_row else None) or f"User {user_id}",
+                    username=p_row.get("username") or (u_row.get("username") if u_row else None),
+                    known_aliases=[],
+                    bio_summary=p_row.get("bio_summary") or "",
+                    personality_and_style=p_row.get("personality_and_style") or "",
+                    interests=[],
+                    notable_facts=[],
+                )
+            return False
+
+        # Stratified selection when a citizen has a large archive (> 96 memories)
+        total_n = len(all_mems)
+        if total_n <= 96:
+            selected_mems = list(all_mems)
+        else:
+            picked_ids: set[int] = set()
+            selected_mems = []
+
+            def _take(items: list[dict[str, Any]], cap: int):
+                for it in items:
+                    did = int(it["id"])
+                    if did not in picked_ids:
+                        picked_ids.add(did)
+                        selected_mems.append(it)
+                        if len([x for x in items if int(x["id"]) in picked_ids]) >= cap:
+                            break
+
+            # 1. Top reinforced + highest-signal entries per category
+            by_cat: dict[str, list[dict[str, Any]]] = {}
+            for m in all_mems:
+                by_cat.setdefault(str(m["category"]), []).append(m)
+            for cat_key, items in by_cat.items():
+                ranked_cat = sorted(
+                    items,
+                    key=lambda r: (
+                        float(r.get("importance_score") or 5.0)
+                        + min(2.5, (int(r.get("reinforcement_count") or 1) - 1) * 0.55)
+                    ),
+                    reverse=True,
+                )
+                cap_for_cat = 22 if cat_key in ("USER_FACT", "INTEREST", "PREFERENCE_TASTE") else 12
+                for it in ranked_cat[:cap_for_cat]:
+                    did = int(it["id"])
+                    if did not in picked_ids:
+                        picked_ids.add(did)
+                        selected_mems.append(it)
+
+            # 2. Equal chronological anchors across Early / Middle / Recent eras
+            third = max(1, total_n // 3)
+            eras = [all_mems[:third], all_mems[third : 2 * third], all_mems[2 * third :]]
+            for era_slice in eras:
+                ranked_era = sorted(
+                    era_slice,
+                    key=lambda r: (
+                        int(r.get("reinforcement_count") or 1),
+                        float(r.get("importance_score") or 5.0),
+                    ),
+                    reverse=True,
+                )
+                added = 0
+                for it in ranked_era:
+                    did = int(it["id"])
+                    if did not in picked_ids:
+                        picked_ids.add(did)
+                        selected_mems.append(it)
+                        added += 1
+                        if added >= 12:
+                            break
+
+            selected_mems.sort(key=lambda r: int(r["id"]))
+
+        # Label each memory with its chronological era & reinforcement count
+        min_id = int(all_mems[0]["id"]) if all_mems else 1
+        max_id = int(all_mems[-1]["id"]) if all_mems else 1
+        span = max(1, max_id - min_id)
+
+        grouped_lines: dict[str, list[str]] = {}
+        for m in selected_mems:
+            frac = (int(m["id"]) - min_id) / span
+            era_lbl = "Early Archive" if frac < 0.34 else ("Mid Archive" if frac < 0.68 else "Recent")
+            reinf = int(m.get("reinforcement_count") or 1)
+            reinf_tag = f" [reinforced ×{reinf}]" if reinf > 1 else ""
+            line = (
+                f"- [{era_lbl}{reinf_tag} | sig={float(m.get('importance_score') or 5.0):.1f}] "
+                f"{m['title']}: {m['summary']} ({(m.get('content') or '')[:260]})"
+            )
+            grouped_lines.setdefault(str(m["category"]), []).append(line)
+
+        if proj_mems:
+            for pm in proj_mems:
+                reinf = int(pm.get("reinforcement_count") or 1)
+                reinf_tag = f" [reinforced ×{reinf}]" if reinf > 1 else ""
+                grouped_lines.setdefault("CREATOR_PROJECTS", []).append(
+                    f"- [Creator Project{reinf_tag}] {pm['title']}: {pm['summary']} ({(pm.get('content') or '')[:220]})"
+                )
+
+        disp_name = (
+            (u_row.get("display_name") if u_row else None)
+            or (p_row.get("canonical_name") if p_row else None)
+            or f"User {user_id}"
+        )
+        uname = (
+            (u_row.get("username") if u_row else None)
+            or (p_row.get("username") if p_row else None)
+            or ""
+        )
+        loc_info = (u_row.get("location") if u_row else None) or ""
+        old_aliases = []
+        if p_row and p_row.get("known_aliases"):
+            raw_al = p_row["known_aliases"]
+            old_aliases = json.loads(raw_al) if isinstance(raw_al, str) else list(raw_al)
+
+        sections_text = []
+        for cat_name, lines in grouped_lines.items():
+            sections_text.append(f"=== {cat_name} ({len(lines)} entries) ===\n" + "\n".join(lines))
+
+        dossier_prompt = (
+            f"CITIZEN: {disp_name}"
+            + (f" (@{uname})" if uname else "")
+            + f" [user_id={user_id}]\n"
+            + (f"Known Aliases: {', '.join(str(a) for a in old_aliases)}\n" if old_aliases else "")
+            + (f"Recorded Location/Timezone: {loc_info}\n" if loc_info else "")
+            + f"Total Stored Long-Term Memories: {total_n} (showing {len(selected_mems)} stratified across full timeline)\n\n"
+            + "\n\n".join(sections_text)
+        )
+
+        try:
+            synthesized = await generate_json(
+                dossier_prompt,
+                HOLISTIC_DOSSIER_SCHEMA,
+                system_instruction=HOLISTIC_DOSSIER_SYSTEM_PROMPT,
+                thinking_level="high",
+            )
+        except Exception as exc:
+            logger.warning("Holistic dossier synthesis failed for user %d: %s", user_id, exc)
+            return False
+
+        if not isinstance(synthesized, dict) or not synthesized.get("bio_summary"):
+            return False
+
+        await db.save_holistic_user_dossier(
+            user_id,
+            canonical_name=synthesized.get("canonical_name") or disp_name,
+            username=uname or None,
+            known_aliases=synthesized.get("known_aliases") or old_aliases,
+            bio_summary=synthesized.get("bio_summary") or "",
+            personality_and_style=synthesized.get("personality_and_style") or "",
+            interests=synthesized.get("interests") or [],
+            notable_facts=synthesized.get("notable_facts") or [],
+        )
+        logger.info(
+            "Compiled holistic full-history dossier for %s (user_id=%d, %d memories).",
+            disp_name,
+            user_id,
+            total_n,
+        )
+        return True
+
+    async def run_memory_curation_cycle(self, *, force_full_rebuild: bool = False) -> dict[str, int]:
+        """
+        Scheduled & on-demand Memory Curator:
+          1. Purges automated Mini App game-telemetry / broadcast spam memories.
+          2. Audits borderline arcade/stat-mentioning memories with Gemini to prune pure telemetry
+             while preserving real project knowledge & organic multi-person community stories.
+          3. Finds `pgvector` semantic duplicate pairs (`similarity >= 0.865`) and merges them
+             into consolidated canonical entries with combined reinforcement counts.
+          4. Applies score normalization & gentle staleness decay to unreinforced one-off tangents.
+          5. Re-synthesizes holistic full-history Citizen Dossiers for dirty (or all) citizens.
+        """
+        if not get_gemini_client() or not db.pool:
+            return {"purged": 0, "audited_pruned": 0, "merged": 0, "reweighted": 0, "dossiers": 0}
+
         async with self._digest_lock:
-            batch = await db.get_undigested_mini_app_activity_batch(batch_size=batch_size)
-            if not batch:
-                return False
+            # 1. Deterministic Mini App telemetry/broadcast purge
+            purge_res = await db.purge_automated_miniapp_memories()
+            purged_n = int(purge_res.get("deleted_docs") or 0)
 
-            event_ids = [int(ev["id"]) for ev in batch]
-            actor_ids = sorted(
-                {
-                    int(uid)
-                    for ev in batch
-                    for uid in (ev.get("user_id"), ev.get("target_user_id"))
-                    if uid and int(uid) > 0
-                }
+            # 2. AI Audit of remaining arcade-keyword memories (excluding PROJECT_KNOWLEDGE & DIRECTIVE)
+            audited_pruned = 0
+            async with db.pool.acquire() as conn:
+                suspect_rows = await conn.fetch(
+                    """
+                    SELECT id, scope, subject_name, category, title, summary, content, importance_score
+                    FROM memory_documents
+                    WHERE category NOT IN ('PROJECT_KNOWLEDGE', 'DIRECTIVE')
+                      AND (
+                          title ~* '(jackpot|slot|spin|cxp|heist|steal|triad|clicker|curio|achievement|leaderboard|streak|payout|wager)'
+                          OR summary ~* '(jackpot|slot|spin|cxp|heist|steal|triad|clicker|curio|achievement|leaderboard|streak|payout|wager)'
+                      )
+                    ORDER BY id DESC
+                    LIMIT 60
+                    """
+                )
+
+            if suspect_rows:
+                audit_lines = [
+                    f"- [id={r['id']} | {r['scope']} | {r.get('subject_name') or 'symm.city'} | {r['category']} | imp={float(r['importance_score'] or 5.0):.1f}] "
+                    f"{r['title']}: {r['summary']} — {(r['content'] or '')[:220]}"
+                    for r in suspect_rows
+                ]
+                audit_prompt = (
+                    "Audit these candidate memories from symm.city:\n"
+                    "- Add `id` to `prune_ids` if the entry is primarily about `symm.city` in-app game stats, slot machine wins/jackpots/streaks, CXP balances/wagers, heist outcomes, triad matches, curio purchases, or achievement unlocks.\n"
+                    "- KEEP (do NOT prune) entries that are about building/designing software features, genuine real-life facts, or hilarious multi-person human philosophical/social banter (and if kept, lower any inflated `importance_score > 6.8` via `reweights`).\n\n"
+                    + "\n".join(audit_lines)
+                )
+                try:
+                    audit_res = await generate_json(
+                        audit_prompt,
+                        CURATOR_AUDIT_SCHEMA,
+                        system_instruction="You are a strict memory quality curator removing in-app arcade/gambling stat clutter while protecting real human biography, engineering lore, and genuine social humor.",
+                        thinking_level="medium",
+                    )
+                    if isinstance(audit_res, dict):
+                        valid_suspect_ids = {int(r["id"]) for r in suspect_rows}
+                        to_prune = [
+                            int(pid)
+                            for pid in (audit_res.get("prune_ids") or [])
+                            if int(pid) in valid_suspect_ids
+                        ]
+                        if to_prune:
+                            audited_pruned = await db.delete_memory_documents_by_ids(to_prune)
+                        reweights = audit_res.get("reweights") or []
+                        if reweights:
+                            async with db.pool.acquire() as conn:
+                                for rw in reweights:
+                                    rid = int(rw.get("id") or 0)
+                                    if rid in valid_suspect_ids and rid not in to_prune:
+                                        new_imp = max(3.5, min(8.5, float(rw.get("new_importance") or 5.5)))
+                                        await conn.execute(
+                                            "UPDATE memory_documents SET importance_score = $2 WHERE id = $1",
+                                            rid,
+                                            new_imp,
+                                        )
+                except Exception as exc:
+                    logger.warning("Curator suspect audit pass error: %s", exc)
+
+            # 3. Semantic pgvector duplicate consolidation
+            merged_n = 0
+            dup_pairs = await db.find_semantic_duplicate_pairs(
+                similarity_threshold=0.865, limit=30
             )
-            existing_profiles = await db.get_user_memory_profiles_by_ids(actor_ids)
-            profiles_block = (
-                "\n".join(
-                    _format_profile_block(existing_profiles[uid])
-                    for uid in actor_ids
-                    if uid in existing_profiles
+            consumed_ids: set[int] = set()
+            for pair in dup_pairs:
+                id_a = int(pair["id_a"])
+                id_b = int(pair["id_b"])
+                if id_a in consumed_ids or id_b in consumed_ids:
+                    continue
+
+                merge_prompt = (
+                    f"Subject: {pair.get('subject_name') or 'symm.city'} (similarity={float(pair['similarity']):.3f})\n"
+                    f"Memory A [id={id_a}, cat={pair['cat_a']}, imp={pair['imp_a']}, reinf={pair['reinf_a']}]:\n"
+                    f"  Title: {pair['title_a']}\n  Summary: {pair['summary_a']}\n  Content: {pair['content_a']}\n\n"
+                    f"Memory B [id={id_b}, cat={pair['cat_b']}, imp={pair['imp_b']}, reinf={pair['reinf_b']}]:\n"
+                    f"  Title: {pair['title_b']}\n  Summary: {pair['summary_b']}\n  Content: {pair['content_b']}\n"
                 )
-                or "(No prior profiles recorded for these players yet.)"
+                try:
+                    m_res = await generate_json(
+                        merge_prompt,
+                        CURATOR_MERGE_SCHEMA,
+                        system_instruction=(
+                            "Decide whether Memory A and Memory B cover substantially the same fact/topic and should "
+                            "be consolidated into one richer canonical memory preserving all specific details (models, dates, quotes). "
+                            "Set `is_pure_arcade_spam=true` ONLY if both are pure symm.city slot/game payout telemetry."
+                        ),
+                        thinking_level="low",
+                    )
+                except Exception as exc:
+                    logger.debug("Curator pair merge check failed (%d, %d): %s", id_a, id_b, exc)
+                    continue
+
+                if not isinstance(m_res, dict):
+                    continue
+                if m_res.get("is_pure_arcade_spam"):
+                    await db.delete_memory_documents_by_ids([id_a, id_b])
+                    consumed_ids.update([id_a, id_b])
+                    audited_pruned += 2
+                    continue
+                if not m_res.get("should_merge"):
+                    continue
+
+                m_title = (m_res.get("merged_title") or pair["title_a"]).strip()[:255]
+                m_cat = m_res.get("merged_category") or pair["cat_a"]
+                if m_cat not in VALID_CATEGORIES:
+                    m_cat = pair["cat_a"]
+                m_sum = (m_res.get("merged_summary") or pair["summary_a"]).strip()
+                m_cnt = (m_res.get("merged_content") or pair["content_a"]).strip()
+                combined_reinf = int(pair["reinf_a"] or 1) + int(pair["reinf_b"] or 1)
+                m_imp = max(
+                    3.5,
+                    min(
+                        9.6,
+                        float(m_res.get("merged_importance") or max(float(pair["imp_a"] or 5), float(pair["imp_b"] or 5))),
+                    ),
+                )
+                subj_uid = int(pair["subject_user_id"]) if pair.get("subject_user_id") else None
+                subj_nm = pair.get("subject_name")
+
+                vecs = await embed_texts(
+                    [f"[{pair['scope_a']} | {subj_nm or 'symm.city'} | {m_cat}] {m_title}: {m_sum} {m_cnt}"]
+                )
+                vec_lit = db._format_vector_literal(vecs[0] if vecs else None)
+                kws = KeywordIndexer.build_document_keywords(
+                    title=m_title,
+                    summary=m_sum,
+                    content=m_cnt,
+                    category=m_cat,
+                    subject_name=subj_nm,
+                    extra_keywords=m_res.get("merged_keywords") or [],
+                )
+
+                async with db.pool.acquire() as conn:
+                    async with conn.transaction():
+                        if vec_lit and db.has_pgvector:
+                            await conn.execute(
+                                """
+                                UPDATE memory_documents
+                                SET category = $2,
+                                    title = $3,
+                                    summary = $4,
+                                    content = $5,
+                                    importance_score = $6,
+                                    reinforcement_count = $7,
+                                    embedding = $8::vector,
+                                    updated_at = CURRENT_TIMESTAMP
+                                WHERE id = $1
+                                """,
+                                id_a,
+                                m_cat,
+                                m_title,
+                                m_sum,
+                                m_cnt,
+                                m_imp,
+                                combined_reinf,
+                                vec_lit,
+                            )
+                        else:
+                            await conn.execute(
+                                """
+                                UPDATE memory_documents
+                                SET category = $2,
+                                    title = $3,
+                                    summary = $4,
+                                    content = $5,
+                                    importance_score = $6,
+                                    reinforcement_count = $7,
+                                    updated_at = CURRENT_TIMESTAMP
+                                WHERE id = $1
+                                """,
+                                id_a,
+                                m_cat,
+                                m_title,
+                                m_sum,
+                                m_cnt,
+                                m_imp,
+                                combined_reinf,
+                            )
+                        await conn.execute("DELETE FROM memory_documents WHERE id = $1", id_b)
+                        await conn.execute(
+                            "DELETE FROM memory_keyword_index WHERE document_id = $1", id_a
+                        )
+                        dedup_kw: dict[str, float] = {}
+                        for kw, w in kws:
+                            norm = (kw or "").strip().lower()[:128]
+                            if norm:
+                                dedup_kw[norm] = max(dedup_kw.get(norm, 0.0), float(w))
+                        if dedup_kw:
+                            await conn.executemany(
+                                """
+                                INSERT INTO memory_keyword_index (
+                                    document_id, subject_user_id, keyword_or_phrase, weight
+                                )
+                                VALUES ($1, $2, $3, $4)
+                                """,
+                                [(id_a, subj_uid, kw, w) for kw, w in dedup_kw.items()],
+                            )
+                        if subj_uid and subj_uid > 0:
+                            await conn.execute(
+                                "UPDATE user_memory_profiles SET dossier_dirty = TRUE WHERE user_id = $1",
+                                subj_uid,
+                            )
+                consumed_ids.update([id_a, id_b])
+                merged_n += 1
+
+            # 4. Score calibration & unreinforced tangent decay
+            reweighted_n = await db.apply_memory_decay_and_reweighting()
+
+            # 5. Holistic full-history Dossier compilation
+            target_uids = await db.get_dirty_dossier_user_ids(
+                limit=50 if force_full_rebuild else 15,
+                force_all=force_full_rebuild,
             )
+            dossiers_built = 0
+            for t_uid in target_uids:
+                ok = await self.compile_holistic_user_dossier(t_uid)
+                if ok:
+                    dossiers_built += 1
+                await asyncio.sleep(0.8)
 
-            event_lines = []
-            for ev in batch:
-                dt = ev.get("created_at")
-                ts_str = (
-                    dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M")
-                    if isinstance(dt, datetime)
-                    else ""
-                )
-                uid_tag = f"[user_id={ev['user_id']}]" if ev.get("user_id") else ""
-                tgt_tag = f" -> [target_user_id={ev['target_user_id']}]" if ev.get("target_user_id") else ""
-                event_lines.append(
-                    f"[{ts_str} | {ev.get('domain')}/{ev.get('event_type')}] {uid_tag}{tgt_tag} {ev.get('summary')}"
-                )
-
-            prompt = (
-                f"EXISTING KNOWN PROFILES FOR PLAYERS IN THIS BATCH:\n{profiles_block}\n\n"
-                f"CHRONOLOGICAL MINI APP ACTIVITY LOG ({len(batch)} notable events):\n"
-                + "\n".join(event_lines)
-            )
-            try:
-                parsed = await generate_json(
-                    prompt,
-                    DIGESTION_RESPONSE_SCHEMA,
-                    system_instruction=MINIAPP_DIGESTION_SYSTEM_PROMPT,
-                    thinking_level="medium",
-                )
-            except Exception as exc:
-                logger.warning("Mini App activity memory digestion failed: %s", exc)
-                return False
-
-            if isinstance(parsed, dict):
-                await self.apply_digested_memories(parsed, embed_now=True)
-
-            await db.mark_mini_app_activities_digested(event_ids)
-            logger.info("Digested %d Mini App activity events into long-term memory.", len(event_ids))
-            return True
+            await db.mark_memory_curation_completed(mark_v1_done=True)
+            summary_stats = {
+                "purged": purged_n,
+                "audited_pruned": audited_pruned,
+                "merged": merged_n,
+                "reweighted": reweighted_n,
+                "dossiers": dossiers_built,
+            }
+            logger.info("Memory Curator cycle complete: %s", summary_stats)
+            return summary_stats
 
     async def answer_ask_query(
         self,

@@ -480,9 +480,9 @@ async def explore_memories(
             order_sql = "RANDOM()"
         else:
             if clean_q:
-                order_sql = "match_score DESC, md.importance_score DESC, md.id DESC"
+                order_sql = "match_score DESC, (md.importance_score + LEAST(1.8, (COALESCE(md.reinforcement_count, 1) - 1) * 0.4)) DESC, md.id DESC"
             else:
-                order_sql = "md.importance_score DESC, md.updated_at DESC NULLS LAST, md.id DESC"
+                order_sql = "(md.importance_score + LEAST(1.8, (COALESCE(md.reinforcement_count, 1) - 1) * 0.4)) DESC, COALESCE(md.reinforcement_count, 1) DESC, md.id ASC"
 
         p_limit = _add_param(int(limit))
         p_offset = _add_param(int(offset))

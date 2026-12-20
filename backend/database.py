@@ -51,6 +51,8 @@ class Database:
                 ALTER TABLE bot_config ADD COLUMN IF NOT EXISTS image_gen_enabled BOOLEAN NOT NULL DEFAULT TRUE;
                 ALTER TABLE bot_config ADD COLUMN IF NOT EXISTS app_pinned_message_id BIGINT;
                 ALTER TABLE bot_config ADD COLUMN IF NOT EXISTS negative_users_wiped_v1 BOOLEAN NOT NULL DEFAULT FALSE;
+                ALTER TABLE bot_config ADD COLUMN IF NOT EXISTS memory_curator_v1_done BOOLEAN NOT NULL DEFAULT FALSE;
+                ALTER TABLE bot_config ADD COLUMN IF NOT EXISTS last_memory_curation_at TIMESTAMPTZ;
                 
                 CREATE TABLE IF NOT EXISTS users (
                     user_id BIGINT PRIMARY KEY,
@@ -214,6 +216,9 @@ class Database:
                     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
                 );
 
+                ALTER TABLE user_memory_profiles ADD COLUMN IF NOT EXISTS dossier_compiled_at TIMESTAMPTZ;
+                ALTER TABLE user_memory_profiles ADD COLUMN IF NOT EXISTS dossier_dirty BOOLEAN NOT NULL DEFAULT TRUE;
+
                 INSERT INTO bot_config (id, welcome_message, rules_message) 
                 VALUES (1, 'Welcome {mention} to symm.city! 🌆\n\n📜 <b>symm.city Community Rules</b>:\n\n1. Be kind.\n2. Assume good intent.\n3. Be symmetrical.\n4. Be patient.\n5. Be <i>very</i> symmetrical.\n\nWe''re glad to have you here! 💚', '📜 <b>symm.city Community Rules</b>:\n\n1. Be kind.\n2. Assume good intent.\n3. Be symmetrical.\n4. Be patient.\n5. Be <i>very</i> symmetrical.') 
                 ON CONFLICT (id) DO NOTHING;
@@ -257,6 +262,10 @@ class Database:
                     ON memory_documents (scope, importance_score DESC, updated_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_mem_docs_subject_title
                     ON memory_documents (COALESCE(subject_user_id, 0), LOWER(title));
+
+                ALTER TABLE memory_documents ADD COLUMN IF NOT EXISTS reinforcement_count INTEGER NOT NULL DEFAULT 1;
+                ALTER TABLE memory_documents ADD COLUMN IF NOT EXISTS last_reinforced_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+                ALTER TABLE memory_documents ADD COLUMN IF NOT EXISTS source_origin VARCHAR(32) NOT NULL DEFAULT 'chat';
 
                 CREATE TABLE IF NOT EXISTS memory_keyword_index (
                     id BIGSERIAL PRIMARY KEY,
@@ -3926,10 +3935,13 @@ class Database:
         source_end_msg_id: int | None = None,
         embedding: list[float] | None = None,
         keywords: list[tuple[str, float]] | None = None,
+        source_origin: str = "chat",
+        cap_initial_importance: bool = False,
     ) -> int | None:
         """
-        Insert or update a `memory_documents` row (deduplicating on `(subject_user_id, LOWER(title))`)
-        and re-index its weighted keywords in `memory_keyword_index`.
+        Insert or update a `memory_documents` row with BOTH exact-title AND `pgvector`
+        semantic cosine-similarity deduplication (`>= 0.875` within the same subject),
+        multi-session reinforcement counting, and keyword re-indexing.
         """
         if not self.pool or not title or not summary:
             return None
@@ -3938,15 +3950,29 @@ class Database:
         clean_title = title.strip()[:255]
         clean_subj_name = (subject_name or "")[:255] or None
         attr_json = json.dumps(attributes or {}, ensure_ascii=False)
-        imp = max(1.0, min(10.0, float(importance_score or 5.0)))
+        raw_imp = max(1.0, min(10.0, float(importance_score or 5.0)))
+        if cap_initial_importance:
+            if category == "DIRECTIVE":
+                imp = min(9.0, raw_imp)
+            elif category in ("USER_FACT", "PROJECT_KNOWLEDGE"):
+                imp = min(7.4, raw_imp)
+            else:
+                imp = min(6.5, raw_imp)
+        else:
+            imp = raw_imp
+
         conf = max(0.0, min(1.0, float(confidence_score or 0.9)))
         vec_lit = self._format_vector_literal(embedding)
+        clean_origin = (source_origin or "chat").strip()[:32]
 
         async with self.pool.acquire() as conn:
             async with conn.transaction():
-                existing_id = await conn.fetchval(
+                existing_row = await conn.fetchrow(
                     """
-                    SELECT id FROM memory_documents
+                    SELECT id, title, summary, content, importance_score,
+                           COALESCE(reinforcement_count, 1) AS reinforcement_count,
+                           COALESCE(last_reinforced_at, created_at, CURRENT_TIMESTAMP) AS last_reinforced_at
+                    FROM memory_documents
                     WHERE COALESCE(subject_user_id, 0) = COALESCE($1::bigint, 0)
                       AND LOWER(title) = LOWER($2)
                     LIMIT 1
@@ -3955,7 +3981,57 @@ class Database:
                     clean_title,
                 )
 
-                if existing_id:
+                # Semantic pgvector deduplication when title differs slightly
+                if not existing_row and vec_lit and self.has_pgvector:
+                    existing_row = await conn.fetchrow(
+                        """
+                        SELECT id, title, summary, content, importance_score,
+                               COALESCE(reinforcement_count, 1) AS reinforcement_count,
+                               COALESCE(last_reinforced_at, created_at, CURRENT_TIMESTAMP) AS last_reinforced_at,
+                               (1.0 - (embedding <=> $2::vector)) AS sim
+                        FROM memory_documents
+                        WHERE COALESCE(subject_user_id, 0) = COALESCE($1::bigint, 0)
+                          AND embedding IS NOT NULL
+                          AND (1.0 - (embedding <=> $2::vector)) >= 0.875
+                        ORDER BY embedding <=> $2::vector ASC
+                        LIMIT 1
+                        """,
+                        subject_user_id,
+                        vec_lit,
+                    )
+
+                if existing_row:
+                    existing_id = int(existing_row["id"])
+                    old_reinf = int(existing_row["reinforcement_count"] or 1)
+                    last_reinf_ts = existing_row["last_reinforced_at"]
+                    now_utc = datetime.now(timezone.utc)
+                    elapsed_hrs = (
+                        (now_utc - last_reinf_ts).total_seconds() / 3600.0
+                        if isinstance(last_reinf_ts, datetime)
+                        else 24.0
+                    )
+                    # Multi-session reinforcement: distinct sessions (>= 6h apart) boost weight!
+                    is_distinct_session = elapsed_hrs >= 6.0
+                    next_reinf = old_reinf + (1 if is_distinct_session else 0)
+                    old_imp = float(existing_row["importance_score"] or 5.0)
+                    next_imp = min(
+                        10.0,
+                        max(old_imp, imp) + (0.45 if is_distinct_session else 0.0),
+                    )
+
+                    old_content = (existing_row["content"] or "").strip()
+                    new_content = content.strip()
+                    if not old_content or new_content.lower() in old_content.lower():
+                        merged_content = old_content or new_content
+                    elif old_content.lower() in new_content.lower() or len(new_content) >= len(old_content) * 1.15:
+                        merged_content = new_content
+                    else:
+                        combined = f"{old_content} {new_content}".strip()
+                        merged_content = combined[:950] if len(combined) > 950 else combined
+
+                    old_summary = (existing_row["summary"] or "").strip()
+                    merged_summary = summary if len(summary) >= len(old_summary) * 0.7 else old_summary
+
                     if vec_lit and self.has_pgvector:
                         doc_id = await conn.fetchval(
                             """
@@ -3966,10 +4042,12 @@ class Database:
                                 summary = $5,
                                 content = $6,
                                 attributes = memory_documents.attributes || $7::jsonb,
-                                importance_score = GREATEST(memory_documents.importance_score, $8),
+                                importance_score = $8,
                                 confidence_score = $9,
                                 source_end_msg_id = COALESCE($10, source_end_msg_id),
                                 embedding = $11::vector,
+                                reinforcement_count = $12,
+                                last_reinforced_at = CASE WHEN $13 THEN CURRENT_TIMESTAMP ELSE memory_documents.last_reinforced_at END,
                                 updated_at = CURRENT_TIMESTAMP
                             WHERE id = $1
                             RETURNING id
@@ -3978,13 +4056,15 @@ class Database:
                             clean_scope,
                             clean_subj_name,
                             category,
-                            summary,
-                            content,
+                            merged_summary,
+                            merged_content,
                             attr_json,
-                            imp,
+                            next_imp,
                             conf,
                             source_end_msg_id,
                             vec_lit,
+                            next_reinf,
+                            is_distinct_session,
                         )
                     else:
                         doc_id = await conn.fetchval(
@@ -3996,9 +4076,11 @@ class Database:
                                 summary = $5,
                                 content = $6,
                                 attributes = memory_documents.attributes || $7::jsonb,
-                                importance_score = GREATEST(memory_documents.importance_score, $8),
+                                importance_score = $8,
                                 confidence_score = $9,
                                 source_end_msg_id = COALESCE($10, source_end_msg_id),
+                                reinforcement_count = $11,
+                                last_reinforced_at = CASE WHEN $12 THEN CURRENT_TIMESTAMP ELSE memory_documents.last_reinforced_at END,
                                 updated_at = CURRENT_TIMESTAMP
                             WHERE id = $1
                             RETURNING id
@@ -4007,12 +4089,14 @@ class Database:
                             clean_scope,
                             clean_subj_name,
                             category,
-                            summary,
-                            content,
+                            merged_summary,
+                            merged_content,
                             attr_json,
-                            imp,
+                            next_imp,
                             conf,
                             source_end_msg_id,
+                            next_reinf,
+                            is_distinct_session,
                         )
                 else:
                     if vec_lit and self.has_pgvector:
@@ -4021,9 +4105,10 @@ class Database:
                             INSERT INTO memory_documents (
                                 scope, subject_user_id, subject_name, category, title,
                                 summary, content, attributes, importance_score, confidence_score,
-                                source_start_msg_id, source_end_msg_id, embedding
+                                source_start_msg_id, source_end_msg_id, embedding,
+                                reinforcement_count, last_reinforced_at, source_origin
                             )
-                            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13::vector)
+                            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13::vector, 1, CURRENT_TIMESTAMP, $14)
                             RETURNING id
                             """,
                             clean_scope,
@@ -4039,6 +4124,7 @@ class Database:
                             source_start_msg_id,
                             source_end_msg_id,
                             vec_lit,
+                            clean_origin,
                         )
                     else:
                         doc_id = await conn.fetchval(
@@ -4046,9 +4132,10 @@ class Database:
                             INSERT INTO memory_documents (
                                 scope, subject_user_id, subject_name, category, title,
                                 summary, content, attributes, importance_score, confidence_score,
-                                source_start_msg_id, source_end_msg_id
+                                source_start_msg_id, source_end_msg_id,
+                                reinforcement_count, last_reinforced_at, source_origin
                             )
-                            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12)
+                            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, 1, CURRENT_TIMESTAMP, $13)
                             RETURNING id
                             """,
                             clean_scope,
@@ -4063,7 +4150,20 @@ class Database:
                             conf,
                             source_start_msg_id,
                             source_end_msg_id,
+                            clean_origin,
                         )
+
+                if subject_user_id and int(subject_user_id) > 0:
+                    await conn.execute(
+                        """
+                        INSERT INTO user_memory_profiles (user_id, canonical_name, dossier_dirty)
+                        VALUES ($1, $2, TRUE)
+                        ON CONFLICT (user_id) DO UPDATE
+                        SET dossier_dirty = TRUE
+                        """,
+                        int(subject_user_id),
+                        (clean_subj_name or f"User {subject_user_id}")[:255],
+                    )
 
                 if doc_id and keywords:
                     await conn.execute(
@@ -4097,10 +4197,13 @@ class Database:
             rows = await conn.fetch(
                 """
                 SELECT id, scope, subject_user_id, subject_name, category, title,
-                       summary, content, attributes, importance_score, updated_at
+                       summary, content, attributes, importance_score,
+                       COALESCE(reinforcement_count, 1) AS reinforcement_count,
+                       created_at, updated_at
                 FROM memory_documents
                 WHERE subject_user_id = $1
-                ORDER BY importance_score DESC, updated_at DESC
+                ORDER BY (importance_score + LEAST(2.0, (COALESCE(reinforcement_count, 1) - 1) * 0.45)) DESC,
+                         id ASC
                 LIMIT $2
                 """,
                 user_id,
@@ -4196,7 +4299,8 @@ class Database:
             docs = await conn.fetch(
                 """
                 SELECT id, scope, subject_user_id, subject_name, category, title,
-                       summary, content, attributes, importance_score, updated_at
+                       summary, content, attributes, importance_score,
+                       COALESCE(reinforcement_count, 1) AS reinforcement_count, updated_at
                 FROM memory_documents
                 WHERE id = ANY($1::bigint[])
                 """,
@@ -4206,7 +4310,11 @@ class Database:
             ranked: list[tuple[float, dict]] = []
             for d in docs:
                 did = int(d["id"])
-                base = scores_by_id.get(did, 0.0) + float(d["importance_score"] or 5.0) * 0.45
+                reinf_bonus = min(1.8, (int(d["reinforcement_count"] or 1) - 1) * 0.4)
+                base = (
+                    scores_by_id.get(did, 0.0)
+                    + (float(d["importance_score"] or 5.0) + reinf_bonus) * 0.45
+                )
                 if d["subject_user_id"] in focus_set:
                     base += 2.0
                 ranked.append((base, dict(d)))
@@ -6363,6 +6471,421 @@ class Database:
                     for r in rows
                 ],
             }
+
+    # ------------------------------------------------------------------
+    # Memory Curator, Anti-Spam Purge & Holistic Dossier Synthesis Helpers
+    # ------------------------------------------------------------------
+    async def get_memory_curation_state(self) -> dict[str, Any]:
+        if not self.pool:
+            return {"v1_done": False, "last_curation_at": None}
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT COALESCE(memory_curator_v1_done, FALSE) AS v1_done,
+                       last_memory_curation_at
+                FROM bot_config
+                WHERE id = 1
+                """
+            )
+            if not row:
+                return {"v1_done": False, "last_curation_at": None}
+            return {
+                "v1_done": bool(row["v1_done"]),
+                "last_curation_at": row["last_memory_curation_at"],
+            }
+
+    async def mark_memory_curation_completed(self, *, mark_v1_done: bool = True) -> None:
+        if not self.pool:
+            return
+        async with self.pool.acquire() as conn:
+            if mark_v1_done:
+                await conn.execute(
+                    """
+                    UPDATE bot_config
+                    SET memory_curator_v1_done = TRUE,
+                        last_memory_curation_at = CURRENT_TIMESTAMP
+                    WHERE id = 1
+                    """
+                )
+            else:
+                await conn.execute(
+                    """
+                    UPDATE bot_config
+                    SET last_memory_curation_at = CURRENT_TIMESTAMP
+                    WHERE id = 1
+                    """
+                )
+            self._config_cache = None
+
+    async def purge_automated_miniapp_memories(self) -> dict[str, int]:
+        """
+        Remove automated symm.city Mini App game-telemetry / broadcast spam memories
+        (slot jackpots, piggy vaults, multi-spins, routine achievement unlocks, heist
+        shields/traps, bot practice/story clears, clicker taps) while strictly preserving
+        `PROJECT_KNOWLEDGE`, `DIRECTIVE`, and genuine human conversations/projects.
+        """
+        if not self.pool:
+            return {"deleted_docs": 0, "marked_dirty_profiles": 0}
+
+        telemetry_regex = (
+            r"(\[mini app event\]"
+            r"|symm slots"
+            r"|777 jackpot"
+            r"|piggy vault"
+            r"|hype chest"
+            r"|multi-spin"
+            r"|slot machine (jackpot|win|streak|payout)"
+            r"|jackpot(s)? in (the )?slot"
+            r"|achievement(s)? unlocked"
+            r"|unlocked (the )?.{1,50} achievement"
+            r"|aegis shield"
+            r"|dampener field"
+            r"|reversal trap"
+            r"|targeted heist"
+            r"|uno-reversed"
+            r"|symm triad story"
+            r"|triad story chapter"
+            r"|bot practice"
+            r"|cxp clicker"
+            r"|curio gift shop"
+            r"|drone raid)"
+        )
+
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                deleted_rows = await conn.fetch(
+                    """
+                    DELETE FROM memory_documents
+                    WHERE category NOT IN ('PROJECT_KNOWLEDGE', 'DIRECTIVE')
+                      AND (
+                          title ~* $1
+                          OR summary ~* $1
+                          OR content ~* $1
+                      )
+                    RETURNING id, subject_user_id
+                    """,
+                    telemetry_regex,
+                )
+                # Also mark all remaining mini_app_activity_log rows as digested so legacy queues stay quiet
+                await conn.execute(
+                    "UPDATE mini_app_activity_log SET memory_digested = TRUE WHERE memory_digested = FALSE"
+                )
+                dirty_res = await conn.execute(
+                    "UPDATE user_memory_profiles SET dossier_dirty = TRUE"
+                )
+                dirty_cnt = (
+                    int(dirty_res.split()[-1])
+                    if isinstance(dirty_res, str) and dirty_res.split()[-1].isdigit()
+                    else 0
+                )
+                return {
+                    "deleted_docs": len(deleted_rows),
+                    "marked_dirty_profiles": dirty_cnt,
+                }
+
+    async def delete_memory_documents_by_ids(self, doc_ids: list[int]) -> int:
+        if not self.pool or not doc_ids:
+            return 0
+        clean_ids = sorted({int(x) for x in doc_ids if int(x) > 0})
+        if not clean_ids:
+            return 0
+        async with self.pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                DELETE FROM memory_documents
+                WHERE id = ANY($1::bigint[])
+                  AND category != 'DIRECTIVE'
+                RETURNING id, subject_user_id
+                """,
+                clean_ids,
+            )
+            affected_uids = sorted(
+                {int(r["subject_user_id"]) for r in rows if r["subject_user_id"] and int(r["subject_user_id"]) > 0}
+            )
+            if affected_uids:
+                await conn.execute(
+                    "UPDATE user_memory_profiles SET dossier_dirty = TRUE WHERE user_id = ANY($1::bigint[])",
+                    affected_uids,
+                )
+            return len(rows)
+
+    async def find_semantic_duplicate_pairs(
+        self,
+        *,
+        similarity_threshold: float = 0.865,
+        limit: int = 45,
+    ) -> list[dict[str, Any]]:
+        """
+        Use `pgvector` cosine similarity to detect pairs of semantically redundant memories
+        belonging to the same subject (`COALESCE(subject_user_id, 0)`).
+        """
+        if not self.pool or not self.has_pgvector:
+            return []
+        async with self.pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT a.id AS id_a,
+                       b.id AS id_b,
+                       COALESCE(a.subject_user_id, 0) AS subject_key,
+                       a.scope AS scope_a,
+                       a.subject_user_id AS subject_user_id,
+                       COALESCE(a.subject_name, b.subject_name) AS subject_name,
+                       a.category AS cat_a,
+                       b.category AS cat_b,
+                       a.title AS title_a,
+                       b.title AS title_b,
+                       a.summary AS summary_a,
+                       b.summary AS summary_b,
+                       a.content AS content_a,
+                       b.content AS content_b,
+                       a.importance_score AS imp_a,
+                       b.importance_score AS imp_b,
+                       COALESCE(a.reinforcement_count, 1) AS reinf_a,
+                       COALESCE(b.reinforcement_count, 1) AS reinf_b,
+                       (1.0 - (a.embedding <=> b.embedding)) AS similarity
+                FROM memory_documents a
+                JOIN memory_documents b
+                  ON a.id < b.id
+                 AND COALESCE(a.subject_user_id, 0) = COALESCE(b.subject_user_id, 0)
+                WHERE a.embedding IS NOT NULL
+                  AND b.embedding IS NOT NULL
+                  AND (1.0 - (a.embedding <=> b.embedding)) >= $1
+                ORDER BY similarity DESC
+                LIMIT $2
+                """,
+                float(similarity_threshold),
+                int(limit),
+            )
+            return [dict(r) for r in rows]
+
+    async def apply_memory_decay_and_reweighting(self) -> int:
+        """
+        Normalize inflated one-off scores and gently decay unreinforced transient tangents
+        while rewarding multi-session reinforced memories (`reinforcement_count >= 2`).
+        """
+        if not self.pool:
+            return 0
+        async with self.pool.acquire() as conn:
+            # 1. Clamp unreinforced single-mention non-directive/non-project memories that got over-scored (> 7.6)
+            r1 = await conn.execute(
+                """
+                UPDATE memory_documents
+                SET importance_score = LEAST(importance_score, 7.2)
+                WHERE COALESCE(reinforcement_count, 1) <= 1
+                  AND category NOT IN ('DIRECTIVE', 'PROJECT_KNOWLEDGE', 'USER_FACT')
+                  AND importance_score > 7.2
+                """
+            )
+            # 2. Gently decay unreinforced older (> 21 days) event/banter tangents toward 5.6
+            r2 = await conn.execute(
+                """
+                UPDATE memory_documents
+                SET importance_score = GREATEST(4.8, importance_score - 0.35)
+                WHERE COALESCE(reinforcement_count, 1) <= 1
+                  AND category IN ('EVENT_PAST', 'COMMUNICATION_STYLE')
+                  AND COALESCE(last_reinforced_at, created_at) < (CURRENT_TIMESTAMP - INTERVAL '21 days')
+                  AND importance_score > 5.6
+                """
+            )
+            c1 = int(r1.split()[-1]) if isinstance(r1, str) and r1.split()[-1].isdigit() else 0
+            c2 = int(r2.split()[-1]) if isinstance(r2, str) and r2.split()[-1].isdigit() else 0
+            return c1 + c2
+
+    async def get_dirty_dossier_user_ids(
+        self,
+        *,
+        limit: int = 30,
+        force_all: bool = False,
+    ) -> list[int]:
+        if not self.pool:
+            return []
+        async with self.pool.acquire() as conn:
+            if force_all:
+                rows = await conn.fetch(
+                    """
+                    SELECT DISTINCT uid FROM (
+                        SELECT user_id AS uid FROM user_memory_profiles WHERE user_id > 0
+                        UNION
+                        SELECT subject_user_id AS uid FROM memory_documents WHERE subject_user_id > 0
+                    ) q
+                    ORDER BY uid ASC
+                    LIMIT $1
+                    """,
+                    int(limit),
+                )
+            else:
+                rows = await conn.fetch(
+                    """
+                    SELECT p.user_id AS uid
+                    FROM user_memory_profiles p
+                    WHERE p.user_id > 0
+                      AND (COALESCE(p.dossier_dirty, TRUE) = TRUE OR p.dossier_compiled_at IS NULL)
+                    UNION
+                    SELECT DISTINCT m.subject_user_id AS uid
+                    FROM memory_documents m
+                    LEFT JOIN user_memory_profiles p2 ON p2.user_id = m.subject_user_id
+                    WHERE m.subject_user_id > 0 AND p2.user_id IS NULL
+                    LIMIT $1
+                    """,
+                    int(limit),
+                )
+            return [int(r["uid"]) for r in rows if r["uid"] and int(r["uid"]) > 0]
+
+    async def get_stratified_memories_for_user_dossier(
+        self,
+        user_id: int,
+        *,
+        include_owner_projects: bool = False,
+    ) -> dict[str, Any]:
+        """
+        Retrieve a balanced, full-history inventory of a citizen's memories across ALL time
+        periods (earliest roots -> middle -> recent) and ALL categories so dossier synthesis
+        reflects their complete identity rather than the last hour of chat.
+        """
+        if not self.pool:
+            return {"user": None, "existing_profile": None, "memories": [], "projects": []}
+        async with self.pool.acquire() as conn:
+            u_row = await conn.fetchrow("SELECT * FROM users WHERE user_id = $1", user_id)
+            p_row = await conn.fetchrow(
+                "SELECT * FROM user_memory_profiles WHERE user_id = $1", user_id
+            )
+            m_rows = await conn.fetch(
+                """
+                SELECT id, category, title, summary, content, importance_score,
+                       COALESCE(reinforcement_count, 1) AS reinforcement_count,
+                       created_at, updated_at
+                FROM memory_documents
+                WHERE subject_user_id = $1
+                ORDER BY id ASC
+                """,
+                user_id,
+            )
+            proj_rows = []
+            if include_owner_projects:
+                proj_rows = await conn.fetch(
+                    """
+                    SELECT id, category, title, summary, content, importance_score,
+                           COALESCE(reinforcement_count, 1) AS reinforcement_count
+                    FROM memory_documents
+                    WHERE category = 'PROJECT_KNOWLEDGE'
+                    ORDER BY (importance_score + LEAST(2.0, (COALESCE(reinforcement_count, 1) - 1) * 0.5)) DESC,
+                             id ASC
+                    LIMIT 28
+                    """
+                )
+            return {
+                "user": dict(u_row) if u_row else None,
+                "existing_profile": dict(p_row) if p_row else None,
+                "memories": [dict(r) for r in m_rows],
+                "projects": [dict(r) for r in proj_rows],
+            }
+
+    async def save_holistic_user_dossier(
+        self,
+        user_id: int,
+        *,
+        canonical_name: str,
+        username: str | None,
+        known_aliases: list[str] | None,
+        bio_summary: str,
+        personality_and_style: str,
+        interests: list[str],
+        notable_facts: list[str],
+    ) -> None:
+        """
+        Save a freshly compiled holistic Citizen Dossier, REPLACING stale/arcade-polluted
+        `bio_summary`, `personality_and_style`, `interests`, and `notable_facts` cleanly.
+        """
+        if not self.pool or user_id <= 0:
+            return
+        async with self.pool.acquire() as conn:
+            existing = await conn.fetchrow(
+                "SELECT * FROM user_memory_profiles WHERE user_id = $1", user_id
+            )
+            msg_stats = await conn.fetchrow(
+                """
+                SELECT COUNT(*) AS cnt, MIN(created_at) AS first_ts, MAX(created_at) AS last_ts
+                FROM group_chat_messages
+                WHERE user_id = $1 AND COALESCE(is_bot, FALSE) = FALSE
+                """,
+                user_id,
+            )
+            mcnt = int(msg_stats["cnt"] or 0) if msg_stats else 0
+            f_ts = msg_stats["first_ts"] if msg_stats else None
+            l_ts = msg_stats["last_ts"] if msg_stats else None
+
+            old_aliases: list[str] = []
+            if existing and existing["known_aliases"]:
+                raw_al = existing["known_aliases"]
+                old_aliases = (
+                    json.loads(raw_al)
+                    if isinstance(raw_al, str)
+                    else list(raw_al)
+                )
+            merged_aliases: list[str] = []
+            seen_al: set[str] = set()
+            for item in [*old_aliases, *(known_aliases or [])]:
+                s = str(item).strip()
+                if s and s.lower() not in seen_al:
+                    seen_al.add(s.lower())
+                    merged_aliases.append(s)
+
+            clean_interests = [str(x).strip() for x in (interests or []) if str(x).strip()][:18]
+            clean_facts = [str(x).strip() for x in (notable_facts or []) if str(x).strip()][:18]
+            clean_cname = (
+                canonical_name
+                or (existing["canonical_name"] if existing else None)
+                or f"User {user_id}"
+            )[:255]
+            clean_uname = (
+                (username or "").lstrip("@")
+                or (existing["username"] if existing else None)
+                or None
+            )
+            if clean_uname:
+                clean_uname = clean_uname[:255]
+
+            await conn.execute(
+                """
+                INSERT INTO user_memory_profiles (
+                    user_id, canonical_name, username, known_aliases,
+                    bio_summary, personality_and_style, interests, notable_facts,
+                    message_count, first_seen_at, last_seen_at,
+                    dossier_compiled_at, dossier_dirty, updated_at
+                )
+                VALUES (
+                    $1, $2, $3, $4::jsonb,
+                    $5, $6, $7::jsonb, $8::jsonb,
+                    $9, $10, $11,
+                    CURRENT_TIMESTAMP, FALSE, CURRENT_TIMESTAMP
+                )
+                ON CONFLICT (user_id) DO UPDATE
+                SET canonical_name = EXCLUDED.canonical_name,
+                    username = COALESCE(EXCLUDED.username, user_memory_profiles.username),
+                    known_aliases = EXCLUDED.known_aliases,
+                    bio_summary = EXCLUDED.bio_summary,
+                    personality_and_style = EXCLUDED.personality_and_style,
+                    interests = EXCLUDED.interests,
+                    notable_facts = EXCLUDED.notable_facts,
+                    message_count = GREATEST(COALESCE(user_memory_profiles.message_count, 0), EXCLUDED.message_count),
+                    first_seen_at = COALESCE(LEAST(user_memory_profiles.first_seen_at, EXCLUDED.first_seen_at), user_memory_profiles.first_seen_at, EXCLUDED.first_seen_at),
+                    last_seen_at = COALESCE(GREATEST(user_memory_profiles.last_seen_at, EXCLUDED.last_seen_at), user_memory_profiles.last_seen_at, EXCLUDED.last_seen_at),
+                    dossier_compiled_at = CURRENT_TIMESTAMP,
+                    dossier_dirty = FALSE,
+                    updated_at = CURRENT_TIMESTAMP
+                """,
+                user_id,
+                clean_cname,
+                clean_uname,
+                json.dumps(merged_aliases[:15], ensure_ascii=False),
+                (bio_summary or "").strip(),
+                (personality_and_style or "").strip(),
+                json.dumps(clean_interests, ensure_ascii=False),
+                json.dumps(clean_facts, ensure_ascii=False),
+                mcnt,
+                f_ts,
+                l_ts,
+            )
 
 
 db = Database()
