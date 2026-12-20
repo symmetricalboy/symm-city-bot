@@ -2,7 +2,6 @@ import { Component, type ErrorInfo, type ReactNode, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import { App } from './App'
-import { BgTestPage } from './BgTestPage'
 import { CyberIcon } from './components/CyberIcon'
 
 interface BoundaryState {
@@ -50,14 +49,6 @@ const CHAT_GROUP_URL = 'https://t.me/symmcity'
 
 if (/^\/chat\/?$/i.test(window.location.pathname)) {
   window.location.replace(CHAT_GROUP_URL)
-} else if (/^\/bgtest\/?$/i.test(window.location.pathname)) {
-  createRoot(document.getElementById('root')!).render(
-    <StrictMode>
-      <AppErrorBoundary>
-        <BgTestPage />
-      </AppErrorBoundary>
-    </StrictMode>,
-  )
 } else {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>

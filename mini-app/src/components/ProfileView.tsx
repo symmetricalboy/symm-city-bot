@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { socialApi } from '../api'
 import { triggerHaptic } from '../telegram'
-import { DEFAULT_APP_THEMES } from '../themes'
+import { DEFAULT_APP_BACKGROUNDS, DEFAULT_APP_THEMES } from '../themes'
 import type {
   AchievementItem,
   AchievementTier,
@@ -157,6 +157,13 @@ export function ProfileView({
       catalogThemes.find((t) => t.key === profileOwnerThemeKey) ??
       DEFAULT_APP_THEMES[0],
     [catalogThemes, profileOwnerThemeKey],
+  )
+
+  const ownerBgDef = useMemo(
+    () =>
+      DEFAULT_APP_BACKGROUNDS.find((b) => b.key === profileOwnerBgKey) ??
+      DEFAULT_APP_BACKGROUNDS[0],
+    [profileOwnerBgKey],
   )
 
   const filteredMembers = useMemo(() => {
@@ -476,14 +483,31 @@ export function ProfileView({
                     }}
                   >
                     <CyberIcon name="themes" size={13} />
-                    <span>Theme: {ownerThemeDef.name}</span>
+                    <span>Color: {ownerThemeDef.name}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="micro-toggle-chip btn-with-icon"
+                    onClick={() => {
+                      triggerHaptic('select')
+                      onOpenStoreTab('backgrounds')
+                    }}
+                  >
+                    <CyberIcon name="sparkle" size={13} />
+                    <span>Background: {ownerBgDef.name}</span>
                   </button>
                 </>
               ) : (
-                <span className="micro-toggle-chip icon-inline-row">
-                  <CyberIcon name="themes" size={13} />
-                  <span>Theme: {ownerThemeDef.name}</span>
-                </span>
+                <>
+                  <span className="micro-toggle-chip icon-inline-row">
+                    <CyberIcon name="themes" size={13} />
+                    <span>Color: {ownerThemeDef.name}</span>
+                  </span>
+                  <span className="micro-toggle-chip icon-inline-row">
+                    <CyberIcon name="sparkle" size={13} />
+                    <span>Background: {ownerBgDef.name}</span>
+                  </span>
+                </>
               )}
             </div>
           </div>
