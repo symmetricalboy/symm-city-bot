@@ -3414,27 +3414,32 @@ export function App() {
                           claim #1!
                         </p>
                       ) : (
-                        <div className="stack-list">
+                        <div className="leaderboard-list">
                           {boot.leaderboard.map((row, idx) => (
                             <div
                               key={row.user_id}
-                              className={`rank-row ${
+                              className={`lb-row ${
                                 Number(row.user_id) === Number(myUserId)
-                                  ? 'is-me'
+                                  ? 'lb-me'
                                   : ''
                               }`}
                             >
-                              <div className="rank-left">
-                                <span className="rank-medal">#{idx + 1}</span>
-                                <div>
+                              <span className="lb-rank">
+                                {idx === 0 ? (
+                                  <CyberIcon name="rank-1" size={20} />
+                                ) : idx === 1 ? (
+                                  <CyberIcon name="rank-2" size={20} />
+                                ) : idx === 2 ? (
+                                  <CyberIcon name="rank-3" size={20} />
+                                ) : (
+                                  `#${idx + 1}`
+                                )}
+                              </span>
+                              <div className="lb-user">
+                                <div className="lb-name">
                                   <button
                                     type="button"
-                                    className="btn-text"
-                                    style={{
-                                      padding: 0,
-                                      fontWeight: 800,
-                                      textAlign: 'left',
-                                    }}
+                                    className="inline-profile-link-btn"
                                     onClick={() =>
                                       openUserProfile(row.user_id, 'dossier')
                                     }
@@ -3443,18 +3448,16 @@ export function App() {
                                       row.username ||
                                       `Citizen ${row.user_id}`}
                                   </button>
-                                  <div className="tiny-hint">
-                                    {row.pvp_wins}W-{row.pvp_losses}L PvP •{' '}
-                                    {row.practice_wins} Bot Wins •{' '}
-                                    {row.unique_cards} Unique Cards
-                                  </div>
+                                </div>
+                                <div className="lb-sub">
+                                  {row.pvp_wins}W-{row.pvp_losses}L PvP •{' '}
+                                  {row.practice_wins} Bot Wins •{' '}
+                                  {row.unique_cards} Unique Cards
                                 </div>
                               </div>
-                              <div className="rank-right">
-                                <strong>{row.pvp_wins}W</strong>
-                                <span className="tiny-hint">
-                                  {row.cards_stolen} stolen
-                                </span>
+                              <div className="lb-record">
+                                <strong>{row.pvp_wins} Wins</strong>
+                                <span>{row.cards_stolen} stolen</span>
                               </div>
                             </div>
                           ))}
