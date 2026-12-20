@@ -29,6 +29,7 @@ import {
   CxpLeaderboardView,
   type CxpLeaderboardTab,
 } from './components/CxpLeaderboardView'
+import { CyberBackgroundCanvas } from './components/CyberBackgroundCanvas'
 import {
   CyberIcon,
   CyberTokenIcon,
@@ -388,6 +389,7 @@ export function App() {
   })
   const [unlockedBgs, setUnlockedBgs] = useState<string[]>(['cyber_skyline'])
   const [profileDisplayBg, setProfileDisplayBg] = useState<string | null>(null)
+  const [storePreviewBg, setStorePreviewBg] = useState<string | null>(null)
   const [motionPaused, setMotionPaused] = useState<boolean>(() => {
     try {
       return localStorage.getItem(MOTION_STORAGE_KEY) === '1'
@@ -581,9 +583,11 @@ export function App() {
       ? profileDisplayTheme
       : equippedTheme
   const effectiveDocumentBg =
-    appView === 'profile' && profileTargetUserId > 0 && profileDisplayBg
-      ? profileDisplayBg
-      : equippedBg
+    appView === 'shop' && storePreviewBg
+      ? storePreviewBg
+      : appView === 'profile' && profileTargetUserId > 0 && profileDisplayBg
+        ? profileDisplayBg
+        : equippedBg
 
   useEffect(() => {
     applyAppThemeToDocument(effectiveDocumentTheme)
@@ -1280,11 +1284,7 @@ export function App() {
     return (
       <main className="loading-screen">
         <div className="cyber-bg-stage" aria-hidden="true">
-          <div className="cyber-bg-skyline" />
-          <div className="cyber-bg-grid" />
-          <div className="cyber-bg-glow-a" />
-          <div className="cyber-bg-glow-b" />
-          <div className="cyber-bg-scanlines" />
+          <CyberBackgroundCanvas bgKey={effectiveDocumentBg} paused={motionPaused} />
         </div>
         <div className="spinner-orb">
           <CyberIcon name="city-crest" size={64} />
@@ -1346,11 +1346,7 @@ export function App() {
     return (
       <main className="loading-screen">
         <div className="cyber-bg-stage" aria-hidden="true">
-          <div className="cyber-bg-skyline" />
-          <div className="cyber-bg-grid" />
-          <div className="cyber-bg-glow-a" />
-          <div className="cyber-bg-glow-b" />
-          <div className="cyber-bg-scanlines" />
+          <CyberBackgroundCanvas bgKey={effectiveDocumentBg} paused={motionPaused} />
         </div>
         <div className="auth-gate-stack">
           <CommunityDiscoveryBanner />
@@ -1808,11 +1804,7 @@ export function App() {
     >
       {/* Cyberpunk Animated Backdrop Layer */}
       <div className="cyber-bg-stage" aria-hidden="true">
-        <div className="cyber-bg-skyline" />
-        <div className="cyber-bg-grid" />
-        <div className="cyber-bg-glow-a" />
-        <div className="cyber-bg-glow-b" />
-        <div className="cyber-bg-scanlines" />
+        <CyberBackgroundCanvas bgKey={effectiveDocumentBg} paused={motionPaused} />
       </div>
 
       {/* Mobile Slide-Out Sidebar Backdrop */}
@@ -3690,6 +3682,7 @@ export function App() {
                   setUnlockedBgs(nextUnlocked)
                   handleLiveCxpChange(newCxp)
                 }}
+                onPreviewBgChange={setStorePreviewBg}
                 onShowToast={showToast}
               />
             )}

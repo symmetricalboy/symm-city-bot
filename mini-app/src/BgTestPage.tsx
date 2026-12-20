@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { CyberBackgroundCanvas } from './components/CyberBackgroundCanvas'
 import {
   applyAppBackgroundToDocument,
   applyAppThemeToDocument,
@@ -37,13 +38,9 @@ export function BgTestPage() {
 
   return (
     <div className="bgtest-root">
-      {/* Full-Screen Live Background Stage */}
+      {/* Full-Screen Live Mathematical Background Canvas */}
       <div className="cyber-bg-stage" aria-hidden="true">
-        <div className="cyber-bg-skyline" />
-        <div className="cyber-bg-grid" />
-        <div className="cyber-bg-glow-a" />
-        <div className="cyber-bg-glow-b" />
-        <div className="cyber-bg-scanlines" />
+        <CyberBackgroundCanvas bgKey={bgKey} paused={paused} />
       </div>
 
       {hideUi ? (

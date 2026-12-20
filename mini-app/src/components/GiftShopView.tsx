@@ -19,6 +19,7 @@ import type {
   GiftShopBootstrapPayload,
 } from '../types'
 import { CurioArtIcon } from './CurioArtIcon'
+import { CyberBackgroundCanvas } from './CyberBackgroundCanvas'
 import { CyberIcon } from './CyberIcon'
 
 export type GiftShopSubTab = 'gifts' | 'colors' | 'backgrounds' | 'titles'
@@ -49,6 +50,7 @@ interface GiftShopViewProps {
     unlockedBgs: string[]
     newCxp: number
   }) => void
+  onPreviewBgChange?: (bgKey: string | null) => void
   onShowToast: (msg: string) => void
 }
 
@@ -70,6 +72,7 @@ export function GiftShopView({
   onToggleMotionPaused,
   onThemeUpdated,
   onBgUpdated,
+  onPreviewBgChange,
   onShowToast,
 }: GiftShopViewProps) {
   const searchInputId = useId()
@@ -171,13 +174,16 @@ export function GiftShopView({
   useEffect(() => {
     if (activePage === 'backgrounds' && previewBgKey) {
       applyAppBackgroundToDocument(previewBgKey)
+      onPreviewBgChange?.(previewBgKey)
     } else {
       applyAppBackgroundToDocument(myEquippedBg)
+      onPreviewBgChange?.(null)
     }
     return () => {
       applyAppBackgroundToDocument(myEquippedBg)
+      onPreviewBgChange?.(null)
     }
-  }, [activePage, previewBgKey, myEquippedBg])
+  }, [activePage, previewBgKey, myEquippedBg, onPreviewBgChange])
 
   useEffect(() => {
     if (initialRecipientUserId && initialRecipientUserId !== myUserId) {
@@ -828,14 +834,13 @@ export function GiftShopView({
                     >
                       <div
                         className="bg-preview-stage"
-                        data-app-bg={bg.key}
                         aria-hidden="true"
                       >
-                        <div className="cyber-bg-skyline" />
-                        <div className="cyber-bg-grid" />
-                        <div className="cyber-bg-glow-a" />
-                        <div className="cyber-bg-glow-b" />
-                        <div className="cyber-bg-scanlines" />
+                        <CyberBackgroundCanvas
+                          bgKey={bg.key}
+                          paused={motionPaused}
+                          preview
+                        />
                       </div>
                       <div className="bg-choice-meta">
                         <div className="row-between">

@@ -9906,9 +9906,13 @@ html[data-motion-paused='true'] .build-svg-spin-slow {
   background: var(--app-bg);
 }
 
-.bg-preview-stage > div {
+.cyber-bg-canvas {
   position: absolute;
   inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  display: block;
+  pointer-events: none;
 }
 
 /* 1. cyber_skyline uses default .cyber-bg-* styles! */
