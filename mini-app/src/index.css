@@ -9696,3 +9696,43 @@ html[data-motion-paused='true'] .build-svg-float,
 html[data-motion-paused='true'] .build-svg-spin-slow {
   animation: none !important;
 }
+
+/* Minimal Logged-Out Auth Gate & Official Telegram Brand Button */
+.auth-gate-stack.auth-gate-minimal {
+  gap: 1.75rem;
+}
+
+.telegram-oidc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.62rem;
+  min-block-size: 3.1rem;
+  padding: 0.78rem 1.35rem;
+  border-radius: 0.9rem;
+  border: 1px solid #229ed9;
+  background: #2aabee !important;
+  color: #ffffff !important;
+  font-family: inherit;
+  font-size: 0.98rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(42, 171, 238, 0.35);
+  transition: transform 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.telegram-oidc-btn:hover:not(:disabled) {
+  background: #229ed9 !important;
+  transform: translateY(-1px);
+  box-shadow: 0 12px 28px rgba(42, 171, 238, 0.45);
+}
+
+.telegram-oidc-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.telegram-oidc-btn:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}

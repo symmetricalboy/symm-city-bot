@@ -1261,7 +1261,7 @@ export function App() {
             <div className="cyber-bg-glow-b" />
             <div className="cyber-bg-scanlines" />
           </div>
-          <div className="auth-gate-stack">
+          <div className="auth-gate-stack auth-gate-minimal">
             <section className="symm-glitch-banner" aria-label="symm.city">
               <h1 className="symm-pixel-wordmark" data-text="symm.city">
                 symm.city
@@ -1277,11 +1277,19 @@ export function App() {
 
             <button
               type="button"
-              className="btn-primary btn-wide btn-with-icon telegram-oidc-btn"
+              className="btn-wide btn-with-icon telegram-oidc-btn"
               disabled={authBusy}
               onClick={() => void handleWebPopupLogin()}
             >
-              <CyberIcon name="telegram-portal" size={20} />
+              <svg
+                viewBox="0 0 24 24"
+                width="20"
+                height="20"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M21.944 4.667a1.5 1.5 0 0 0-2.063-1.454L2.99 9.75a1.25 1.25 0 0 0 .06 2.346l4.39 1.484 1.71 5.44a1 1 0 0 0 1.662.423l2.49-2.467 4.49 3.31a1.4 1.4 0 0 0 2.2-.84l2.01-13.97-.058-.81Zm-4.08 2.86-8.33 7.5-.34 2.6-1.18-3.76 9.85-6.34Z" />
+              </svg>
               <span>
                 {authBusy ? 'Connecting...' : 'Log in with Telegram'}
               </span>
