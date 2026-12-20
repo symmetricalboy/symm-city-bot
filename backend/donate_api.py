@@ -215,7 +215,7 @@ class VerifyDonationRequest(BaseModel):
 
 @donate_router.get("/status")
 async def get_donate_status(user: dict[str, Any] = Depends(get_authenticated_user)):
-    user_id = int(user["id"])
+    user_id = int(user["user_id"])
     secret_key = _get_stripe_secret_key()
     pub_key = _get_stripe_publishable_key()
     configured = bool(secret_key)
@@ -249,7 +249,7 @@ async def create_donation_checkout(
             detail="Stripe donations are not configured on the server yet.",
         )
 
-    user_id = int(user["id"])
+    user_id = int(user["user_id"])
     amount_usd = int(payload.amount_usd)
     cxp_reward = amount_usd * CXP_PER_DOLLAR
     origin = _resolve_return_origin(payload.return_origin)
@@ -328,7 +328,7 @@ async def verify_donation_checkout(
             detail="Stripe donations are not configured on the server yet.",
         )
 
-    user_id = int(user["id"])
+    user_id = int(user["user_id"])
     session_id = payload.session_id.strip()
     session_data = await _fetch_stripe_checkout_session(session_id, secret_key)
     return await _fulfill_paid_checkout_session(
