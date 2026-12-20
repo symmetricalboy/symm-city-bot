@@ -461,7 +461,7 @@ export function GiftShopView({
               <div className="filter-scroll-row">
                 {(
                   [
-                    ['ALL', 'All 64', 'sparkle'],
+                    ['ALL', 'All 128', 'sparkle'],
                     ['pocket', 'Pocket', 'coin'],
                     ['studio', 'Studio', 'music'],
                     ['artisan', 'Artisan', 'diamond'],
@@ -721,7 +721,7 @@ export function GiftShopView({
                 <div>
                   <h2 className="section-heading icon-inline-row">
                     <CyberIcon name="crown" size={20} />
-                    <span>Citizen Titles (128)</span>
+                    <span>Citizen Titles ({titlesData?.titles.length ?? 256})</span>
                   </h2>
                   <p className="tiny-hint">
                     Equip any title to display it on your Citizen Profile and
@@ -767,9 +767,12 @@ export function GiftShopView({
               <div className="filter-scroll-row">
                 {(
                   [
-                    ['ALL', 'All 128'],
+                    ['ALL', `All ${titlesData?.titles.length ?? 256}`],
                     ['OWNED', 'Unlocked'],
-                    ['starter', 'Free (8)'],
+                    [
+                      'starter',
+                      `Free (${titlesData ? titlesData.titles.filter((t) => t.cost_cxp === 0).length : 16})`,
+                    ],
                     ['common', 'Common'],
                     ['rare', 'Rare'],
                     ['epic', 'Epic'],
