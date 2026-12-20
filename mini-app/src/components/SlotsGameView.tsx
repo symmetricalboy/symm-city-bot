@@ -15,12 +15,14 @@ import type {
 import { CyberIcon, CyberTokenIcon } from './CyberIcon'
 import { SlotSymbolIcon } from './SlotSymbolIcon'
 
-export type SlotsSubTab = 'play' | 'upgrades' | 'shop'
+export type SlotsSubTab = 'play' | 'upgrades' | 'shop' | 'ranks'
 
 interface SlotsGameViewProps {
   activePage: SlotsSubTab
+  myUserId?: number
   onLiveCxpChange: (newCxp: number) => void
   onNavigateSubTab: (tab: SlotsSubTab) => void
+  onOpenProfile?: (userId: number) => void
   onShowToast: (msg: string) => void
 }
 
@@ -261,8 +263,10 @@ function playVaultSmashSound(isMega: boolean) {
 
 export function SlotsGameView({
   activePage,
+  myUserId,
   onLiveCxpChange,
   onNavigateSubTab,
+  onOpenProfile,
   onShowToast,
 }: SlotsGameViewProps) {
   // -------------------------------------------------------------------
@@ -1942,6 +1946,80 @@ export function SlotsGameView({
                   )
                 })}
               </div>
+            </section>
+          </div>
+        )}
+      </div>
+
+      {/* ================= PAGE 4: SYMM SLOTS LEADERBOARD ================= */}
+      <div
+        role="tabpanel"
+        aria-labelledby="slots-tab-ranks"
+        hidden={activePage !== 'ranks'}
+      >
+        {activePage === 'ranks' && (
+          <div className="tab-panel-inner">
+            <section className="panel-card cyber-bracket-card">
+              <h2 className="section-heading icon-inline-row">
+                <CyberIcon name="trophy" size={20} />
+                <span>Symm Slots Leaderboard</span>
+              </h2>
+              {boot.leaderboard.length === 0 ? (
+                <p className="empty-hint">
+                  No spins recorded yet — pull the lever to take #1!
+                </p>
+              ) : (
+                <div className="leaderboard-list">
+                  {boot.leaderboard.map((row, idx) => (
+                    <div
+                      key={row.user_id}
+                      className={`lb-row ${
+                        myUserId && Number(row.user_id) === Number(myUserId)
+                          ? 'lb-me'
+                          : ''
+                      }`}
+                    >
+                      <span className="lb-rank">
+                        {idx === 0 ? (
+                          <CyberIcon name="rank-1" size={20} />
+                        ) : idx === 1 ? (
+                          <CyberIcon name="rank-2" size={20} />
+                        ) : idx === 2 ? (
+                          <CyberIcon name="rank-3" size={20} />
+                        ) : (
+                          `#${idx + 1}`
+                        )}
+                      </span>
+                      <div className="lb-user">
+                        <div className="lb-name">
+                          {onOpenProfile ? (
+                            <button
+                              type="button"
+                              className="inline-profile-link-btn"
+                              onClick={() => onOpenProfile(row.user_id)}
+                            >
+                              {row.display_name}
+                            </button>
+                          ) : (
+                            row.display_name
+                          )}
+                        </div>
+                        <div className="lb-sub">
+                          {row.total_spins_spent.toLocaleString()} spins &bull;{' '}
+                          {row.total_jackpots} jackpots &bull; {row.total_raids}{' '}
+                          raids
+                        </div>
+                      </div>
+                      <div className="lb-record">
+                        <strong>+{row.total_won_cxp.toLocaleString()} CXP</strong>
+                        <span>
+                          Best: +{row.biggest_win_cxp.toLocaleString()}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
           </div>
         )}

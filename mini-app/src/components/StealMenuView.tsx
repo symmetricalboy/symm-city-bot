@@ -9,7 +9,7 @@ import type {
 } from '../types'
 import { CyberIcon, CyberTokenIcon } from './CyberIcon'
 
-export type StealSubTab = 'heist' | 'defenses' | 'upgrades'
+export type StealSubTab = 'heist' | 'defenses' | 'upgrades' | 'ranks'
 
 interface StealMenuViewProps {
   activePage: StealSubTab
@@ -17,6 +17,7 @@ interface StealMenuViewProps {
   initialTargetUserId?: number | null
   onClearInitialTarget?: () => void
   onLiveCxpChange: (newCxp: number) => void
+  onOpenProfile?: (userId: number) => void
   onShowToast: (msg: string) => void
 }
 
@@ -36,6 +37,7 @@ export function StealMenuView({
   initialTargetUserId = null,
   onClearInitialTarget,
   onLiveCxpChange,
+  onOpenProfile,
   onShowToast,
 }: StealMenuViewProps) {
   const targetSearchId = useId()
@@ -710,6 +712,77 @@ export function StealMenuView({
                   )
                 })}
               </div>
+            </section>
+          </div>
+        )}
+      </div>
+
+      {/* ================= PAGE 4: CXP HEISTS LEADERBOARD ================= */}
+      <div
+        role="tabpanel"
+        aria-labelledby="steal-tab-ranks"
+        hidden={activePage !== 'ranks'}
+      >
+        {activePage === 'ranks' && (
+          <div className="tab-panel-inner">
+            <section className="panel-card cyber-bracket-card">
+              <h2 className="section-heading icon-inline-row">
+                <CyberIcon name="trophy" size={20} />
+                <span>CXP Heists Leaderboard</span>
+              </h2>
+              {boot.leaderboard.length === 0 ? (
+                <p className="empty-hint">
+                  No heists completed yet — run a heist to top the board!
+                </p>
+              ) : (
+                <div className="leaderboard-list">
+                  {boot.leaderboard.map((row, idx) => (
+                    <div
+                      key={row.user_id}
+                      className={`lb-row ${
+                        Number(row.user_id) === Number(myUserId) ? 'lb-me' : ''
+                      }`}
+                    >
+                      <span className="lb-rank">
+                        {idx === 0 ? (
+                          <CyberIcon name="rank-1" size={20} />
+                        ) : idx === 1 ? (
+                          <CyberIcon name="rank-2" size={20} />
+                        ) : idx === 2 ? (
+                          <CyberIcon name="rank-3" size={20} />
+                        ) : (
+                          `#${idx + 1}`
+                        )}
+                      </span>
+                      <div className="lb-user">
+                        <div className="lb-name">
+                          {onOpenProfile ? (
+                            <button
+                              type="button"
+                              className="inline-profile-link-btn"
+                              onClick={() => onOpenProfile(row.user_id)}
+                            >
+                              {row.display_name}
+                            </button>
+                          ) : (
+                            row.display_name
+                          )}
+                        </div>
+                        <div className="lb-sub">
+                          {row.steals_succeeded} heists &bull;{' '}
+                          {row.traps_triggered} traps sprung
+                        </div>
+                      </div>
+                      <div className="lb-record">
+                        <strong>
+                          +{row.total_stolen_cxp.toLocaleString()} CXP
+                        </strong>
+                        <span>+{row.trap_reversed_cxp.toLocaleString()} trap</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
           </div>
         )}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { socialApi } from '../api'
 import { triggerHaptic } from '../telegram'
-import { DEFAULT_APP_THEMES, THEME_STORAGE_KEY } from '../themes'
+import { DEFAULT_APP_THEMES } from '../themes'
 import type {
   AchievementItem,
   AchievementTier,
@@ -13,7 +13,7 @@ import { CurioArtIcon } from './CurioArtIcon'
 import { formatCompactCxp } from './CxpGraphsView'
 import { CyberIcon, CyberTokenIcon } from './CyberIcon'
 
-export type ProfileSectionTab = 'dossier' | 'achievements' | 'inventory' | 'theme'
+export type ProfileSectionTab = 'dossier' | 'achievements' | 'inventory'
 
 const TIER_LABELS: Record<AchievementTier, string> = {
   bronze: 'BRONZE',
@@ -25,13 +25,12 @@ const TIER_LABELS: Record<AchievementTier, string> = {
 
 interface ProfileViewProps {
   activeTab: ProfileSectionTab
-  onChangeTab: (tab: ProfileSectionTab) => void
   myUserId: number
   myCxp: number
   targetUserId: number
   onSelectTargetUser: (userId: number) => void
   onSendCurioGift: (recipientUserId: number) => void
-  onOpenGiftShop: () => void
+  onOpenStoreTab: (tab: 'gifts' | 'themes' | 'titles') => void
   onTargetedSteal: (targetUserId: number) => void
   onCompareGraph: (userIds: number[]) => void
   onExploreUserMemories: (opts: {
@@ -39,39 +38,25 @@ interface ProfileViewProps {
     displayName: string
     initialQuery?: string
   }) => void
-  // App & Profile Theme integration
   themesCatalog: AppThemeDef[]
   myEquippedTheme: string
-  myUnlockedThemes: string[]
-  motionPaused: boolean
-  onToggleMotionPaused: () => void
-  onThemeUpdated: (opts: {
-    equippedTheme: string
-    unlockedThemes: string[]
-    newCxp: number
-  }) => void
   onProfileDisplayThemeChange: (themeKey: string | null) => void
   onShowToast: (msg: string) => void
 }
 
 export function ProfileView({
   activeTab,
-  onChangeTab,
   myUserId,
   myCxp,
   targetUserId,
   onSelectTargetUser,
   onSendCurioGift,
-  onOpenGiftShop,
+  onOpenStoreTab,
   onTargetedSteal,
   onCompareGraph,
   onExploreUserMemories,
   themesCatalog,
   myEquippedTheme,
-  myUnlockedThemes,
-  motionPaused,
-  onToggleMotionPaused,
-  onThemeUpdated,
   onProfileDisplayThemeChange,
   onShowToast,
 }: ProfileViewProps) {
@@ -93,10 +78,6 @@ export function ProfileView({
   >('all')
   const [achSearchQuery, setAchSearchQuery] = useState('')
 
-  // App & Profile Theme live preview & purchase state
-  const [previewThemeKey, setPreviewThemeKey] = useState<string | null>(null)
-  const [busyThemeKey, setBusyThemeKey] = useState<string | null>(null)
-
   // Curio Inventory Re-Gift Modal (<dialog>)
   const [regiftTargetCurio, setRegiftTargetCurio] =
     useState<OwnedCurioItem | null>(null)
@@ -111,7 +92,6 @@ export function ProfileView({
   const loadProfile = useCallback(async () => {
     try {
       setLoading(true)
-      setPreviewThemeKey(null)
       const res = await socialApi.profile(effectiveUid)
       setData(res)
       setErr(null)
@@ -126,28 +106,15 @@ export function ProfileView({
     void loadProfile()
   }, [loadProfile])
 
-  // Clear temporary theme preview when switching away from Theme tab
-  useEffect(() => {
-    if (activeTab !== 'theme') {
-      setPreviewThemeKey(null)
-    }
-  }, [activeTab])
-
   // Determine the theme that styles this citizen's profile page for ALL viewers
-  const profileOwnerThemeKey =
-    data?.is_self
-      ? myEquippedTheme
-      : data?.profile.equipped_app_theme || 'cyber_nexus'
-
-  const effectiveDisplayedThemeKey =
-    data?.is_self && activeTab === 'theme' && previewThemeKey
-      ? previewThemeKey
-      : profileOwnerThemeKey
+  const profileOwnerThemeKey = data?.is_self
+    ? myEquippedTheme
+    : data?.profile.equipped_app_theme || 'cyber_nexus'
 
   useEffect(() => {
     if (!data) return
-    onProfileDisplayThemeChange(effectiveDisplayedThemeKey)
-  }, [data, effectiveDisplayedThemeKey, onProfileDisplayThemeChange])
+    onProfileDisplayThemeChange(profileOwnerThemeKey)
+  }, [data, profileOwnerThemeKey, onProfileDisplayThemeChange])
 
   useEffect(() => {
     return () => {
@@ -268,36 +235,6 @@ export function ProfileView({
       })
   }, [allAchievementItems, achCategoryFilter, achStatusFilter, achSearchQuery])
 
-  const handleSelectOrBuyTheme = async (theme: AppThemeDef) => {
-    if (busyThemeKey) return
-    setBusyThemeKey(theme.key)
-    try {
-      const res = await socialApi.selectTheme(theme.key)
-      try {
-        localStorage.setItem(THEME_STORAGE_KEY, res.equipped_app_theme)
-      } catch {
-        // Ignore storage errors
-      }
-      setPreviewThemeKey(res.equipped_app_theme)
-      onThemeUpdated({
-        equippedTheme: res.equipped_app_theme,
-        unlockedThemes: res.unlocked_app_themes,
-        newCxp: res.new_cxp,
-      })
-      triggerHaptic('success')
-      onShowToast(
-        res.purchased
-          ? `Unlocked & equipped ${theme.name} (-${res.cost_cxp.toLocaleString()} CXP)!`
-          : `Equipped ${theme.name} as your App & Profile Theme!`,
-      )
-    } catch (e) {
-      triggerHaptic('error')
-      onShowToast(e instanceof Error ? e.message : 'Could not update theme.')
-    } finally {
-      setBusyThemeKey(null)
-    }
-  }
-
   const handleConfirmRegift = async () => {
     if (!regiftTargetCurio || !regiftRecipientId || busyRegift) {
       triggerHaptic('warning')
@@ -385,14 +322,13 @@ export function ProfileView({
     memory_count: 0,
     updated_at: null,
   }
-  const effectiveTab: ProfileSectionTab =
-    !is_self && activeTab === 'theme' ? 'dossier' : activeTab
+  const effectiveTab: ProfileSectionTab = activeTab
   const achievementCategories = achievements.categories ?? []
 
   return (
     <div
       className="tab-panel-inner profile-workspace-layout cyber-view-enter"
-      data-app-theme={effectiveDisplayedThemeKey}
+      data-app-theme={profileOwnerThemeKey}
     >
       {/* Citizen Identity & Switcher Hero Card */}
       <section className="panel-card profile-hero-card cyber-bracket-card">
@@ -492,22 +428,42 @@ export function ProfileView({
               )}
             </div>
             <div className="profile-theme-signature-row">
+              {profile.equipped_title_label && (
+                <span className="citizen-title-tag">
+                  {profile.equipped_title_label}
+                </span>
+              )}
               {is_self ? (
-                <button
-                  type="button"
-                  className="micro-toggle-chip btn-with-icon"
-                  onClick={() => {
-                    triggerHaptic('select')
-                    onChangeTab('theme')
-                  }}
-                >
-                  <CyberIcon name="themes" size={13} />
-                  <span>Theme: {ownerThemeDef.name}</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="micro-toggle-chip btn-with-icon"
+                    onClick={() => {
+                      triggerHaptic('select')
+                      onOpenStoreTab('titles')
+                    }}
+                  >
+                    <CyberIcon name="crown" size={13} />
+                    <span>
+                      {profile.equipped_title_label ? 'Change Title' : 'Set Title'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="micro-toggle-chip btn-with-icon"
+                    onClick={() => {
+                      triggerHaptic('select')
+                      onOpenStoreTab('themes')
+                    }}
+                  >
+                    <CyberIcon name="themes" size={13} />
+                    <span>Theme: {ownerThemeDef.name}</span>
+                  </button>
+                </>
               ) : (
                 <span className="micro-toggle-chip icon-inline-row">
                   <CyberIcon name="themes" size={13} />
-                  <span>Profile Theme: {ownerThemeDef.name}</span>
+                  <span>Theme: {ownerThemeDef.name}</span>
                 </span>
               )}
             </div>
@@ -913,7 +869,7 @@ export function ProfileView({
               onClick={() => {
                 triggerHaptic('select')
                 if (is_self) {
-                  onOpenGiftShop()
+                  onOpenStoreTab('gifts')
                 } else {
                   onSendCurioGift(profile.user_id)
                 }
@@ -982,134 +938,6 @@ export function ProfileView({
               ))}
             </div>
           )}
-        </section>
-      )}
-
-      {/* ==================== TAB 4: APP & PROFILE THEME (SELF) ==================== */}
-      {effectiveTab === 'theme' && is_self && (
-        <section className="panel-card cyber-bracket-card profile-content-card">
-          <div className="row-between">
-            <div>
-              <h3 className="sub-heading icon-inline-row">
-                <CyberIcon name="themes" size={18} />
-                <span>App &amp; Profile Theme</span>
-              </h3>
-              <span className="tiny-hint">
-                Styles your Mini App &amp; your public Citizen Profile for everyone
-                who visits ({myUnlockedThemes.length}/{catalogThemes.length}{' '}
-                owned)
-              </span>
-            </div>
-            <button
-              type="button"
-              className="btn-secondary btn-xs btn-with-icon"
-              onClick={() => {
-                triggerHaptic('select')
-                onToggleMotionPaused()
-              }}
-            >
-              <CyberIcon name={motionPaused ? 'play' : 'pause'} size={13} />
-              <span>{motionPaused ? 'Enable Motion' : 'Pause Motion'}</span>
-            </button>
-          </div>
-
-          <div className="theme-studio-grid">
-            {catalogThemes.map((theme) => {
-              const isOwned =
-                theme.cost_cxp === 0 || myUnlockedThemes.includes(theme.key)
-              const isEquipped = myEquippedTheme === theme.key
-              const isPreviewing =
-                (previewThemeKey ?? myEquippedTheme) === theme.key
-              const canAfford = myCxp >= theme.cost_cxp
-              const isBusy = busyThemeKey === theme.key
-
-              return (
-                <div
-                  key={theme.key}
-                  className={`theme-card ${isEquipped ? 'equipped' : ''} ${
-                    isPreviewing ? 'previewing' : ''
-                  }`}
-                  style={{
-                    background: `linear-gradient(155deg, ${theme.preview.card}, ${theme.preview.bg})`,
-                    borderColor: isPreviewing
-                      ? theme.preview.primary
-                      : 'rgba(148, 163, 184, 0.22)',
-                  }}
-                  onClick={() => {
-                    triggerHaptic('select')
-                    setPreviewThemeKey(theme.key)
-                  }}
-                >
-                  <div className="theme-card-top">
-                    <span className={`theme-tier-pill tier-${theme.tier}`}>
-                      {theme.tier.toUpperCase()}
-                    </span>
-                    {isEquipped ? (
-                      <span className="theme-owned-tag equipped">
-                        <CyberIcon name="check" size={12} />
-                        <span>ACTIVE</span>
-                      </span>
-                    ) : isOwned ? (
-                      <span className="theme-owned-tag">OWNED</span>
-                    ) : (
-                      <span className="theme-cost-tag">
-                        <CyberIcon name="cxp-coin" size={13} />
-                        <span>{theme.cost_cxp.toLocaleString()}</span>
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="theme-swatches" aria-hidden="true">
-                    <span
-                      className="theme-swatch"
-                      style={{ background: theme.preview.primary }}
-                    />
-                    <span
-                      className="theme-swatch"
-                      style={{ background: theme.preview.secondary }}
-                    />
-                    <span
-                      className="theme-swatch"
-                      style={{ background: theme.preview.gold }}
-                    />
-                  </div>
-
-                  <div className="theme-card-name">{theme.name}</div>
-                  <p className="theme-card-tagline">{theme.tagline}</p>
-
-                  <button
-                    type="button"
-                    className={
-                      isEquipped
-                        ? 'ghost-btn tiny-btn theme-action-btn'
-                        : isOwned
-                          ? 'primary-btn tiny-btn theme-action-btn'
-                          : 'primary-btn tiny-btn theme-action-btn unlock'
-                    }
-                    disabled={
-                      isEquipped ||
-                      Boolean(busyThemeKey) ||
-                      (!isOwned && !canAfford)
-                    }
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      void handleSelectOrBuyTheme(theme)
-                    }}
-                  >
-                    {isBusy
-                      ? 'Applying...'
-                      : isEquipped
-                        ? 'Equipped'
-                        : isOwned
-                          ? 'Equip Theme'
-                          : canAfford
-                            ? `Unlock (${theme.cost_cxp.toLocaleString()} CXP)`
-                            : `Need ${theme.cost_cxp.toLocaleString()} CXP`}
-                  </button>
-                </div>
-              )
-            })}
-          </div>
         </section>
       )}
 

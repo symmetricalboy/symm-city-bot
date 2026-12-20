@@ -833,3 +833,216 @@ async def get_all_game_leaderboards(
             "collectors": collectors_lb,
         },
     }
+
+
+def _describe_cxp_activity_row(
+    category: str,
+    sub_type: str | None,
+    delta_cxp: int,
+    counterparty_name: str | None,
+    metadata: dict[str, Any],
+) -> str:
+    cat = (category or "other").lower()
+    sub = (sub_type or "").lower()
+    cp = counterparty_name or "a citizen"
+
+    if cat == "message":
+        return "Group chat message"
+    if cat == "ai_chat":
+        if metadata.get("generated_image"):
+            return "AI Chat bonus (image studio)"
+        return "AI Chat bonus"
+    if cat == "reaction":
+        return f"Positive reaction from {cp}" if delta_cxp >= 0 else f"Negative reaction from {cp}"
+    if cat == "gamble":
+        if sub == "vault_raid":
+            return "Symm Slots Piggy Vault Raid"
+        if sub == "hype_chest":
+            return "Symm Slots Hype Chest"
+        if sub == "milestone_bonus":
+            return "Symm Slots milestone bonus"
+        if sub == "upgrade_buy":
+            return "Symm Slots machine upgrade"
+        if sub == "skin_buy":
+            return "Symm Slots cabinet skin"
+        if sub == "win":
+            return f"Symm Slots win ({metadata.get('spins', 1)}×)"
+        if sub == "partial":
+            return f"Symm Slots partial return ({metadata.get('spins', 1)}×)"
+        if sub == "loss":
+            return f"Symm Slots spin ({metadata.get('spins', 1)}×)"
+        return "Symm Slots"
+    if cat == "triad":
+        if sub == "pack_buy":
+            return "Symm Triad card pack"
+        if sub == "scrap":
+            return "Symm Triad card scrap"
+        if sub == "cosmetic_buy":
+            return "Symm Triad board/deck style"
+        if "story" in sub:
+            return "Symm Triad Story reward"
+        if "practice" in sub:
+            return "Symm Triad Bot Practice"
+        return "Symm Triad duel"
+    if cat == "clicker":
+        if sub == "upgrade_buy":
+            return "CXP Clicker upgrade"
+        if sub == "cosmetic_buy":
+            return "CXP Clicker button style"
+        if sub == "bank_collect":
+            return "CXP Clicker bank cashout"
+        return "CXP Clicker taps"
+    if cat == "steal":
+        if sub == "stole":
+            return f"Heist from {cp}"
+        if sub == "robbed":
+            return f"Robbed by {cp}"
+        if sub == "trap_reversed":
+            return f"Reversal Trap triggered on {cp}"
+        if sub == "targeted_fee":
+            return f"Targeted heist fee ({cp})"
+        if sub == "upgrade_buy":
+            return "CXP Heists upgrade"
+        if sub == "item_buy":
+            return "Vault defense item"
+        return "CXP Heists"
+    if cat == "trivia":
+        if sub == "win":
+            return "Quiz Show winning answer"
+        if sub == "wrong_guess":
+            return "Quiz Show guess"
+        if sub == "escrow_prize":
+            return "Quiz Show hosted prize"
+        if sub == "cancel_refund":
+            return "Quiz Show prize refund"
+        if sub == "host_fees":
+            return "Quiz Show host fees"
+        return "Quiz Show"
+    if cat == "curio":
+        if sub == "app_theme_buy":
+            return f"Unlocked theme ({metadata.get('theme_key', 'theme')})"
+        if sub == "title_buy":
+            return f"Unlocked title ({metadata.get('title_key', 'title')})"
+        if sub == "gift_buy":
+            return f"Sent curio gift to {cp}"
+        if sub == "self_buy":
+            return f"Collected {metadata.get('curio_name', 'curio')}"
+        return "Symmetrical Store"
+    if cat == "achievement":
+        return "Achievement bonus"
+    if cat == "give":
+        return f"CXP gift from {cp}" if delta_cxp >= 0 else f"CXP gift sent to {cp}"
+    if cat == "admin_give":
+        return "Admin CXP grant" if delta_cxp >= 0 else "Admin CXP adjustment"
+    return (sub or cat).replace("_", " ").title()
+
+
+@cxp_analytics_router.get("/activity")
+async def get_cxp_activity_log(
+    category: str = Query(default="all"),
+    limit: int = Query(default=60, ge=10, le=150),
+    offset: int = Query(default=0, ge=0, le=5000),
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    """Live chronological log of the authenticated user's +/- CXP ledger events across app & chat."""
+    if not db.pool:
+        raise HTTPException(status_code=503, detail="Database unavailable.")
+
+    uid = int(auth_user["user_id"])
+    cat_filter = (category or "all").strip().lower()
+    if cat_filter != "all" and cat_filter not in KNOWN_CATEGORIES:
+        cat_filter = "all"
+
+    async with db.pool.acquire() as conn:
+        cur_cxp = int(
+            await conn.fetchval("SELECT COALESCE(cxp, 0) FROM users WHERE user_id = $1", uid)
+            or 0
+        )
+        if cat_filter == "all":
+            total_count = int(
+                await conn.fetchval(
+                    "SELECT COUNT(*)::int FROM cxp_history WHERE user_id = $1",
+                    uid,
+                )
+                or 0
+            )
+            rows = await conn.fetch(
+                """
+                SELECT h.id, h.delta_cxp, h.balance_after, h.category, h.sub_type,
+                       h.counterparty_id, h.metadata, h.created_at,
+                       cu.display_name AS cp_display_name, cu.username AS cp_username
+                FROM cxp_history h
+                LEFT JOIN users cu ON cu.user_id = h.counterparty_id
+                WHERE h.user_id = $1
+                ORDER BY h.created_at DESC, h.id DESC
+                LIMIT $2 OFFSET $3
+                """,
+                uid,
+                int(limit),
+                int(offset),
+            )
+        else:
+            total_count = int(
+                await conn.fetchval(
+                    "SELECT COUNT(*)::int FROM cxp_history WHERE user_id = $1 AND category = $2",
+                    uid,
+                    cat_filter,
+                )
+                or 0
+            )
+            rows = await conn.fetch(
+                """
+                SELECT h.id, h.delta_cxp, h.balance_after, h.category, h.sub_type,
+                       h.counterparty_id, h.metadata, h.created_at,
+                       cu.display_name AS cp_display_name, cu.username AS cp_username
+                FROM cxp_history h
+                LEFT JOIN users cu ON cu.user_id = h.counterparty_id
+                WHERE h.user_id = $1 AND h.category = $2
+                ORDER BY h.created_at DESC, h.id DESC
+                LIMIT $3 OFFSET $4
+                """,
+                uid,
+                cat_filter,
+                int(limit),
+                int(offset),
+            )
+
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        meta = r["metadata"]
+        if isinstance(meta, str):
+            try:
+                import json as _json
+                meta = _json.loads(meta)
+            except Exception:
+                meta = {}
+        if not isinstance(meta, dict):
+            meta = {}
+        cp_name = None
+        if r["counterparty_id"]:
+            dn = (r["cp_display_name"] or "").strip()
+            un = (r["cp_username"] or "").strip().lstrip("@")
+            cp_name = dn or (f"@{un}" if un else f"User {r['counterparty_id']}")
+        cat_k = r["category"] if r["category"] in KNOWN_CATEGORIES else "other"
+        delta = int(r["delta_cxp"] or 0)
+        items.append(
+            {
+                "id": int(r["id"]),
+                "delta_cxp": delta,
+                "balance_after": int(r["balance_after"] or 0),
+                "category": cat_k,
+                "sub_type": r["sub_type"],
+                "counterparty_id": int(r["counterparty_id"]) if r["counterparty_id"] else None,
+                "counterparty_name": cp_name,
+                "summary": _describe_cxp_activity_row(cat_k, r["sub_type"], delta, cp_name, meta),
+                "created_at": r["created_at"].isoformat() if r["created_at"] else "",
+            }
+        )
+
+    return {
+        "ok": True,
+        "cxp": cur_cxp,
+        "total_count": total_count,
+        "category": cat_filter,
+        "items": items,
+    }

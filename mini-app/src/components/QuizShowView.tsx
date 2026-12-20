@@ -3,7 +3,7 @@ import { quizApi } from '../api'
 import type { QuizShowStatePayload } from '../types'
 import { CyberIcon } from './CyberIcon'
 
-export type QuizTab = 'stage' | 'host' | 'queue'
+export type QuizTab = 'stage' | 'host' | 'queue' | 'ranks'
 
 interface QuizShowViewProps {
   activePage: QuizTab
@@ -903,6 +903,72 @@ export function QuizShowView({
                   </details>
                 </section>
               )}
+            </div>
+          )}
+
+          {/* ===================== TAB 4: QUIZ SHOW LEADERBOARD ===================== */}
+          {tab === 'ranks' && data && (
+            <div className="quiz-tab-content">
+              <section className="panel cyber-bracket-card">
+                <h2 className="section-heading icon-inline-row">
+                  <CyberIcon name="trophy" size={20} />
+                  <span>Quiz Show Leaderboard</span>
+                </h2>
+                {data.leaderboard.length === 0 ? (
+                  <p className="empty-hint">
+                    No Quiz Show winners yet — answer or host a question to claim
+                    #1!
+                  </p>
+                ) : (
+                  <div className="leaderboard-list">
+                    {data.leaderboard.map((row, idx) => (
+                      <div
+                        key={row.user_id}
+                        className={`lb-row ${
+                          row.user_id === data.user.user_id ? 'lb-me' : ''
+                        }`}
+                      >
+                        <span className="lb-rank">
+                          {idx === 0 ? (
+                            <CyberIcon name="rank-1" size={20} />
+                          ) : idx === 1 ? (
+                            <CyberIcon name="rank-2" size={20} />
+                          ) : idx === 2 ? (
+                            <CyberIcon name="rank-3" size={20} />
+                          ) : (
+                            `#${idx + 1}`
+                          )}
+                        </span>
+                        <div className="lb-user">
+                          <div className="lb-name">
+                            {onOpenProfile ? (
+                              <button
+                                type="button"
+                                className="inline-profile-link-btn"
+                                onClick={() => onOpenProfile(row.user_id)}
+                              >
+                                {row.display_name}
+                              </button>
+                            ) : (
+                              row.display_name
+                            )}
+                          </div>
+                          <div className="lb-sub">
+                            {row.questions_hosted} hosted &bull; +
+                            {row.prize_cxp_won.toLocaleString()} CXP won
+                          </div>
+                        </div>
+                        <div className="lb-record">
+                          <strong>{row.questions_won} Wins</strong>
+                          <span>
+                            +{row.fees_collected_cxp.toLocaleString()} fees
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
             </div>
           )}
         </>

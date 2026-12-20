@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { socialApi } from '../api'
 import { triggerHaptic } from '../telegram'
+import {
+  applyAppThemeToDocument,
+  DEFAULT_APP_THEMES,
+  THEME_STORAGE_KEY,
+} from '../themes'
 import type {
+  AppThemeDef,
+  CitizenTitleDef,
+  CitizenTitlesPayload,
   CurioCatalogItem,
   CurioColorVariant,
   GiftShopBootstrapPayload,
@@ -9,31 +17,48 @@ import type {
 import { CurioArtIcon } from './CurioArtIcon'
 import { CyberIcon } from './CyberIcon'
 
-export type GiftShopSubTab = 'shop' | 'feed'
+export type GiftShopSubTab = 'gifts' | 'themes' | 'titles'
 
 interface GiftShopViewProps {
   activePage: GiftShopSubTab
   myUserId: number
+  myCxp: number
   initialRecipientUserId?: number | null
   onClearInitialRecipient?: () => void
   onLiveCxpChange: (newCxp: number) => void
-  onOpenProfile?: (userId: number) => void
   onOpenMyInventory?: () => void
+  themesCatalog: AppThemeDef[]
+  myEquippedTheme: string
+  myUnlockedThemes: string[]
+  motionPaused: boolean
+  onToggleMotionPaused: () => void
+  onThemeUpdated: (opts: {
+    equippedTheme: string
+    unlockedThemes: string[]
+    newCxp: number
+  }) => void
   onShowToast: (msg: string) => void
 }
 
 export function GiftShopView({
   activePage,
   myUserId,
+  myCxp,
   initialRecipientUserId = null,
   onClearInitialRecipient,
   onLiveCxpChange,
-  onOpenProfile,
   onOpenMyInventory,
+  themesCatalog,
+  myEquippedTheme,
+  myUnlockedThemes,
+  motionPaused,
+  onToggleMotionPaused,
+  onThemeUpdated,
   onShowToast,
 }: GiftShopViewProps) {
   const searchInputId = useId()
   const giftNoteInputId = useId()
+  const titleSearchId = useId()
 
   const [boot, setBoot] = useState<GiftShopBootstrapPayload | null>(null)
   const [loading, setLoading] = useState(true)
@@ -43,6 +68,17 @@ export function GiftShopView({
   const [tierFilter, setTierFilter] = useState<string>('ALL')
   const [searchQuery, setSearchQuery] = useState('')
   const [previewColorKey, setPreviewColorKey] = useState<string>('symm_lime')
+
+  // Themes tab state
+  const [previewThemeKey, setPreviewThemeKey] = useState<string | null>(null)
+  const [busyThemeKey, setBusyThemeKey] = useState<string | null>(null)
+
+  // Titles tab state (128 humorous <=16-char Telegram Member Tags)
+  const [titlesData, setTitlesData] = useState<CitizenTitlesPayload | null>(null)
+  const [titlesLoading, setTitlesLoading] = useState(false)
+  const [titleTierFilter, setTitleTierFilter] = useState<string>('ALL')
+  const [titleSearch, setTitleSearch] = useState('')
+  const [busyTitleKey, setBusyTitleKey] = useState<string | null>(null)
 
   // Buy / Gift Modal (<dialog>)
   const [selectedCurio, setSelectedCurio] = useState<CurioCatalogItem | null>(
@@ -65,7 +101,9 @@ export function GiftShopView({
         onLiveCxpChange(res.cxp)
       } catch (e) {
         if (!silent) {
-          setErr(e instanceof Error ? e.message : 'Failed to load Curio Gift Shop.')
+          setErr(
+            e instanceof Error ? e.message : 'Failed to load Symmetrical Store.',
+          )
         }
       } finally {
         if (!silent) setLoading(false)
@@ -74,9 +112,42 @@ export function GiftShopView({
     [onLiveCxpChange],
   )
 
+  const loadTitles = useCallback(async () => {
+    try {
+      setTitlesLoading(true)
+      const res = await socialApi.titles()
+      setTitlesData(res)
+      onLiveCxpChange(res.cxp)
+    } catch (e) {
+      onShowToast(
+        e instanceof Error ? e.message : 'Could not load citizen titles.',
+      )
+    } finally {
+      setTitlesLoading(false)
+    }
+  }, [onLiveCxpChange, onShowToast])
+
   useEffect(() => {
     void loadShop(false)
   }, [loadShop])
+
+  useEffect(() => {
+    if (activePage === 'titles' && !titlesData && !titlesLoading) {
+      void loadTitles()
+    }
+  }, [activePage, titlesData, titlesLoading, loadTitles])
+
+  // Live preview theme while browsing the Themes tab; revert on leave
+  useEffect(() => {
+    if (activePage === 'themes' && previewThemeKey) {
+      applyAppThemeToDocument(previewThemeKey)
+    } else {
+      applyAppThemeToDocument(myEquippedTheme)
+    }
+    return () => {
+      applyAppThemeToDocument(myEquippedTheme)
+    }
+  }, [activePage, previewThemeKey, myEquippedTheme])
 
   useEffect(() => {
     if (initialRecipientUserId && initialRecipientUserId !== myUserId) {
@@ -128,6 +199,106 @@ export function GiftShopView({
         (m.username && m.username.toLowerCase().includes(q)),
     )
   }, [boot?.members, myUserId, memberQuery])
+
+  const catalogThemes =
+    themesCatalog.length > 0 ? themesCatalog : DEFAULT_APP_THEMES
+
+  const filteredTitles = useMemo(() => {
+    const list = titlesData?.titles ?? []
+    const unlockedSet = new Set(titlesData?.unlocked_titles ?? [])
+    const q = titleSearch.trim().toLowerCase()
+    return list.filter((t) => {
+      const owned = t.cost_cxp === 0 || unlockedSet.has(t.key)
+      if (titleTierFilter === 'OWNED' && !owned) return false
+      if (
+        titleTierFilter !== 'ALL' &&
+        titleTierFilter !== 'OWNED' &&
+        t.tier !== titleTierFilter
+      ) {
+        return false
+      }
+      if (
+        q &&
+        !t.label.toLowerCase().includes(q) &&
+        !t.tagline.toLowerCase().includes(q)
+      ) {
+        return false
+      }
+      return true
+    })
+  }, [titlesData, titleTierFilter, titleSearch])
+
+  const handleSelectOrBuyTheme = async (theme: AppThemeDef) => {
+    if (busyThemeKey) return
+    setBusyThemeKey(theme.key)
+    try {
+      const res = await socialApi.selectTheme(theme.key)
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, res.equipped_app_theme)
+      } catch {
+        // Ignore storage errors
+      }
+      setPreviewThemeKey(res.equipped_app_theme)
+      onThemeUpdated({
+        equippedTheme: res.equipped_app_theme,
+        unlockedThemes: res.unlocked_app_themes,
+        newCxp: res.new_cxp,
+      })
+      setBoot((prev) => (prev ? { ...prev, cxp: res.new_cxp } : prev))
+      triggerHaptic('success')
+      onShowToast(
+        res.purchased
+          ? `Unlocked & equipped ${theme.name} (-${res.cost_cxp.toLocaleString()} CXP)!`
+          : `Equipped ${theme.name} as your App & Profile Theme!`,
+      )
+    } catch (e) {
+      triggerHaptic('error')
+      onShowToast(e instanceof Error ? e.message : 'Could not update theme.')
+    } finally {
+      setBusyThemeKey(null)
+    }
+  }
+
+  const handleSelectOrBuyTitle = async (title: CitizenTitleDef | null) => {
+    if (busyTitleKey) return
+    const keyMarker = title ? title.key : '__clear__'
+    setBusyTitleKey(keyMarker)
+    try {
+      const res = await socialApi.selectTitle(title ? title.key : null)
+      setTitlesData({
+        ok: true,
+        cxp: res.new_cxp,
+        equipped_title: res.equipped_title,
+        equipped_title_label: res.equipped_title_label,
+        unlocked_titles: res.unlocked_titles,
+        titles: res.titles,
+      })
+      setBoot((prev) => (prev ? { ...prev, cxp: res.new_cxp } : prev))
+      onLiveCxpChange(res.new_cxp)
+      triggerHaptic(res.purchased ? 'heavy' : 'success')
+      if (!title) {
+        onShowToast(
+          res.telegram_tag_synced
+            ? 'Cleared custom title & Telegram group tag.'
+            : 'Cleared custom title on your profile.',
+        )
+      } else {
+        const tagNote = res.telegram_tag_synced
+          ? ' & synced to your Telegram chat tag!'
+          : ' on your Citizen Profile!'
+        onShowToast(
+          res.purchased
+            ? `Unlocked "${title.label}" (-${res.cost_cxp.toLocaleString()} CXP)${tagNote}`
+            : `Equipped "${title.label}"${tagNote}`,
+        )
+      }
+    } catch (e) {
+      triggerHaptic('error')
+      onShowToast(e instanceof Error ? e.message : 'Could not update title.')
+    } finally {
+      setBusyTitleKey(null)
+    }
+  }
 
   const ownedCountByKey = useMemo(() => {
     const m = new Map<string, number>()
@@ -223,19 +394,19 @@ export function GiftShopView({
 
   return (
     <div className="tab-panel-inner">
-      {/* ================= PAGE 1: 64-OBJECT CURIO BOUTIQUE ================= */}
+      {/* ================= PAGE 1: GIFTS (64 CURIOS × 8 COLORWAYS) ================= */}
       <div
         role="tabpanel"
-        aria-labelledby="shop-tab-shop"
-        hidden={activePage !== 'shop'}
+        aria-labelledby="shop-tab-gifts"
+        hidden={activePage !== 'gifts'}
       >
-        {activePage === 'shop' && (
+        {activePage === 'gifts' && (
           <div className="tab-panel-inner cyber-view-enter">
             <section className="panel-card cyber-bracket-card">
               <div className="row-between">
                 <h2 className="section-heading icon-inline-row">
-                  <CyberIcon name="shop" size={22} />
-                  <span>Curio Boutique</span>
+                  <CyberIcon name="gift" size={22} />
+                  <span>Gifts</span>
                 </h2>
                 {onOpenMyInventory ? (
                   <button
@@ -401,71 +572,285 @@ export function GiftShopView({
         )}
       </div>
 
-      {/* ================= PAGE 2: LIVE COMMUNITY GIFT FEED ================= */}
+      {/* ================= PAGE 2: APP & PROFILE THEMES (12 COLORWAYS) ================= */}
       <div
         role="tabpanel"
-        aria-labelledby="shop-tab-feed"
-        hidden={activePage !== 'feed'}
+        aria-labelledby="shop-tab-themes"
+        hidden={activePage !== 'themes'}
       >
-        {activePage === 'feed' && (
-          <div className="tab-panel-inner">
-            <section className="panel-card cyber-bracket-card">
-              <h2 className="section-heading icon-inline-row">
-                <CyberIcon name="heart" size={20} />
-                <span>Recent Community Gifts</span>
-              </h2>
-              {boot.recent_gifts.length === 0 ? (
-                <p className="empty-hint">
-                  Be the first to surprise someone in <strong>@symmcity</strong> with
-                  a curio gift!
-                </p>
-              ) : (
-                <div className="curio-cabinet-list">
-                  {boot.recent_gifts.map((g) => (
-                    <article key={g.instance_id} className="curio-owned-row">
-                      <CurioArtIcon
-                        shapeId={g.shape_id}
-                        icon={g.icon}
-                        colorHex={g.color_hex}
-                        colorSecondary={g.color_secondary}
-                        colorGlow={g.color_glow}
-                        size="sm"
-                      />
-                      <div className="curio-owned-meta">
-                        <div>
-                          <button
-                            type="button"
-                            className="inline-profile-link-btn"
-                            onClick={() =>
-                              g.gifted_by_user_id &&
-                              onOpenProfile?.(g.gifted_by_user_id)
-                            }
-                          >
-                            {g.gifted_by_name || 'A Member'}
-                          </button>{' '}
-                          →{' '}
-                          <button
-                            type="button"
-                            className="inline-profile-link-btn"
-                            onClick={() => onOpenProfile?.(g.owner_user_id)}
-                          >
-                            {g.recipient_name || 'Member'}
-                          </button>
-                        </div>
-                        <span className="tiny-hint">
-                          <strong style={{ color: g.color_hex }}>
-                            {g.color_label} {g.name}
-                          </strong>{' '}
-                          ({g.price_cxp.toLocaleString()} CXP)
+        {activePage === 'themes' && (
+          <div className="tab-panel-inner cyber-view-enter">
+            <section className="panel-card cyber-bracket-card profile-content-card">
+              <div className="row-between">
+                <div>
+                  <h2 className="section-heading icon-inline-row">
+                    <CyberIcon name="themes" size={20} />
+                    <span>App &amp; Profile Themes</span>
+                  </h2>
+                  <p className="tiny-hint">
+                    Styles both your Mini App and your public Citizen Profile
+                    for anyone who visits ({myUnlockedThemes.length}/
+                    {catalogThemes.length} owned). Tap any card to preview.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary btn-xs btn-with-icon"
+                  onClick={() => {
+                    triggerHaptic('select')
+                    onToggleMotionPaused()
+                  }}
+                >
+                  <CyberIcon name={motionPaused ? 'play' : 'pause'} size={13} />
+                  <span>{motionPaused ? 'Enable Motion' : 'Pause Motion'}</span>
+                </button>
+              </div>
+
+              <div className="theme-studio-grid">
+                {catalogThemes.map((theme) => {
+                  const isOwned =
+                    theme.cost_cxp === 0 || myUnlockedThemes.includes(theme.key)
+                  const isEquipped = myEquippedTheme === theme.key
+                  const isPreviewing =
+                    (previewThemeKey ?? myEquippedTheme) === theme.key
+                  const canAfford = myCxp >= theme.cost_cxp
+                  const isBusy = busyThemeKey === theme.key
+
+                  return (
+                    <div
+                      key={theme.key}
+                      className={`theme-card ${isEquipped ? 'equipped' : ''} ${
+                        isPreviewing ? 'previewing' : ''
+                      }`}
+                      style={{
+                        background: `linear-gradient(155deg, ${theme.preview.card}, ${theme.preview.bg})`,
+                        borderColor: isPreviewing
+                          ? theme.preview.primary
+                          : 'rgba(148, 163, 184, 0.22)',
+                      }}
+                      onClick={() => {
+                        triggerHaptic('select')
+                        setPreviewThemeKey(theme.key)
+                      }}
+                    >
+                      <div className="theme-card-top">
+                        <span className={`theme-tier-pill tier-${theme.tier}`}>
+                          {theme.tier.toUpperCase()}
                         </span>
-                        {g.gift_message && (
-                          <div className="curio-gift-note-quote">
-                            “{g.gift_message}”
-                          </div>
+                        {isEquipped ? (
+                          <span className="theme-owned-tag equipped">
+                            <CyberIcon name="check" size={12} />
+                            <span>ACTIVE</span>
+                          </span>
+                        ) : isOwned ? (
+                          <span className="theme-owned-tag">OWNED</span>
+                        ) : (
+                          <span className="theme-cost-tag">
+                            <CyberIcon name="cxp-coin" size={13} />
+                            <span>{theme.cost_cxp.toLocaleString()}</span>
+                          </span>
                         )}
                       </div>
-                    </article>
-                  ))}
+
+                      <div className="theme-swatches" aria-hidden="true">
+                        <span
+                          className="theme-swatch"
+                          style={{ background: theme.preview.primary }}
+                        />
+                        <span
+                          className="theme-swatch"
+                          style={{ background: theme.preview.secondary }}
+                        />
+                        <span
+                          className="theme-swatch"
+                          style={{ background: theme.preview.gold }}
+                        />
+                      </div>
+
+                      <div className="theme-card-name">{theme.name}</div>
+                      <p className="theme-card-tagline">{theme.tagline}</p>
+
+                      <button
+                        type="button"
+                        className={
+                          isEquipped
+                            ? 'ghost-btn tiny-btn theme-action-btn'
+                            : isOwned
+                              ? 'primary-btn tiny-btn theme-action-btn'
+                              : 'primary-btn tiny-btn theme-action-btn unlock'
+                        }
+                        disabled={
+                          isEquipped ||
+                          Boolean(busyThemeKey) ||
+                          (!isOwned && !canAfford)
+                        }
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          void handleSelectOrBuyTheme(theme)
+                        }}
+                      >
+                        {isBusy
+                          ? 'Applying...'
+                          : isEquipped
+                            ? 'Equipped'
+                            : isOwned
+                              ? 'Equip Theme'
+                              : canAfford
+                                ? `Unlock (${theme.cost_cxp.toLocaleString()} CXP)`
+                                : `Need ${theme.cost_cxp.toLocaleString()} CXP`}
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
+          </div>
+        )}
+      </div>
+
+      {/* ================= PAGE 3: 128 HUMOROUS CITIZEN TITLES (TELEGRAM TAG SYNC) ================= */}
+      <div
+        role="tabpanel"
+        aria-labelledby="shop-tab-titles"
+        hidden={activePage !== 'titles'}
+      >
+        {activePage === 'titles' && (
+          <div className="tab-panel-inner cyber-view-enter">
+            <section className="panel-card cyber-bracket-card">
+              <div className="row-between">
+                <div>
+                  <h2 className="section-heading icon-inline-row">
+                    <CyberIcon name="crown" size={20} />
+                    <span>Citizen Titles (128)</span>
+                  </h2>
+                  <p className="tiny-hint">
+                    Equip any title to display it on your Citizen Profile and
+                    set it as your Member Tag in <strong>@symmcity</strong>{' '}
+                    (max 16 chars).
+                  </p>
+                </div>
+                {titlesData?.equipped_title && (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-xs"
+                    disabled={Boolean(busyTitleKey)}
+                    onClick={() => void handleSelectOrBuyTitle(null)}
+                  >
+                    Clear Title
+                  </button>
+                )}
+              </div>
+
+              {titlesData?.equipped_title_label && (
+                <div className="equipped-title-banner">
+                  <span className="tiny-hint">Currently Equipped:</span>
+                  <span className="citizen-title-tag is-large">
+                    {titlesData.equipped_title_label}
+                  </span>
+                </div>
+              )}
+
+              <div className="lb-search-row">
+                <label htmlFor={titleSearchId} className="visually-hidden">
+                  Search 128 citizen titles
+                </label>
+                <input
+                  id={titleSearchId}
+                  type="search"
+                  className="text-search-input"
+                  placeholder="Search 128 titles..."
+                  value={titleSearch}
+                  onChange={(e) => setTitleSearch(e.target.value)}
+                />
+              </div>
+
+              <div className="filter-scroll-row">
+                {(
+                  [
+                    ['ALL', 'All 128'],
+                    ['OWNED', 'Unlocked'],
+                    ['starter', 'Free (8)'],
+                    ['common', 'Common'],
+                    ['rare', 'Rare'],
+                    ['epic', 'Epic'],
+                    ['mythic', 'Mythic'],
+                  ] as const
+                ).map(([tk, tl]) => (
+                  <button
+                    key={tk}
+                    type="button"
+                    className={`mini-filter-btn ${
+                      titleTierFilter === tk ? 'active' : ''
+                    }`}
+                    onClick={() => {
+                      triggerHaptic('select')
+                      setTitleTierFilter(tk)
+                    }}
+                  >
+                    {tl}
+                  </button>
+                ))}
+              </div>
+
+              {titlesLoading && !titlesData ? (
+                <p className="muted-copy">Loading 128 citizen titles...</p>
+              ) : filteredTitles.length === 0 ? (
+                <p className="empty-hint">No titles match that search.</p>
+              ) : (
+                <div className="titles-catalog-grid">
+                  {filteredTitles.map((t) => {
+                    const isOwned =
+                      t.cost_cxp === 0 ||
+                      (titlesData?.unlocked_titles ?? []).includes(t.key)
+                    const isEquipped = titlesData?.equipped_title === t.key
+                    const canAfford = myCxp >= t.cost_cxp
+                    const isBusy = busyTitleKey === t.key
+                    return (
+                      <article
+                        key={t.key}
+                        className={`title-shop-card tier-${t.tier} ${
+                          isEquipped ? 'is-equipped' : ''
+                        }`}
+                      >
+                        <div className="row-between">
+                          <span className={`theme-tier-pill tier-${t.tier}`}>
+                            {t.tier.toUpperCase()}
+                          </span>
+                          <span className="tiny-hint">
+                            {t.label.length}/16
+                          </span>
+                        </div>
+                        <div className="title-shop-label-preview">
+                          {t.label}
+                        </div>
+                        <p className="tiny-hint">{t.tagline}</p>
+                        <button
+                          type="button"
+                          className={
+                            isEquipped
+                              ? 'btn-secondary btn-compact btn-wide'
+                              : 'btn-primary btn-compact btn-wide'
+                          }
+                          disabled={
+                            isEquipped ||
+                            Boolean(busyTitleKey) ||
+                            (!isOwned && !canAfford)
+                          }
+                          onClick={() => void handleSelectOrBuyTitle(t)}
+                        >
+                          {isBusy
+                            ? 'Syncing...'
+                            : isEquipped
+                              ? '✓ Equipped'
+                              : isOwned
+                                ? 'Equip Title'
+                                : canAfford
+                                  ? `Unlock (${t.cost_cxp.toLocaleString()} CXP)`
+                                  : `Need ${t.cost_cxp.toLocaleString()} CXP`}
+                        </button>
+                      </article>
+                    )
+                  })}
                 </div>
               )}
             </section>

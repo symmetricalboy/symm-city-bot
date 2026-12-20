@@ -3,11 +3,14 @@ import type {
   AnomalyKey,
   AppThemeDef,
   BootstrapPayload,
+  CitizenTitleDef,
+  CitizenTitlesPayload,
   ClickerBootstrapPayload,
   ClickerLeaderboardEntry,
   ClickerMilestoneDef,
   ClickerPlayerState,
   ClickerUpgradeTrackKey,
+  CxpActivityPayload,
   CxpCategoryKey,
   CxpHistoryPayload,
   CxpLeaderboardMetric,
@@ -26,6 +29,7 @@ import type {
   SlotPlayerState,
   SlotSpinOutcome,
   SlotUpgradeTrackKey,
+  SocialMemberSummary,
   StealBootstrapPayload,
   StealConsumableKey,
   StealExecutionResult,
@@ -365,6 +369,21 @@ export const cxpApi = {
     if (opts.endDate) q.set('end_date', opts.endDate)
     return requestJson<CxpHistoryPayload>(`/api/cxp/history?${q.toString()}`)
   },
+
+  activity: (opts?: {
+    category?: 'all' | CxpCategoryKey
+    limit?: number
+    offset?: number
+  }) => {
+    const q = new URLSearchParams()
+    if (opts?.category && opts.category !== 'all') q.set('category', opts.category)
+    if (opts?.limit) q.set('limit', String(opts.limit))
+    if (opts?.offset) q.set('offset', String(opts.offset))
+    const qs = q.toString()
+    return requestJson<CxpActivityPayload>(
+      `/api/cxp/activity${qs ? `?${qs}` : ''}`,
+    )
+  },
 }
 
 export const clickerApi = {
@@ -618,6 +637,32 @@ export const socialApi = {
     }>('/api/social/themes/select', {
       method: 'POST',
       body: JSON.stringify({ theme_key: themeKey }),
+    }),
+
+  citizens: () =>
+    requestJson<{
+      ok: boolean
+      my_user_id: number
+      members: SocialMemberSummary[]
+    }>('/api/social/citizens'),
+
+  titles: () => requestJson<CitizenTitlesPayload>('/api/social/titles'),
+
+  selectTitle: (titleKey: string | null) =>
+    requestJson<{
+      ok: boolean
+      purchased: boolean
+      cost_cxp: number
+      new_cxp: number
+      equipped_title: string | null
+      equipped_title_label: string | null
+      unlocked_titles: string[]
+      telegram_tag_synced: boolean
+      telegram_tag_note?: string | null
+      titles: CitizenTitleDef[]
+    }>('/api/social/titles/select', {
+      method: 'POST',
+      body: JSON.stringify({ title_key: titleKey }),
     }),
 }
 

@@ -9,11 +9,13 @@ import type {
 } from '../types'
 import { CyberIcon, CyberTokenIcon } from './CyberIcon'
 
-export type ClickerSubTab = 'play' | 'upgrades' | 'style'
+export type ClickerSubTab = 'play' | 'upgrades' | 'style' | 'ranks'
 
 interface ClickerGameViewProps {
   activePage: ClickerSubTab
+  myUserId?: number
   onLiveCxpChange: (newCxp: number) => void
+  onOpenProfile?: (userId: number) => void
   onShowToast: (msg: string) => void
 }
 
@@ -227,7 +229,9 @@ function playClickerSynth(
 
 export function ClickerGameView({
   activePage,
+  myUserId,
   onLiveCxpChange,
+  onOpenProfile,
   onShowToast,
 }: ClickerGameViewProps) {
   // -------------------------------------------------------------------
@@ -1534,6 +1538,79 @@ export function ClickerGameView({
                       </div>
                     )
                   })}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
+
+      {/* ================= PAGE 4: CXP CLICKER LEADERBOARD ================= */}
+      <div
+        role="tabpanel"
+        aria-labelledby="clicker-tab-ranks"
+        hidden={activePage !== 'ranks'}
+      >
+        {activePage === 'ranks' && (
+          <div className="tab-panel-inner">
+            <section className="panel-card cyber-bracket-card">
+              <h2 className="section-heading icon-inline-row">
+                <CyberIcon name="trophy" size={20} />
+                <span>CXP Clicker Leaderboard</span>
+              </h2>
+              {boot.leaderboard.length === 0 ? (
+                <p className="empty-hint">
+                  No taps recorded yet — smash the Big Dumb Button!
+                </p>
+              ) : (
+                <div className="leaderboard-list">
+                  {boot.leaderboard.map((row, idx) => (
+                    <div
+                      key={row.user_id}
+                      className={`lb-row ${
+                        myUserId && Number(row.user_id) === Number(myUserId)
+                          ? 'lb-me'
+                          : ''
+                      }`}
+                    >
+                      <span className="lb-rank">
+                        {idx === 0 ? (
+                          <CyberIcon name="rank-1" size={20} />
+                        ) : idx === 1 ? (
+                          <CyberIcon name="rank-2" size={20} />
+                        ) : idx === 2 ? (
+                          <CyberIcon name="rank-3" size={20} />
+                        ) : (
+                          `#${idx + 1}`
+                        )}
+                      </span>
+                      <div className="lb-user">
+                        <div className="lb-name">
+                          {onOpenProfile ? (
+                            <button
+                              type="button"
+                              className="inline-profile-link-btn"
+                              onClick={() => onOpenProfile(row.user_id)}
+                            >
+                              {row.display_name}
+                            </button>
+                          ) : (
+                            row.display_name
+                          )}
+                        </div>
+                        <div className="lb-sub">
+                          {row.total_taps.toLocaleString()} taps &bull;{' '}
+                          {row.total_crits.toLocaleString()} crits
+                        </div>
+                      </div>
+                      <div className="lb-record">
+                        <strong>
+                          +{row.total_earned_cxp.toLocaleString()} CXP
+                        </strong>
+                        <span>Lvl {row.level}</span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </section>

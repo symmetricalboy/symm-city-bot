@@ -579,6 +579,8 @@ class Database:
 
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS equipped_app_theme VARCHAR(40) NOT NULL DEFAULT 'cyber_nexus';
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS unlocked_app_themes TEXT[] NOT NULL DEFAULT ARRAY['cyber_nexus']::TEXT[];
+                ALTER TABLE users ADD COLUMN IF NOT EXISTS equipped_title VARCHAR(40);
+                ALTER TABLE users ADD COLUMN IF NOT EXISTS unlocked_titles TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];
                 """
             )
             await self._sync_triad_catalog(conn)
@@ -2551,6 +2553,108 @@ class Database:
                     "new_cxp": new_cxp,
                     "equipped_app_theme": theme_key,
                     "unlocked_app_themes": unlocked,
+                }
+
+    async def get_user_titles(self, user_id: int) -> dict:
+        if not self.pool:
+            return {
+                "equipped_title": None,
+                "unlocked_titles": [],
+                "cxp": 0,
+            }
+        async with self.pool.acquire() as conn:
+            await conn.execute(
+                "INSERT INTO users (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+                int(user_id),
+            )
+            row = await conn.fetchrow(
+                """
+                SELECT COALESCE(cxp, 0) AS cxp,
+                       equipped_title,
+                       COALESCE(unlocked_titles, ARRAY[]::TEXT[]) AS unlocked_titles
+                FROM users
+                WHERE user_id = $1
+                """,
+                int(user_id),
+            )
+            return {
+                "cxp": int(row["cxp"] or 0),
+                "equipped_title": row["equipped_title"] or None,
+                "unlocked_titles": list(row["unlocked_titles"] or []),
+            }
+
+    async def select_user_title(
+        self,
+        user_id: int,
+        title_key: str | None,
+        cost_cxp: int,
+    ) -> dict:
+        if not self.pool:
+            return {"ok": False, "reason": "db_unavailable"}
+        utc_date = datetime.now(timezone.utc).date()
+        clean_key = (title_key or "").strip() or None
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    "INSERT INTO users (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+                    int(user_id),
+                )
+                row = await conn.fetchrow(
+                    """
+                    SELECT COALESCE(cxp, 0) AS cxp,
+                           equipped_title,
+                           COALESCE(unlocked_titles, ARRAY[]::TEXT[]) AS unlocked_titles
+                    FROM users
+                    WHERE user_id = $1
+                    FOR UPDATE
+                    """,
+                    int(user_id),
+                )
+                cur_cxp = int(row["cxp"] or 0)
+                unlocked = list(row["unlocked_titles"] or [])
+
+                purchased = False
+                new_cxp = cur_cxp
+                if clean_key is not None and clean_key not in unlocked:
+                    if cost_cxp > 0 and cur_cxp < cost_cxp:
+                        return {
+                            "ok": False,
+                            "reason": "insufficient_cxp",
+                            "current_cxp": cur_cxp,
+                            "cost_cxp": cost_cxp,
+                        }
+                    if cost_cxp > 0:
+                        _, new_cxp = await self._adjust_cxp_in_tx(
+                            conn,
+                            int(user_id),
+                            -int(cost_cxp),
+                            utc_date,
+                            category="curio",
+                            sub_type="title_buy",
+                            metadata={"title_key": clean_key, "cost_cxp": int(cost_cxp)},
+                        )
+                    unlocked.append(clean_key)
+                    purchased = True
+
+                await conn.execute(
+                    """
+                    UPDATE users
+                    SET equipped_title = $2,
+                        unlocked_titles = $3
+                    WHERE user_id = $1
+                    """,
+                    int(user_id),
+                    clean_key,
+                    unlocked,
+                )
+                return {
+                    "ok": True,
+                    "purchased": purchased,
+                    "cost_cxp": int(cost_cxp) if purchased else 0,
+                    "old_cxp": cur_cxp,
+                    "new_cxp": new_cxp,
+                    "equipped_title": clean_key,
+                    "unlocked_titles": unlocked,
                 }
 
 

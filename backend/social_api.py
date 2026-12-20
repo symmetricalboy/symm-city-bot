@@ -8,9 +8,11 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 import logging
+import os
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+import httpx
 from pydantic import BaseModel, Field
 
 from achievements_engine import (
@@ -37,6 +39,7 @@ from group_announcer import (
 )
 from handlers.cxp import _get_member_tag_string, calculate_level
 from themes_catalog import APP_THEME_BY_KEY, APP_THEMES_CATALOG
+from titles_catalog import TITLE_BY_KEY, TITLES_CATALOG
 from triad_api import get_authenticated_user
 
 logger = logging.getLogger(__name__)
@@ -59,6 +62,69 @@ class RegiftCurioRequest(BaseModel):
 
 class SelectAppThemeRequest(BaseModel):
     theme_key: str = Field(min_length=1, max_length=40)
+
+
+class SelectTitleRequest(BaseModel):
+    title_key: str | None = Field(default=None, max_length=40)
+
+
+async def _sync_telegram_member_tag(
+    user_id: int, tag_label: str
+) -> tuple[bool, str | None]:
+    """
+    Sync a citizen's equipped Title (<= 16 chars) as their Member Tag in the main
+    Telegram group via Bot API `setChatMemberTag` (with admin custom-title fallback).
+    """
+    bot_token = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+    if not bot_token or user_id <= 0:
+        return False, None
+
+    cfg = await db.get_config()
+    main_group_id = cfg.get("main_group_id") if cfg else None
+    if not main_group_id:
+        return False, "Group chat not configured yet."
+
+    clean_tag = (tag_label or "").strip()[:16]
+    base_url = f"https://api.telegram.org/bot{bot_token}"
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            resp = await client.post(
+                f"{base_url}/setChatMemberTag",
+                json={
+                    "chat_id": int(main_group_id),
+                    "user_id": int(user_id),
+                    "tag": clean_tag,
+                },
+            )
+            data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+            if resp.status_code == 200 and data.get("ok"):
+                return True, None
+
+            first_err = str(data.get("description") or f"HTTP {resp.status_code}")
+
+            # Fallback for promoted group administrators if setChatMemberTag rejects admin targets
+            resp2 = await client.post(
+                f"{base_url}/setChatAdministratorCustomTitle",
+                json={
+                    "chat_id": int(main_group_id),
+                    "user_id": int(user_id),
+                    "custom_title": clean_tag,
+                },
+            )
+            data2 = resp2.json() if resp2.headers.get("content-type", "").startswith("application/json") else {}
+            if resp2.status_code == 200 and data2.get("ok"):
+                return True, None
+
+            logger.info(
+                "Telegram member tag sync skipped for user %s (%r): %s",
+                user_id,
+                clean_tag,
+                first_err,
+            )
+            return False, first_err
+    except Exception as exc:
+        logger.warning("Failed syncing Telegram member tag for %s: %s", user_id, exc)
+        return False, str(exc)
 
 
 def _display_name_for(row: dict[str, Any] | None, fallback_id: int = 0) -> str:
@@ -135,7 +201,8 @@ def _hydrate_owned_curio_row(row: dict[str, Any]) -> dict[str, Any]:
 async def _fetch_member_directory(conn, caller_id: int) -> list[dict[str, Any]]:
     rows = await conn.fetch(
         """
-        SELECT u.user_id, u.display_name, u.username, COALESCE(u.cxp, 0) AS cxp
+        SELECT u.user_id, u.display_name, u.username, COALESCE(u.cxp, 0) AS cxp,
+               u.equipped_title
         FROM users u
         LEFT JOIN channel_links cl ON u.user_id = cl.channel_id
         WHERE cl.channel_id IS NULL
@@ -153,6 +220,8 @@ async def _fetch_member_directory(conn, caller_id: int) -> list[dict[str, Any]]:
         if cxp_v <= 0 and uid != caller_id:
             continue
         lvl = calculate_level(max(0, cxp_v))
+        t_key = r["equipped_title"]
+        t_obj = TITLE_BY_KEY.get(t_key) if t_key else None
         out.append(
             {
                 "rank": idx + 1,
@@ -161,7 +230,8 @@ async def _fetch_member_directory(conn, caller_id: int) -> list[dict[str, Any]]:
                 "username": r["username"],
                 "cxp": cxp_v,
                 "level": lvl,
-                "title": _get_member_tag_string(lvl),
+                "title": t_obj["label"] if t_obj else _get_member_tag_string(lvl),
+                "custom_title": t_obj["label"] if t_obj else None,
             }
         )
     return out
@@ -863,6 +933,8 @@ async def get_user_profile(
 
     equipped_theme_key = u_dict.get("equipped_app_theme") or "cyber_nexus"
     equipped_theme_obj = APP_THEME_BY_KEY.get(equipped_theme_key) or APP_THEMES_CATALOG[0]
+    equipped_title_key = u_dict.get("equipped_title") or None
+    equipped_title_obj = TITLE_BY_KEY.get(equipped_title_key) if equipped_title_key else None
 
     return {
         "ok": True,
@@ -875,7 +947,10 @@ async def get_user_profile(
             "cxp": int(u_dict.get("cxp") or 0),
             "peak_cxp": int(metrics.get("peak_or_cur_cxp") or cxp_val),
             "level": level,
-            "title": title or "Budding Symmetry",
+            "title": equipped_title_obj["label"] if equipped_title_obj else (title or "Budding Symmetry"),
+            "equipped_title": equipped_title_obj["key"] if equipped_title_obj else None,
+            "equipped_title_label": equipped_title_obj["label"] if equipped_title_obj else None,
+            "level_title": title or "Budding Symmetry",
             "rank": int(rank_val or 1),
             "location": location_label,
             "timezone": timezone_name,
@@ -1066,4 +1141,103 @@ async def select_or_purchase_app_theme(
         "equipped_app_theme": res["equipped_app_theme"],
         "unlocked_app_themes": res["unlocked_app_themes"],
         "themes": APP_THEMES_CATALOG,
+    }
+
+
+# =====================================================================
+# 5. CITIZEN DIRECTORY & 128 HUMOROUS TITLES (TELEGRAM MEMBER TAG SYNC)
+# =====================================================================
+
+
+@social_router.get("/citizens")
+async def get_citizens_directory(auth_user: dict = Depends(get_authenticated_user)):
+    if not db.pool:
+        raise HTTPException(status_code=503, detail="Database unavailable.")
+    caller_id = int(auth_user["user_id"])
+    caller_disp = (auth_user.get("display_name") or f"User {caller_id}").strip()
+    await db.update_user_display_name(caller_id, caller_disp, auth_user.get("username"))
+    async with db.pool.acquire() as conn:
+        members = await _fetch_member_directory(conn, caller_id)
+    return {
+        "ok": True,
+        "my_user_id": caller_id,
+        "members": members,
+    }
+
+
+@social_router.get("/titles")
+async def get_citizen_titles(auth_user: dict = Depends(get_authenticated_user)):
+    if not db.pool:
+        raise HTTPException(status_code=503, detail="Database unavailable.")
+    uid = int(auth_user["user_id"])
+    st = await db.get_user_titles(uid)
+    eq_key = st["equipped_title"]
+    eq_obj = TITLE_BY_KEY.get(eq_key) if eq_key else None
+    return {
+        "ok": True,
+        "cxp": st["cxp"],
+        "equipped_title": eq_obj["key"] if eq_obj else None,
+        "equipped_title_label": eq_obj["label"] if eq_obj else None,
+        "unlocked_titles": st["unlocked_titles"],
+        "titles": TITLES_CATALOG,
+    }
+
+
+@social_router.post("/titles/select")
+async def select_or_purchase_citizen_title(
+    req: SelectTitleRequest,
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    if not db.pool:
+        raise HTTPException(status_code=503, detail="Database unavailable.")
+
+    uid = int(auth_user["user_id"])
+    disp = (auth_user.get("display_name") or f"User {uid}").strip()
+    uname = auth_user.get("username")
+    await db.update_user_display_name(uid, disp, uname)
+
+    clean_key = (req.title_key or "").strip() or None
+    title_obj = None
+    cost = 0
+    if clean_key is not None:
+        title_obj = TITLE_BY_KEY.get(clean_key)
+        if not title_obj:
+            raise HTTPException(status_code=404, detail="Unknown citizen title.")
+        cost = int(title_obj["cost_cxp"] or 0)
+
+    res = await db.select_user_title(uid, clean_key, cost_cxp=cost)
+    if not res.get("ok"):
+        if res.get("reason") == "insufficient_cxp":
+            cur = int(res.get("current_cxp") or 0)
+            raise HTTPException(
+                status_code=400,
+                detail=f"Not enough CXP! {title_obj['label']} costs {cost:,} CXP (you have {cur:,} CXP).",
+            )
+        raise HTTPException(status_code=500, detail="Could not update citizen title.")
+
+    tag_label = title_obj["label"] if title_obj else ""
+    tg_synced, tg_note = await _sync_telegram_member_tag(uid, tag_label)
+
+    if res.get("purchased") and title_obj:
+        await db.log_mini_app_activity(
+            domain="titles",
+            user_id=uid,
+            actor_name=disp,
+            event_type="title_unlock",
+            summary=f"{disp} unlocked the title \"{title_obj['label']}\" ({cost:,} CXP)!",
+            metadata={"title_key": title_obj["key"], "title_label": title_obj["label"], "cost_cxp": cost},
+            importance=3 if cost >= 10000 else 2,
+        )
+
+    return {
+        "ok": True,
+        "purchased": bool(res.get("purchased")),
+        "cost_cxp": int(res.get("cost_cxp") or 0),
+        "new_cxp": int(res["new_cxp"]),
+        "equipped_title": res["equipped_title"],
+        "equipped_title_label": tag_label or None,
+        "unlocked_titles": res["unlocked_titles"],
+        "telegram_tag_synced": tg_synced,
+        "telegram_tag_note": tg_note,
+        "titles": TITLES_CATALOG,
     }

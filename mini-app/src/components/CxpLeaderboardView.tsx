@@ -10,24 +10,9 @@ import type {
   CxpLeaderboardPayload,
   CxpLeaderboardRow,
   CxpTimeframeKey,
-  GameLeaderboardsPayload,
 } from '../types'
 
-export type CxpLeaderboardTab =
-  | 'podium'
-  | 'games'
-  | 'sources'
-  | 'movers'
-  | 'table'
-
-type GameBoardKey =
-  | 'triad'
-  | 'trivia'
-  | 'slots'
-  | 'clicker'
-  | 'steal'
-  | 'achievements'
-  | 'collectors'
+export type CxpLeaderboardTab = 'podium' | 'sources' | 'movers' | 'table'
 
 interface CxpLeaderboardViewProps {
   activePage?: CxpLeaderboardTab
@@ -87,30 +72,6 @@ export function CxpLeaderboardView({
   const [data, setData] = useState<CxpLeaderboardPayload | null>(null)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-
-  const [gameBoards, setGameBoards] =
-    useState<GameLeaderboardsPayload['games'] | null>(null)
-  const [selectedGameBoard, setSelectedGameBoard] =
-    useState<GameBoardKey>('triad')
-  const [loadingGames, setLoadingGames] = useState(false)
-
-  useEffect(() => {
-    if (viewMode !== 'games') return
-    let cancelled = false
-    setLoadingGames(true)
-    void cxpApi
-      .gameLeaderboards(40)
-      .then((res) => {
-        if (!cancelled) setGameBoards(res.games)
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setLoadingGames(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [viewMode])
 
   // Only apply single-category filtering when viewing the Sources breakdown!
   const effectiveCategory: 'all' | CxpCategoryKey =
@@ -450,7 +411,7 @@ export function CxpLeaderboardView({
         <div className="row-between">
           <h2 className="section-heading icon-inline-row">
             <CyberIcon name="leaderboards" size={22} />
-            <span>Community Leaderboards</span>
+            <span>CXP Leaderboard</span>
           </h2>
           <button
             type="button"
@@ -465,70 +426,32 @@ export function CxpLeaderboardView({
           </button>
         </div>
 
-        {/* Simple 2-Way Primary Switcher: Overall CXP vs Games & Achievements */}
-        <div
-          className="segmented-two-switch"
-          role="group"
-          aria-label="Leaderboard category"
-        >
-          <button
-            type="button"
-            aria-pressed={viewMode !== 'games'}
-            className={`mini-filter-btn btn-with-icon ${
-              viewMode !== 'games' ? 'active' : ''
-            }`}
-            onClick={() => {
-              triggerHaptic('select')
-              if (viewMode === 'games') setViewMode('podium')
-            }}
-          >
-            <CyberIcon name="rank-1" size={15} />
-            <span>Overall CXP</span>
-          </button>
-          <button
-            type="button"
-            aria-pressed={viewMode === 'games'}
-            className={`mini-filter-btn btn-with-icon ${
-              viewMode === 'games' ? 'active' : ''
-            }`}
-            onClick={() => {
-              triggerHaptic('select')
-              setViewMode('games')
-            }}
-          >
-            <CyberIcon name="games" size={15} />
-            <span>Games &amp; Achievements</span>
-          </button>
+        {/* Simple Timeframes */}
+        <div className="filter-scroll-row">
+          {(
+            [
+              ['all', 'All-Time'],
+              ['30d', '30 Days'],
+              ['7d', '7 Days'],
+              ['24h', '24 Hours'],
+              ...(data?.contest.active
+                ? ([['contest', 'Contest']] as Array<[CxpTimeframeKey, string]>)
+                : []),
+            ] as Array<[CxpTimeframeKey, string]>
+          ).map(([tf, lbl]) => (
+            <button
+              key={tf}
+              type="button"
+              className={`mini-filter-btn ${timeframe === tf ? 'active' : ''}`}
+              onClick={() => {
+                triggerHaptic('select')
+                setTimeframe(tf)
+              }}
+            >
+              {lbl}
+            </button>
+          ))}
         </div>
-
-        {/* Simple Timeframes (only when viewing Overall CXP) */}
-        {viewMode !== 'games' && (
-          <div className="filter-scroll-row">
-            {(
-              [
-                ['all', 'All-Time'],
-                ['30d', '30 Days'],
-                ['7d', '7 Days'],
-                ['24h', '24 Hours'],
-                ...(data?.contest.active
-                  ? ([['contest', 'Contest']] as Array<[CxpTimeframeKey, string]>)
-                  : []),
-              ] as Array<[CxpTimeframeKey, string]>
-            ).map(([tf, lbl]) => (
-              <button
-                key={tf}
-                type="button"
-                className={`mini-filter-btn ${timeframe === tf ? 'active' : ''}`}
-                onClick={() => {
-                  triggerHaptic('select')
-                  setTimeframe(tf)
-                }}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
-        )}
 
         {/* Member Search */}
         <div className="lb-search-row">
@@ -545,7 +468,7 @@ export function CxpLeaderboardView({
           />
         </div>
 
-        {viewMode !== 'games' && data?.my_entry && (
+        {data?.my_entry && (
           <div className="my-rank-callout">
             <div>
               <span className="muted-tag">Your Rank:</span>{' '}
@@ -558,14 +481,13 @@ export function CxpLeaderboardView({
               onClick={() => onOpenCompareGraph([myUserId])}
             >
               <CyberIcon name="chart-up" size={13} />
-              <span>My CXP History</span>
+              <span>My History</span>
             </button>
           </div>
         )}
 
         {/* Progressive Disclosure: Advanced Ranking Views, Metrics & Breakdowns */}
-        {viewMode !== 'games' && (
-          <details className="cyber-disclosure" open={isAdvancedOverallView}>
+        <details className="cyber-disclosure" open={isAdvancedOverallView}>
             <summary className="cyber-disclosure-summary">
               <span>Advanced Ranking Views &amp; Filters</span>
             </summary>
@@ -665,7 +587,6 @@ export function CxpLeaderboardView({
               )}
             </div>
           </details>
-        )}
       </section>
 
       {/* ================= PAGE 1: PODIUM & RANKED CARDS ================= */}
@@ -727,405 +648,6 @@ export function CxpLeaderboardView({
                 </p>
               ) : (
                 renderMemberCardsList(false)
-              )}
-            </section>
-          </div>
-        )}
-      </div>
-
-      {/* ================= PAGE 1B: ALL-GAMES & ACHIEVEMENTS LEADERBOARDS ================= */}
-      <div
-        role="tabpanel"
-        aria-labelledby="lb-tab-games"
-        hidden={viewMode !== 'games'}
-      >
-        {viewMode === 'games' && (
-          <div className="tab-panel-inner">
-            <section className="panel-card">
-              <div className="control-group-label">Choose Leaderboard</div>
-              <div
-                className="filter-scroll-row"
-                role="tablist"
-                aria-label="Game and achievement leaderboards"
-              >
-                {(
-                  [
-                    ['triad', 'Symm Triad', 'triad'],
-                    ['trivia', 'Quiz Show', 'quiz'],
-                    ['slots', 'Symm Slots', 'slots'],
-                    ['clicker', 'CXP Clicker', 'clicker'],
-                    ['steal', 'CXP Heists', 'steal'],
-                    ['achievements', 'Achievements', 'achievements'],
-                    ['collectors', 'Curio Collectors', 'shop'],
-                  ] as const
-                ).map(([gk, glbl, gIcon]) => (
-                  <button
-                    key={gk}
-                    type="button"
-                    role="tab"
-                    aria-selected={selectedGameBoard === gk}
-                    className={`mini-filter-btn btn-with-icon ${
-                      selectedGameBoard === gk ? 'active' : ''
-                    }`}
-                    onClick={() => {
-                      triggerHaptic('select')
-                      setSelectedGameBoard(gk)
-                    }}
-                  >
-                    <CyberIcon name={gIcon} size={15} />
-                    <span>{glbl}</span>
-                  </button>
-                ))}
-              </div>
-
-              {loadingGames && !gameBoards ? (
-                <p className="muted-copy">Loading game leaderboards...</p>
-              ) : (
-                <div className="leaderboard-list">
-                  {selectedGameBoard === 'triad' &&
-                    (gameBoards?.triad ?? [])
-                      .filter(
-                        (r) =>
-                          !searchQuery.trim() ||
-                          r.display_name
-                            .toLowerCase()
-                            .includes(searchQuery.trim().toLowerCase()),
-                      )
-                      .map((r, idx) => (
-                        <div
-                          key={r.user_id}
-                          className={`lb-row ${r.user_id === myUserId ? 'lb-me' : ''}`}
-                        >
-                          <span className="lb-rank">
-                            {idx === 0 ? (
-                              <CyberIcon name="rank-1" size={22} />
-                            ) : idx === 1 ? (
-                              <CyberIcon name="rank-2" size={22} />
-                            ) : idx === 2 ? (
-                              <CyberIcon name="rank-3" size={22} />
-                            ) : (
-                              `#${idx + 1}`
-                            )}
-                          </span>
-                          <div className="cxp-lb-identity">
-                            <div className="lb-name">
-                              <button
-                                type="button"
-                                className="inline-profile-link-btn"
-                                onClick={() => onOpenProfile?.(r.user_id)}
-                              >
-                                {r.display_name}
-                              </button>
-                            </div>
-                            <div className="lb-sub">
-                              {r.cards_stolen} stolen &bull; {r.unique_cards}/256 cards
-                              {r.story_wins ? ` • ${r.story_wins} story W` : ''}
-                            </div>
-                          </div>
-                          <div className="lb-record">
-                            <strong>
-                              {r.pvp_wins}W-{r.pvp_losses}L
-                            </strong>
-                            <span>{r.practice_wins} bot W</span>
-                          </div>
-                        </div>
-                      ))}
-
-                  {selectedGameBoard === 'slots' &&
-                    (gameBoards?.slots ?? [])
-                      .filter(
-                        (r) =>
-                          !searchQuery.trim() ||
-                          r.display_name
-                            .toLowerCase()
-                            .includes(searchQuery.trim().toLowerCase()),
-                      )
-                      .map((r) => (
-                        <div
-                          key={r.user_id}
-                          className={`lb-row ${r.user_id === myUserId ? 'lb-me' : ''}`}
-                        >
-                          <span className="lb-rank">
-                            {r.rank === 1 ? (
-                              <CyberIcon name="rank-1" size={22} />
-                            ) : r.rank === 2 ? (
-                              <CyberIcon name="rank-2" size={22} />
-                            ) : r.rank === 3 ? (
-                              <CyberIcon name="rank-3" size={22} />
-                            ) : (
-                              `#${r.rank}`
-                            )}
-                          </span>
-                          <div className="cxp-lb-identity">
-                            <div className="lb-name">
-                              <button
-                                type="button"
-                                className="inline-profile-link-btn"
-                                onClick={() => onOpenProfile?.(r.user_id)}
-                              >
-                                {r.display_name}
-                              </button>
-                            </div>
-                            <div className="lb-sub">
-                              {r.total_spins_spent.toLocaleString()} spins &bull; Best{' '}
-                              {formatCompactCxp(r.biggest_win_cxp)} &bull;{' '}
-                              {r.total_jackpots}x 777
-                            </div>
-                          </div>
-                          <div className="lb-record">
-                            <strong className="pos-txt">
-                              +{formatCompactCxp(r.total_won_cxp)} CXP
-                            </strong>
-                            <span>{r.total_raids} raids</span>
-                          </div>
-                        </div>
-                      ))}
-
-                  {selectedGameBoard === 'clicker' &&
-                    (gameBoards?.clicker ?? [])
-                      .filter(
-                        (r) =>
-                          !searchQuery.trim() ||
-                          r.display_name
-                            .toLowerCase()
-                            .includes(searchQuery.trim().toLowerCase()),
-                      )
-                      .map((r) => (
-                        <div
-                          key={r.user_id}
-                          className={`lb-row ${r.user_id === myUserId ? 'lb-me' : ''}`}
-                        >
-                          <span className="lb-rank">
-                            {r.rank === 1 ? (
-                              <CyberIcon name="rank-1" size={22} />
-                            ) : r.rank === 2 ? (
-                              <CyberIcon name="rank-2" size={22} />
-                            ) : r.rank === 3 ? (
-                              <CyberIcon name="rank-3" size={22} />
-                            ) : (
-                              `#${r.rank}`
-                            )}
-                          </span>
-                          <div className="cxp-lb-identity">
-                            <div className="lb-name">
-                              <button
-                                type="button"
-                                className="inline-profile-link-btn"
-                                onClick={() => onOpenProfile?.(r.user_id)}
-                              >
-                                {r.display_name}
-                              </button>
-                            </div>
-                            <div className="lb-sub">
-                              {r.total_taps.toLocaleString()} taps &bull;{' '}
-                              {r.total_crits.toLocaleString()} crits &bull; {r.total_orbs}{' '}
-                              orbs
-                            </div>
-                          </div>
-                          <div className="lb-record">
-                            <strong className="pos-txt">
-                              +{formatCompactCxp(r.total_earned_cxp)} CXP
-                            </strong>
-                          </div>
-                        </div>
-                      ))}
-
-                  {selectedGameBoard === 'steal' &&
-                    (gameBoards?.steal ?? [])
-                      .filter(
-                        (r) =>
-                          !searchQuery.trim() ||
-                          r.display_name
-                            .toLowerCase()
-                            .includes(searchQuery.trim().toLowerCase()),
-                      )
-                      .map((r) => (
-                        <div
-                          key={r.user_id}
-                          className={`lb-row ${r.user_id === myUserId ? 'lb-me' : ''}`}
-                        >
-                          <span className="lb-rank">
-                            {r.rank === 1 ? (
-                              <CyberIcon name="rank-1" size={22} />
-                            ) : r.rank === 2 ? (
-                              <CyberIcon name="rank-2" size={22} />
-                            ) : r.rank === 3 ? (
-                              <CyberIcon name="rank-3" size={22} />
-                            ) : (
-                              `#${r.rank}`
-                            )}
-                          </span>
-                          <div className="cxp-lb-identity">
-                            <div className="lb-name">
-                              <button
-                                type="button"
-                                className="inline-profile-link-btn"
-                                onClick={() => onOpenProfile?.(r.user_id)}
-                              >
-                                {r.display_name}
-                              </button>
-                            </div>
-                            <div className="lb-sub">
-                              {r.steals_succeeded} steals ({r.targeted_steals} targeted) &bull;{' '}
-                              {r.traps_triggered} traps &bull; {r.shields_triggered} blocks
-                            </div>
-                          </div>
-                          <div className="lb-record">
-                            <strong className="pos-txt">
-                              +{formatCompactCxp(r.combined_haul_cxp)} CXP
-                            </strong>
-                            <span>+{formatCompactCxp(r.trap_reversed_cxp)} rev</span>
-                          </div>
-                        </div>
-                      ))}
-
-                  {selectedGameBoard === 'trivia' &&
-                    (gameBoards?.trivia ?? [])
-                      .filter(
-                        (r) =>
-                          !searchQuery.trim() ||
-                          r.display_name
-                            .toLowerCase()
-                            .includes(searchQuery.trim().toLowerCase()),
-                      )
-                      .map((r) => (
-                        <div
-                          key={r.user_id}
-                          className={`lb-row ${r.user_id === myUserId ? 'lb-me' : ''}`}
-                        >
-                          <span className="lb-rank">
-                            {r.rank === 1 ? (
-                              <CyberIcon name="rank-1" size={22} />
-                            ) : r.rank === 2 ? (
-                              <CyberIcon name="rank-2" size={22} />
-                            ) : r.rank === 3 ? (
-                              <CyberIcon name="rank-3" size={22} />
-                            ) : (
-                              `#${r.rank}`
-                            )}
-                          </span>
-                          <div className="cxp-lb-identity">
-                            <div className="lb-name">
-                              <button
-                                type="button"
-                                className="inline-profile-link-btn"
-                                onClick={() => onOpenProfile?.(r.user_id)}
-                              >
-                                {r.display_name}
-                              </button>
-                            </div>
-                            <div className="lb-sub">
-                              {r.hosted} hosted (+{formatCompactCxp(r.fees_cxp)} fees)
-                            </div>
-                          </div>
-                          <div className="lb-record">
-                            <strong>{r.wins} Wins</strong>
-                            <span className="pos-txt">
-                              +{formatCompactCxp(r.prize_won_cxp)} CXP
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-
-                  {selectedGameBoard === 'achievements' &&
-                    (gameBoards?.achievements ?? [])
-                      .filter(
-                        (r) =>
-                          !searchQuery.trim() ||
-                          r.display_name
-                            .toLowerCase()
-                            .includes(searchQuery.trim().toLowerCase()),
-                      )
-                      .map((r) => (
-                        <div
-                          key={r.user_id}
-                          className={`lb-row ${r.user_id === myUserId ? 'lb-me' : ''}`}
-                        >
-                          <span className="lb-rank">
-                            {r.rank === 1 ? (
-                              <CyberIcon name="rank-1" size={22} />
-                            ) : r.rank === 2 ? (
-                              <CyberIcon name="rank-2" size={22} />
-                            ) : r.rank === 3 ? (
-                              <CyberIcon name="rank-3" size={22} />
-                            ) : (
-                              `#${r.rank}`
-                            )}
-                          </span>
-                          <div className="cxp-lb-identity">
-                            <div className="lb-name">
-                              <button
-                                type="button"
-                                className="inline-profile-link-btn"
-                                onClick={() => onOpenProfile?.(r.user_id)}
-                              >
-                                {r.display_name}
-                              </button>{' '}
-                              <span className="muted-tag">Lvl {r.level}</span>
-                            </div>
-                            <div className="lb-sub">
-                              +{formatCompactCxp(r.bonus_cxp_earned)} achievement bonus CXP earned
-                            </div>
-                          </div>
-                          <div className="lb-record">
-                            <strong className="icon-inline-row">
-                              <CyberIcon name="achievements" size={14} />
-                              <span>
-                                {r.unlocked_count}/{r.total_achievements}
-                              </span>
-                            </strong>
-                          </div>
-                        </div>
-                      ))}
-
-                  {selectedGameBoard === 'collectors' &&
-                    (gameBoards?.collectors ?? [])
-                      .filter(
-                        (r) =>
-                          !searchQuery.trim() ||
-                          r.display_name
-                            .toLowerCase()
-                            .includes(searchQuery.trim().toLowerCase()),
-                      )
-                      .map((r) => (
-                        <div
-                          key={r.user_id}
-                          className={`lb-row ${r.user_id === myUserId ? 'lb-me' : ''}`}
-                        >
-                          <span className="lb-rank">
-                            {r.rank === 1 ? (
-                              <CyberIcon name="rank-1" size={22} />
-                            ) : r.rank === 2 ? (
-                              <CyberIcon name="rank-2" size={22} />
-                            ) : r.rank === 3 ? (
-                              <CyberIcon name="rank-3" size={22} />
-                            ) : (
-                              `#${r.rank}`
-                            )}
-                          </span>
-                          <div className="cxp-lb-identity">
-                            <div className="lb-name">
-                              <button
-                                type="button"
-                                className="inline-profile-link-btn"
-                                onClick={() => onOpenProfile?.(r.user_id)}
-                              >
-                                {r.display_name}
-                              </button>
-                            </div>
-                            <div className="lb-sub">
-                              {r.gifts_sent} curios gifted &bull; {r.ach_count} achievements
-                            </div>
-                          </div>
-                          <div className="lb-record">
-                            <strong className="icon-inline-row">
-                              <CyberIcon name="shop" size={14} />
-                              <span>{r.unique_curios}/64</span>
-                            </strong>
-                          </div>
-                        </div>
-                      ))}
-                </div>
               )}
             </section>
           </div>

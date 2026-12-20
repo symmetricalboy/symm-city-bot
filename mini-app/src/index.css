@@ -8111,3 +8111,441 @@ html[data-motion-paused='true'] .cyber-view-enter {
     animation: 210ms cubic-bezier(0, 0, 0.2, 1) both cyberVtSlideInLeft;
   }
 }
+
+/* ==========================================================================
+   PHASE 6: ULTRA-CLEAN MENU CARDS, SYMMETRICAL STORE TITLES,
+   CITIZEN PROFILES DIRECTORY & LIVE CXP ACTIVITY LOG
+   ========================================================================== */
+
+/* 1. Home & Games & Activities Action Cards */
+.menu-card-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.78rem;
+  padding-block: 0.25rem 0.5rem;
+}
+
+.menu-action-card {
+  --menu-card-accent: var(--accent);
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  inline-size: 100%;
+  padding: 1.05rem 1.15rem;
+  border-radius: 1.15rem;
+  border: 1px solid color-mix(in srgb, var(--menu-card-accent) 34%, var(--card-border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--menu-card-accent) 12%, var(--card-bg)),
+    var(--card-bg) 68%
+  );
+  box-shadow:
+    0 10px 26px rgba(2, 6, 20, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  color: inherit;
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    background 150ms ease;
+}
+
+.menu-action-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--menu-card-accent) 72%, var(--card-border));
+  box-shadow:
+    0 14px 32px rgba(2, 6, 20, 0.5),
+    0 0 22px color-mix(in srgb, var(--menu-card-accent) 22%, transparent);
+}
+
+.menu-action-card:active {
+  transform: scale(0.988);
+}
+
+.menu-action-card:focus-visible {
+  outline: 2px solid var(--menu-card-accent);
+  outline-offset: 2px;
+}
+
+.menu-card-icon-orb {
+  display: grid;
+  place-items: center;
+  inline-size: 3.75rem;
+  block-size: 3.75rem;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--menu-card-accent) 16%, rgba(6, 10, 22, 0.72));
+  border: 1px solid color-mix(in srgb, var(--menu-card-accent) 44%, transparent);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--menu-card-accent) 24%, transparent);
+  flex-shrink: 0;
+}
+
+.menu-card-title {
+  font-size: 1.2rem;
+  font-weight: 900;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  color: color-mix(in srgb, var(--menu-card-accent) 78%, #ffffff);
+  text-shadow: 0 0 18px color-mix(in srgb, var(--menu-card-accent) 30%, transparent);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.menu-card-arrow {
+  display: grid;
+  place-items: center;
+  inline-size: 2.35rem;
+  block-size: 2.35rem;
+  border-radius: 999px;
+  font-size: 1.55rem;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--menu-card-accent);
+  background: color-mix(in srgb, var(--menu-card-accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--menu-card-accent) 34%, transparent);
+  transition: transform 150ms ease, background 150ms ease;
+}
+
+.menu-action-card:hover .menu-card-arrow {
+  transform: translateX(3px);
+  background: color-mix(in srgb, var(--menu-card-accent) 24%, transparent);
+}
+
+@media (min-width: 960px) {
+  :root:not([data-tg-desktop='true']) {
+    .menu-card-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1rem;
+    }
+
+    .menu-action-card {
+      padding: 1.25rem 1.35rem;
+      gap: 1.1rem;
+    }
+
+    .menu-card-icon-orb {
+      inline-size: 4.15rem;
+      block-size: 4.15rem;
+    }
+
+    .menu-card-title {
+      font-size: 1.28rem;
+    }
+
+    .menu-card-arrow {
+      inline-size: 2.6rem;
+      block-size: 2.6rem;
+      font-size: 1.7rem;
+    }
+  }
+}
+
+/* 2. Citizen Profiles Directory & Custom Title Tag */
+.citizen-self-cta-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.9rem;
+  inline-size: 100%;
+  padding: 1rem 1.15rem;
+  border-radius: 1.1rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--card-border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 20%, var(--card-bg)),
+    var(--card-bg) 70%
+  );
+  box-shadow: 0 10px 26px rgba(2, 6, 20, 0.42);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+
+.citizen-self-cta-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+}
+
+.citizen-self-cta-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 3.15rem;
+  block-size: 3.15rem;
+  border-radius: 0.9rem;
+  background: color-mix(in srgb, var(--accent) 18%, rgba(6, 10, 22, 0.72));
+  border: 1px solid color-mix(in srgb, var(--accent) 44%, transparent);
+}
+
+.citizen-self-cta-copy {
+  display: grid;
+  gap: 0.16rem;
+  min-inline-size: 0;
+}
+
+.citizen-self-cta-title {
+  font-size: 1.06rem;
+  font-weight: 900;
+  color: var(--accent);
+}
+
+.citizen-self-cta-sub {
+  font-size: 0.79rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.citizen-directory-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+@media (min-width: 960px) {
+  :root:not([data-tg-desktop='true']) {
+    .citizen-directory-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.65rem;
+    }
+  }
+}
+
+.citizen-dir-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.72rem;
+  inline-size: 100%;
+  padding: 0.72rem 0.85rem;
+  border-radius: 0.92rem;
+  border: 1px solid var(--card-border);
+  background: var(--elevated-bg);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 130ms ease, border-color 130ms ease, background 130ms ease;
+}
+
+.citizen-dir-row:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--card-border));
+}
+
+.citizen-dir-row.is-me {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--card-border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--elevated-bg));
+}
+
+.citizen-dir-avatar {
+  display: grid;
+  place-items: center;
+  inline-size: 2.45rem;
+  block-size: 2.45rem;
+  border-radius: 0.78rem;
+  font-size: 0.95rem;
+  font-weight: 900;
+  color: #ffffff;
+  background: linear-gradient(135deg, var(--accent), var(--accent-secondary, #a78bfa));
+  flex-shrink: 0;
+}
+
+.citizen-dir-info {
+  display: grid;
+  gap: 0.16rem;
+  min-inline-size: 0;
+}
+
+.citizen-dir-name-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  min-inline-size: 0;
+}
+
+.citizen-dir-name {
+  font-size: 0.9rem;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.citizen-dir-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.73rem;
+  color: var(--text-muted);
+}
+
+.citizen-dir-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.citizen-dir-cxp {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--gold-color);
+}
+
+.citizen-dir-arrow {
+  font-size: 1.15rem;
+  font-weight: 900;
+  color: var(--accent);
+}
+
+.citizen-title-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--accent) 84%, #ffffff);
+  background: color-mix(in srgb, var(--accent) 16%, rgba(8, 12, 24, 0.85));
+  border: 1px solid color-mix(in srgb, var(--accent) 44%, transparent);
+  white-space: nowrap;
+}
+
+.citizen-title-tag.is-large {
+  padding: 0.24rem 0.72rem;
+  font-size: 0.8rem;
+}
+
+/* 3. Symmetrical Store — Titles Catalog */
+.equipped-title-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.72rem 0.88rem;
+  border-radius: 0.9rem;
+  background: color-mix(in srgb, var(--accent) 11%, var(--elevated-bg));
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--card-border));
+}
+
+.titles-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+  gap: 0.62rem;
+}
+
+.title-shop-card {
+  display: grid;
+  gap: 0.52rem;
+  padding: 0.75rem 0.8rem;
+  border-radius: 0.92rem;
+  border: 1px solid var(--card-border);
+  background: var(--elevated-bg);
+}
+
+.title-shop-card.is-equipped {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--elevated-bg));
+  box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.title-shop-card.is-unlocked:not(.is-equipped) {
+  border-color: color-mix(in srgb, #34d399 42%, var(--card-border));
+}
+
+.title-shop-label-preview {
+  font-size: 0.98rem;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+  padding: 0.32rem 0.55rem;
+  border-radius: 0.65rem;
+  background: rgba(6, 10, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: center;
+}
+
+/* 4. CXP Statistics — Live Activity Log */
+.cxp-activity-list {
+  display: grid;
+  gap: 0.48rem;
+}
+
+.cxp-activity-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.68rem 0.8rem;
+  border-radius: 0.88rem;
+  border: 1px solid var(--card-border);
+  background: var(--elevated-bg);
+}
+
+.cxp-activity-row.is-gain {
+  border-inline-start: 3px solid #34d399;
+}
+
+.cxp-activity-row.is-loss {
+  border-inline-start: 3px solid #fb7185;
+}
+
+.cxp-activity-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 2.15rem;
+  block-size: 2.15rem;
+  border-radius: 0.68rem;
+  background: rgba(8, 12, 24, 0.72);
+  border: 1px solid var(--card-border);
+  flex-shrink: 0;
+}
+
+.cxp-activity-body {
+  display: grid;
+  gap: 0.14rem;
+  min-inline-size: 0;
+}
+
+.cxp-activity-summary {
+  font-size: 0.84rem;
+  font-weight: 750;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.cxp-activity-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.cxp-activity-amount {
+  display: grid;
+  justify-items: end;
+  gap: 0.12rem;
+  flex-shrink: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.cxp-activity-amount .is-pos {
+  color: #34d399;
+  font-size: 0.88rem;
+}
+
+.cxp-activity-amount .is-neg {
+  color: #fb7185;
+  font-size: 0.88rem;
+}

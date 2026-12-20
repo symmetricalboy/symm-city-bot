@@ -1187,6 +1187,7 @@ export interface SocialMemberSummary {
   cxp: number
   level: number
   title: string
+  custom_title?: string | null
 }
 
 export interface GiftShopBootstrapPayload {
@@ -1293,6 +1294,9 @@ export interface UserProfilePayload {
     interests: string[]
     equipped_app_theme?: string
     equipped_app_theme_name?: string
+    equipped_title?: string | null
+    equipped_title_label?: string | null
+    level_title?: string
   }
   dossier?: UserProfileDossier
   stats: {
@@ -1620,4 +1624,41 @@ export interface MemoryItemDetailPayload {
   ok: boolean
   item: MemoryDocumentItem
   related: MemoryDocumentItem[]
+}
+
+export interface CitizenTitleDef {
+  key: string
+  label: string
+  tier: 'starter' | 'common' | 'rare' | 'epic' | 'mythic'
+  cost_cxp: number
+  tagline: string
+}
+
+export interface CitizenTitlesPayload {
+  ok: boolean
+  cxp: number
+  equipped_title: string | null
+  equipped_title_label: string | null
+  unlocked_titles: string[]
+  titles: CitizenTitleDef[]
+}
+
+export interface CxpActivityItem {
+  id: number
+  delta_cxp: number
+  balance_after: number
+  category: CxpCategoryKey
+  sub_type: string | null
+  counterparty_id: number | null
+  counterparty_name: string | null
+  summary: string
+  created_at: string
+}
+
+export interface CxpActivityPayload {
+  ok: boolean
+  cxp: number
+  total_count: number
+  category: string
+  items: CxpActivityItem[]
 }
