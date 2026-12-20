@@ -348,20 +348,20 @@ APP_THEMES_CATALOG: list[dict[str, Any]] = [
 assert len(APP_THEMES_CATALOG) == 24, f"Expected 24 themes, got {len(APP_THEMES_CATALOG)}"
 APP_THEME_BY_KEY: dict[str, dict[str, Any]] = {t["key"]: t for t in APP_THEMES_CATALOG}
 
-# 8 Purchasable Animated App & Profile Backgrounds
+# 12 Purchasable Animated App & Profile Backgrounds (All adapt to equipped Colorway!)
 APP_BACKGROUNDS_CATALOG: list[dict[str, Any]] = [
     {
         "key": "cyber_skyline",
         "name": "Neon Skyline",
-        "tagline": "Signature symm.city cyberpunk skyline with scrolling neon grid.",
+        "tagline": "3D perspective wireframe terrain & horizon grid.",
         "cost_cxp": 0,
         "tier": "standard",
         "accent": "#38bdf8",
     },
     {
         "key": "matrix_rain",
-        "name": "#00FF00 Digital Rain",
-        "tagline": "Cascading phosphor data streams falling through CRT scanlines.",
+        "name": "Digital Rain",
+        "tagline": "Cascading phosphor glyph streams with glowing heads.",
         "cost_cxp": 900,
         "tier": "common",
         "accent": "#00ff41",
@@ -369,15 +369,23 @@ APP_BACKGROUNDS_CATALOG: list[dict[str, Any]] = [
     {
         "key": "starfield_warp",
         "name": "Hyperspace Starfield",
-        "tagline": "Multi-layer deep-space stars drifting smoothly across the void.",
+        "tagline": "True 3D warp-speed starfield streaming through the void.",
         "cost_cxp": 1600,
         "tier": "common",
         "accent": "#60a5fa",
     },
     {
+        "key": "cyber_circuit",
+        "name": "Neural Circuitry",
+        "tagline": "Glowing 45-degree PCB traces with zipping data pulses.",
+        "cost_cxp": 2200,
+        "tier": "common",
+        "accent": "#22d3ee",
+    },
+    {
         "key": "synth_sunset",
         "name": "Outrun Horizon",
-        "tagline": "Glowing retro sunset stripes hovering over a pulsing laser grid.",
+        "tagline": "Smooth sliced vector sun over a scrolling 3D laser grid.",
         "cost_cxp": 2800,
         "tier": "rare",
         "accent": "#f472b6",
@@ -385,36 +393,60 @@ APP_BACKGROUNDS_CATALOG: list[dict[str, Any]] = [
     {
         "key": "aurora_ribbons",
         "name": "Astral Aurora",
-        "tagline": "Slow-undulating northern lights in emerald, cyan, and orchid.",
+        "tagline": "Layered trigonometric interference light curtains.",
         "cost_cxp": 4200,
         "tier": "rare",
         "accent": "#2dd4bf",
     },
     {
+        "key": "wave_lattice",
+        "name": "Harmonic Wave Mesh",
+        "tagline": "3D undulating holographic sine-surface wireframe ocean.",
+        "cost_cxp": 5400,
+        "tier": "rare",
+        "accent": "#34d399",
+    },
+    {
         "key": "hex_pulse",
         "name": "Hexagonal Neural Mesh",
-        "tagline": "Geometric honeycomb lattice pulsing with travelling neon waves.",
+        "tagline": "Honeycomb lattice pulsing with concentric energy waves.",
         "cost_cxp": 6500,
         "tier": "epic",
         "accent": "#a78bfa",
     },
     {
+        "key": "orbital_constellation",
+        "name": "Constellation Graph",
+        "tagline": "Drifting cyber-nodes dynamically weaving laser edges.",
+        "cost_cxp": 8000,
+        "tier": "epic",
+        "accent": "#818cf8",
+    },
+    {
         "key": "plasma_nebula",
         "name": "Plasma Nebula",
-        "tagline": "Swirling luminous cosmic clouds drifting in slow orbital parallax.",
+        "tagline": "Trigonometric flow-field painting luminous silk filaments.",
         "cost_cxp": 9500,
         "tier": "epic",
         "accent": "#fb7185",
     },
     {
+        "key": "lissajous_loom",
+        "name": "Lissajous Resonator",
+        "tagline": "Harmonic oscillator waves weaving luminous neon ribbons.",
+        "cost_cxp": 13500,
+        "tier": "mythic",
+        "accent": "#f9a8d4",
+    },
+    {
         "key": "prismatic_vortex",
         "name": "Symmetry Singularity",
-        "tagline": "Rotating sacred-geometry E8 rings and iridescent starlight beams.",
+        "tagline": "Counter-rotating sacred-geometry E8 chord webs & orbits.",
         "cost_cxp": 16000,
         "tier": "mythic",
         "accent": "#fde047",
     },
 ]
 
-assert len(APP_BACKGROUNDS_CATALOG) == 8, f"Expected 8 backgrounds, got {len(APP_BACKGROUNDS_CATALOG)}"
+assert len(APP_BACKGROUNDS_CATALOG) == 12, f"Expected 12 backgrounds, got {len(APP_BACKGROUNDS_CATALOG)}"
 APP_BACKGROUND_BY_KEY: dict[str, dict[str, Any]] = {b["key"]: b for b in APP_BACKGROUNDS_CATALOG}

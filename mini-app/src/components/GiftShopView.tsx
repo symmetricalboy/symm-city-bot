@@ -795,7 +795,8 @@ export function GiftShopView({
                     <span>Animated Backgrounds</span>
                   </h2>
                   <p className="tiny-hint">
-                    Displays behind your app and on your public Citizen Profile
+                    Every animated background automatically adapts to your
+                    equipped Color and displays on your public Citizen Profile
                     for all visitors ({myUnlockedBgs.length}/{catalogBgs.length}{' '}
                     owned). Tap any card for a full-screen preview.
                   </p>
