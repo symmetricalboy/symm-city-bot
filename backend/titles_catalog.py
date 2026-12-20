@@ -1,5 +1,5 @@
 """
-Catalog of 128 unique, witty, humorous Citizen Titles for symm.city.
+Catalog of 256 unique, witty, humorous Citizen Titles for symm.city.
 
 Every title label is strictly <= 16 characters (and plain text without emoji)
 so it can be assigned both on Citizen Profiles AND as a Telegram Group Member
@@ -23,9 +23,17 @@ _RAW_TITLES: list[tuple[str, str, str, int, str]] = [
     ("chaos_intern", "Chaos Intern", "starter", 0, "Unpaid, unsupervised, unstoppable."),
     ("just_vibing", "Just Vibing", "starter", 0, "Zero stress, maximum wavelength."),
     ("polite_menace", "Polite Menace", "starter", 0, "Says 'please' right before stealing your CXP."),
+    ("neon_newbie", "Neon Newbie", "starter", 0, "Still admiring the glowing skyline signs."),
+    ("chat_cryptid", "Chat Cryptid", "starter", 0, "Spotted in blurry screenshots at 3 AM."),
+    ("vibe_intern", "Vibe Intern", "starter", 0, "Fetches digital coffee for the chat regulars."),
+    ("mild_goblin", "Mild Goblin", "starter", 0, "Only causes 20% of the chaos, max."),
+    ("pixel_wanderer", "Pixel Wanderer", "starter", 0, "Strolling through symm.city with hands in pockets."),
+    ("friendly_ghost", "Friendly Ghost", "starter", 0, "Leaves a heart reaction and disappears."),
+    ("soup_enjoyer", "Soup Enjoyer", "starter", 0, "Firm believer that cereal might be soup."),
+    ("human_probably", "Human Probably", "starter", 0, "Passes at least 60% of traffic-light CAPTCHAs."),
 
     # =====================================================================
-    # COMMON TITLES (250–600 CXP — 32 Titles)
+    # COMMON TITLES (250–650 CXP — 64 Titles)
     # =====================================================================
     ("snack_architect", "Snack Architect", "common", 250, "Engineers midnight snacks with structural integrity."),
     ("typo_enthusiast", "Typo Enthusiast", "common", 250, "Sends '*teh' corrections three seconds too late."),
@@ -35,7 +43,7 @@ _RAW_TITLES: list[tuple[str, str, str, int, str]] = [
     ("mildly_cursed", "Mildly Cursed", "common", 300, "USB plugs take three tries every single time."),
     ("caffeine_unit", "Caffeine Unit", "common", 300, "Runs on 80% espresso and 20% optimism."),
     ("pocket_philosoph", "Pocket Thinker", "common", 300, "Has shower thoughts at 2 PM on a Tuesday."),
-    ("side_quest_pro", "Side Quest Pro", "common", 350, "Ignores the main plot to collect 64 curios."),
+    ("side_quest_pro", "Side Quest Pro", "common", 350, "Ignores the main plot to collect 128 curios."),
     ("chat_gremlin", "Chat Gremlin", "common", 350, "Emerges whenever the group goes quiet."),
     ("pixel_hoarder", "Pixel Hoarder", "common", 350, "Never deletes a screenshot from 2019."),
     ("neon_tourist", "Neon Tourist", "common", 350, "Here for the glowing skylines and free spins."),
@@ -59,9 +67,41 @@ _RAW_TITLES: list[tuple[str, str, str, int, str]] = [
     ("chill_automaton", "Chill Automaton", "common", 600, "Beep boop, have a lovely afternoon."),
     ("drama_allergic", "Drama Allergic", "common", 600, "Here strictly for good times and big numbers."),
     ("lucky_duckling", "Lucky Duckling", "common", 600, "Somehow wins with a 1-star card."),
+    ("snack_smuggler", "Snack Smuggler", "common", 260, "Sneaks gourmet snacks into the arcade."),
+    ("alarm_snoozer", "Alarm Snoozer", "common", 270, "Sets seven alarms and respects none of them."),
+    ("cable_detangler", "Cable Wrangler", "common", 280, "Tames drawer-monsters of knotted USB cords."),
+    ("gif_responder", "GIF Responder", "common", 290, "Never uses words when a 2-second loop exists."),
+    ("chair_spinner", "Chair Spinner", "common", 310, "Makes all major life decisions while spinning."),
+    ("coffee_gremlin", "Coffee Gremlin", "common", 320, "Do not address before cup number two."),
+    ("sock_matcher", "Sock Matcher", "common", 330, "Achieves rare bilateral laundry symmetry."),
+    ("plant_survivor", "Plant Survivor", "common", 340, "Has kept one desk succulent alive for a year."),
+    ("pizza_diplomat", "Pizza Diplomat", "common", 360, "Mediates pineapple debates with grace."),
+    ("battery_saver", "Low Power Mode", "common", 370, "Performs best below 12% battery."),
+    ("meme_archivist", "Meme Archivist", "common", 380, "Has a reaction image for every legal scenario."),
+    ("pajama_ceo", "Pajama CEO", "common", 390, "Runs an empire without changing into jeans."),
+    ("cloud_watcher", "Cloud Watcher", "common", 410, "Spots symmetrical shapes in every sky."),
+    ("noodle_scholar", "Noodle Scholar", "common", 420, "PhD in 2 AM instant ramen upgrades."),
+    ("voice_note_pro", "Voice Note Pro", "common", 430, "Sends 4-minute podcasts disguised as replies."),
+    ("dice_hoarder", "Dice Hoarder", "common", 440, "Owns 90 polyhedral dice, uses the same two."),
+    ("sticker_dealer", "Sticker Dealer", "common", 460, "Always has the exact Telegram sticker ready."),
+    ("retro_gamer", "Retro Gamer", "common", 470, "Still blows into cartridges out of habit."),
+    ("cat_whisperer", "Cat Whisperer", "common", 480, "Pspsps works on the first try."),
+    ("dog_petter", "Dog Petter", "common", 490, "Stops every conversation to greet a puppy."),
+    ("ice_coffee_pro", "Iced Coffee Pro", "common", 510, "Orders iced lattes during a blizzard."),
+    ("playlist_dj", "Playlist DJ", "common", 520, "Has a 9-hour synthwave playlist for laundry."),
+    ("midnight_chef", "Midnight Chef", "common", 530, "Invents questionable masterpieces at 1 AM."),
+    ("font_critic", "Font Critic", "common", 540, "Visibly winces at unkerned signage."),
+    ("link_dropper", "Link Dropper", "common", 560, "Shares one wild article and refuses to elaborate."),
+    ("tiny_menace", "Tiny Menace", "common", 570, "Compact, chaotic, surprisingly fast."),
+    ("vibe_cadet", "Vibe Cadet", "common", 580, "Training hard for the Senior Vibe Exam."),
+    ("cozy_cyborg", "Cozy Cyborg", "common", 590, "Chrome chassis wrapped in a warm blanket."),
+    ("curio_window", "Shelf Admirer", "common", 610, "Polishes their curio cabinet twice a day."),
+    ("tap_apprentice", "Tap Apprentice", "common", 620, "Warming up their thumbs for Clicker glory."),
+    ("quiz_guesser", "Wild Guesser", "common", 630, "Answers every trivia question with pure confidence."),
+    ("neon_neighbor", "Neon Neighbor", "common", 650, "Always waves from across the glowing street."),
 
     # =====================================================================
-    # RARE TITLES (1,000–2,500 CXP — 36 Titles)
+    # RARE TITLES (1,000–2,600 CXP — 72 Titles)
     # =====================================================================
     ("symmetry_nerd", "Symmetry Nerd", "rare", 1000, "Measures margins with a laser level."),
     ("chaos_conductor", "Chaos Conductor", "rare", 1000, "Directs the group chat like a jazz orchestra."),
@@ -99,9 +139,45 @@ _RAW_TITLES: list[tuple[str, str, str, int, str]] = [
     ("dream_debugger", "Dream Debugger", "rare", 2400, "Fixes bugs in their sleep."),
     ("cosmic_goober", "Cosmic Goober", "rare", 2400, "Floating through the galaxy with zero regrets."),
     ("cxp_sommelier", "CXP Sommelier", "rare", 2500, "Only accepts finely aged community points."),
+    ("pixel_bandit", "Pixel Bandit", "rare", 1050, "Borrows your best memes without leaving a note."),
+    ("lofi_phantom", "Lo-Fi Phantom", "rare", 1080, "Exists purely at 85 BPM with vinyl crackle."),
+    ("boba_alchemist", "Boba Alchemist", "rare", 1120, "Calculates the exact ice-to-pearl ratio."),
+    ("crt_enthusiast", "CRT Enthusiast", "rare", 1150, "Prefers warm scanlines over 8K monitors."),
+    ("arcade_gremlin", "Arcade Gremlin", "rare", 1180, "Never leaves a cabinet while a streak is hot."),
+    ("keyboard_druid", "Keyboard Druid", "rare", 1220, "Summons forest spirits with tactile switches."),
+    ("neon_nomad", "Neon Nomad", "rare", 1250, "Wanders from game to game chasing jackpots."),
+    ("syntax_goblin", "Syntax Goblin", "rare", 1280, "Lives inside missing semicolons."),
+    ("tea_tactician", "Tea Tactician", "rare", 1320, "Steeps oolong to the exact second."),
+    ("vapor_drifter", "Vapor Drifter", "rare", 1350, "Cruises down pastel highways at sunset."),
+    ("laser_kitten", "Laser Kitten", "rare", 1380, "Adorable until the targeting reticle locks on."),
+    ("foil_hunter", "Foil Hunter", "rare", 1420, "Can smell a shiny 5-star pull from across town."),
+    ("glitch_detective", "Glitch Sleuth", "rare", 1450, "Finds edge cases nobody knew existed."),
+    ("vibe_cartograph", "Vibe Mapper", "rare", 1480, "Charts the group's emotional weather daily."),
+    ("snack_warlock", "Snack Warlock", "rare", 1520, "Conjures warm pretzels out of thin air."),
+    ("turbo_lurker", "Turbo Lurker", "rare", 1550, "Reads messages faster than humanly possible."),
+    ("cyber_bard", "Cyber Bard", "rare", 1580, "Composes synth ballads about chat drama."),
+    ("dice_wizard", "Dice Wizard", "rare", 1620, "Rolls natural 20s on pure audacity."),
+    ("midnight_coder", "Midnight Coder", "rare", 1650, "Ships their best commits after 1 AM."),
+    ("curio_curator", "Curio Curator", "rare", 1680, "Arranges shelf glazes in rainbow order."),
+    ("meme_engineer", "Meme Engineer", "rare", 1720, "Stress-tests punchlines in production."),
+    ("starlight_scout", "Starlight Scout", "rare", 1750, "First to discover every new mini-app feature."),
+    ("chaos_intern_sr", "Sr Chaos Intern", "rare", 1780, "Promoted for outstanding unpredictable results."),
+    ("heist_scout", "Vault Scout", "rare", 1820, "Checks shield statuses before making a move."),
+    ("quiz_snipe", "Quiz Sniper", "rare", 1850, "Buzzes in 0.4 seconds after a question drops."),
+    ("slot_mechanic", "Reel Mechanic", "rare", 1880, "Swears the left reel is slightly warm."),
+    ("button_fanatic", "Button Fanatic", "rare", 1920, "Hears phantom clicks in quiet rooms."),
+    ("pixel_chef", "Pixel Chef", "rare", 1950, "Cooks up crisp sprites and spicy takes."),
+    ("ramen_knight", "Ramen Knight", "rare", 2050, "Sworn protector of rich tonkotsu broth."),
+    ("synth_pirate", "Synth Pirate", "rare", 2150, "Sails the analog waves with a keytar."),
+    ("chaos_accountant", "Chaos Auditor", "rare", 2250, "Tracks every single stolen CXP to the penny."),
+    ("neon_botanist", "Neon Botanist", "rare", 2320, "Grows bioluminescent moss on their desk."),
+    ("time_gremlin", "Time Gremlin", "rare", 2380, "Claims it's only been five minutes (it's been 3 hours)."),
+    ("cosmic_barista", "Cosmic Barista", "rare", 2450, "Pours galaxy latte art on the first try."),
+    ("prism_drifter", "Prism Drifter", "rare", 2550, "Refracts good vibes across the whole chat."),
+    ("symmetry_scout", "Axis Scout", "rare", 2600, "Always spots the hidden mirror line."),
 
     # =====================================================================
-    # EPIC TITLES (4,000–10,000 CXP — 32 Titles)
+    # EPIC TITLES (4,000–10,500 CXP — 64 Titles)
     # =====================================================================
     ("tax_evader_cxp", "CXP Tax Evader", "epic", 4000, "Keeps all assets hidden inside shiny curios."),
     ("heist_mastermind", "Heist Mastermind", "epic", 4000, "Has blueprints of everyone's CXP vault."),
@@ -135,9 +211,41 @@ _RAW_TITLES: list[tuple[str, str, str, int, str]] = [
     ("vibe_alchemist", "Vibe Alchemist", "epic", 9800, "Turns awkward silence into pure gold."),
     ("mirror_phantom", "Mirror Phantom", "epic", 9900, "Bilateral perfection in every reflection."),
     ("neon_aristocrat", "Neon Aristocrat", "epic", 10000, "Sips synthwave tea with pinky extended."),
+    ("vault_phantom", "Vault Phantom", "epic", 4100, "Slips past laser grids without tripping a trap."),
+    ("trap_architect", "Trap Architect", "epic", 4300, "Turns every incoming heist into free profit."),
+    ("triad_tactician", "Triad Tactician", "epic", 4550, "Calculates Plus and Same combos in their sleep."),
+    ("reel_royalty", "Reel Royalty", "epic", 4700, "Pulls triple sevens like it's a Tuesday."),
+    ("click_overlord", "Click Overlord", "epic", 4900, "Auto-clickers hum like a server farm."),
+    ("quiz_champion", "Quiz Champion", "epic", 5100, "Encyclopedic brain with lightning thumbs."),
+    ("curio_magnate", "Curio Magnate", "epic", 5300, "Owns a museum wing of glowing trinkets."),
+    ("meme_sovereign", "Meme Sovereign", "epic", 5600, "Their reaction images set the market rate."),
+    ("cyber_samurai", "Cyber Samurai", "epic", 5750, "Slices through clutter with clean precision."),
+    ("plasma_wizard", "Plasma Wizard", "epic", 5900, "Shoots neon arcs out of their fingertips."),
+    ("vibe_senator", "Vibe Senator", "epic", 6100, "Passes unanimous resolutions for good energy."),
+    ("pixel_tycoon", "Pixel Tycoon", "epic", 6300, "Invested early in symmetrical real estate."),
+    ("neon_detective", "Neon Detective", "epic", 6500, "Solves chat mysteries in a glowing trenchcoat."),
+    ("chaos_engineer", "Chaos Engineer", "epic", 6700, "Tests group stability by pressing every button."),
+    ("synth_maestro", "Synth Maestro", "epic", 6900, "Conducts 16-voice polyphonic symphonies."),
+    ("laser_fox", "Laser Fox", "epic", 7100, "Clever, luminous, and two steps ahead."),
+    ("cosmic_bandit", "Cosmic Bandit", "epic", 7300, "Heists stardust and leaves a polite note."),
+    ("arcade_monarch", "Arcade Monarch", "epic", 7400, "Holds high scores across every cabinet."),
+    ("foil_baron", "Foil Baron", "epic", 7600, "Only plays decks that sparkle in the dark."),
+    ("glitch_alchemist", "Glitch Alchemist", "epic", 7900, "Transmutes random bugs into pure comedy."),
+    ("midnight_knight", "Midnight Knight", "epic", 8100, "Defends the late-night chat shift with honor."),
+    ("hype_architect", "Hype Architect", "epic", 8300, "Blueprints legendary group chat moments."),
+    ("chrome_cowboy", "Chrome Cowboy", "epic", 8400, "Rides a hover-steed through neon canyons."),
+    ("velvet_phantom", "Velvet Phantom", "epic", 8600, "Smooth entrance, smoother exit."),
+    ("prism_knight", "Prism Knight", "epic", 8900, "Wields a sword forged from pure spectrum."),
+    ("button_baron", "Button Baron", "epic", 9100, "Measures wealth in taps per second."),
+    ("lore_keeper", "Lore Keeper", "epic", 9300, "Remembers every twist in symm.city history."),
+    ("cyber_oracle", "Cyber Oracle", "epic", 9550, "Predicts the next jackpot spin with eerie calm."),
+    ("neon_duchess", "Neon Duchess", "epic", 9700, "Rules the penthouse salon in ultraviolet glow."),
+    ("neon_duke", "Neon Duke", "epic", 9750, "Hosts black-tie Symm Triad tournaments."),
+    ("symmetry_lord", "Symmetry Lord", "epic", 10200, "Commands perfect rotational balance."),
+    ("apex_goober", "Apex Goober", "epic", 10500, "Top of the silly food chain."),
 
     # =====================================================================
-    # MYTHIC TITLES (15,000–50,000 CXP — 20 Titles)
+    # MYTHIC TITLES (15,000–60,000 CXP — 40 Titles)
     # =====================================================================
     ("cxp_whale", "Certified Whale", "mythic", 15000, "Makes splashes visible from orbit."),
     ("symmetry_deity", "Symmetry Deity", "mythic", 16000, "Balanced on every conceivable geometric axis."),
@@ -159,6 +267,26 @@ _RAW_TITLES: list[tuple[str, str, str, int, str]] = [
     ("astral_sovereign", "Astral Sovereign", "mythic", 46000, "Crowned in starlight and pure bullion."),
     ("big_dumb_legend", "Big Dumb Legend", "mythic", 48000, "The ultimate tribute to the Big Dumb Button."),
     ("symm_city_vip", "symm.city Legend", "mythic", 50000, "The pinnacle title of symm.city."),
+    ("cxp_titan", "CXP Titan", "mythic", 15500, "Their balance sheet has its own gravity well."),
+    ("neon_emperor", "Neon Emperor", "mythic", 16500, "Every skyscraper in town flickers in salute."),
+    ("quantum_monarch", "Quantum Monarch", "mythic", 18500, "Wins and celebrates in all timelines at once."),
+    ("rng_whisperer", "RNG Whisperer", "mythic", 19500, "Probability bends politely when they enter."),
+    ("heist_god", "Master Thief", "mythic", 21000, "Can steal a vault without waking the guards."),
+    ("triad_grandmast", "Triad Sovereign", "mythic", 23000, "Undisputed ruler of the 3x3 neon arena."),
+    ("gift_deity", "Gift Deity", "mythic", 26000, "Turns the whole chat into a holiday morning."),
+    ("prism_emperor", "Prism Emperor", "mythic", 28500, "Commands all 24 colorways at will."),
+    ("cyber_celestial", "Cyber Celestial", "mythic", 31000, "Ascended beyond ordinary bandwidth."),
+    ("astral_architect", "Star Architect", "mythic", 33000, "Draws constellations with laser grids."),
+    ("void_walker", "Void Walker", "mythic", 35000, "Strolls casually between dimensions."),
+    ("hyper_legend", "Hyper Legend", "mythic", 37000, "Too iconic for a standard leaderboard."),
+    ("mega_whale", "Galactic Whale", "mythic", 39000, "Buys 350K curios just to decorate the lobby."),
+    ("chaos_deity", "Chaos Deity", "mythic", 41000, "Pure glorious entropy in a tailored jacket."),
+    ("symmetry_prime", "Symmetry Prime", "mythic", 43000, "The original blueprint of perfection."),
+    ("omega_goober", "Omega Goober", "mythic", 45000, "Reached peak enlightenment and stayed goofy."),
+    ("eternal_vibe", "Eternal Vibe", "mythic", 47000, "Immaculate energy for a thousand years."),
+    ("mythic_citizen", "Mythic Citizen", "mythic", 49000, "A living monument of the city."),
+    ("city_founder_jr", "Skyline Icon", "mythic", 55000, "Their silhouette is carved into the horizon."),
+    ("pure_symmetry", "Pure Symmetry", "mythic", 60000, "Invariant under every transformation in symm.city."),
 ]
 
 TITLES_CATALOG: list[dict[str, Any]] = [
@@ -175,9 +303,9 @@ TITLES_CATALOG: list[dict[str, Any]] = [
 TITLE_BY_KEY: dict[str, dict[str, Any]] = {t["key"]: t for t in TITLES_CATALOG}
 FREE_TITLE_KEYS: list[str] = [t["key"] for t in TITLES_CATALOG if t["cost_cxp"] == 0]
 
-# Safety invariants: exactly 128 unique titles, all strictly <= 16 chars for Telegram Member Tags
-assert len(TITLES_CATALOG) == 128, f"Expected 128 titles, got {len(TITLES_CATALOG)}"
-assert len(TITLE_BY_KEY) == 128, "Duplicate title key detected!"
-assert len({t["label"].lower() for t in TITLES_CATALOG}) == 128, "Duplicate title label detected!"
+# Safety invariants: exactly 256 unique titles, all strictly <= 16 chars for Telegram Member Tags
+assert len(TITLES_CATALOG) == 256, f"Expected 256 titles, got {len(TITLES_CATALOG)}"
+assert len(TITLE_BY_KEY) == 256, "Duplicate title key detected!"
+assert len({t["label"].lower() for t in TITLES_CATALOG}) == 256, "Duplicate title label detected!"
 for _t in TITLES_CATALOG:
     assert 1 <= len(_t["label"]) <= 16, f"Title exceeds 16 chars: {_t['label']!r} ({len(_t['label'])})"

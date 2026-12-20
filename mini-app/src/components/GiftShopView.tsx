@@ -73,7 +73,7 @@ export function GiftShopView({
   const [previewThemeKey, setPreviewThemeKey] = useState<string | null>(null)
   const [busyThemeKey, setBusyThemeKey] = useState<string | null>(null)
 
-  // Titles tab state (128 humorous <=16-char Telegram Member Tags)
+  // Titles tab state (256 humorous <=16-char Telegram Member Tags)
   const [titlesData, setTitlesData] = useState<CitizenTitlesPayload | null>(null)
   const [titlesLoading, setTitlesLoading] = useState(false)
   const [titleTierFilter, setTitleTierFilter] = useState<string>('ALL')
@@ -312,7 +312,7 @@ export function GiftShopView({
     return (
       <div className="tab-panel-inner">
         <section className="panel-card">
-          <p className="muted-copy">Polishing 64 curios &amp; 8 neon glazes...</p>
+          <p className="muted-copy">Polishing 128 curios &amp; 8 neon glazes...</p>
         </section>
       </div>
     )
@@ -394,7 +394,7 @@ export function GiftShopView({
 
   return (
     <div className="tab-panel-inner">
-      {/* ================= PAGE 1: GIFTS (64 CURIOS × 8 COLORWAYS) ================= */}
+      {/* ================= PAGE 1: GIFTS (128 CURIOS × 8 COLORWAYS) ================= */}
       <div
         role="tabpanel"
         aria-labelledby="shop-tab-gifts"
@@ -415,12 +415,12 @@ export function GiftShopView({
                     onClick={onOpenMyInventory}
                   >
                     <CyberIcon name="diamond" size={13} />
-                    <span>My Inventory ({ownedCountByKey.size}/64)</span>
+                    <span>My Inventory ({ownedCountByKey.size}/128)</span>
                   </button>
                 ) : (
                   <span className="hud-chip icon-inline-row">
                     <CyberIcon name="diamond" size={13} />
-                    <span>{ownedCountByKey.size}/64 Owned</span>
+                    <span>{ownedCountByKey.size}/128 Owned</span>
                   </span>
                 )}
               </div>
@@ -445,13 +445,13 @@ export function GiftShopView({
 
               <div className="lb-search-row">
                 <label htmlFor={searchInputId} className="visually-hidden">
-                  Search 64 curios
+                  Search 128 curios
                 </label>
                 <input
                   id={searchInputId}
                   type="search"
                   className="text-search-input"
-                  placeholder="Search 64 curios..."
+                  placeholder="Search 128 curios..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
@@ -572,7 +572,7 @@ export function GiftShopView({
         )}
       </div>
 
-      {/* ================= PAGE 2: APP & PROFILE THEMES (12 COLORWAYS) ================= */}
+      {/* ================= PAGE 2: APP & PROFILE THEMES (24 COLORWAYS) ================= */}
       <div
         role="tabpanel"
         aria-labelledby="shop-tab-themes"
@@ -708,7 +708,7 @@ export function GiftShopView({
         )}
       </div>
 
-      {/* ================= PAGE 3: 128 HUMOROUS CITIZEN TITLES (TELEGRAM TAG SYNC) ================= */}
+      {/* ================= PAGE 3: 256 HUMOROUS CITIZEN TITLES (TELEGRAM TAG SYNC) ================= */}
       <div
         role="tabpanel"
         aria-labelledby="shop-tab-titles"
@@ -752,13 +752,13 @@ export function GiftShopView({
 
               <div className="lb-search-row">
                 <label htmlFor={titleSearchId} className="visually-hidden">
-                  Search 128 citizen titles
+                  Search 256 citizen titles
                 </label>
                 <input
                   id={titleSearchId}
                   type="search"
                   className="text-search-input"
-                  placeholder="Search 128 titles..."
+                  placeholder="Search 256 titles..."
                   value={titleSearch}
                   onChange={(e) => setTitleSearch(e.target.value)}
                 />
@@ -793,7 +793,7 @@ export function GiftShopView({
               </div>
 
               {titlesLoading && !titlesData ? (
-                <p className="muted-copy">Loading 128 citizen titles...</p>
+                <p className="muted-copy">Loading 256 citizen titles...</p>
               ) : filteredTitles.length === 0 ? (
                 <p className="empty-hint">No titles match that search.</p>
               ) : (

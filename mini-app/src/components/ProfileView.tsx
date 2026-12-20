@@ -859,7 +859,7 @@ export function ProfileView({
                 <span>Curio Inventory ({curios.total_owned})</span>
               </h3>
               <span className="tiny-hint">
-                {curios.unique_owned}/64 Unique Designs &bull;{' '}
+                {curios.unique_owned}/128 Unique Designs &bull;{' '}
                 {curios.total_value_cxp.toLocaleString()} CXP Collection Value
               </span>
             </div>

@@ -235,6 +235,186 @@
   --btn-primary-fg: #1b0310;
 }
 
+[data-app-theme='vapor_sakura'] {
+  --app-bg: #120916;
+  --card-bg: rgba(33, 18, 41, 0.9);
+  --elevated-bg: rgba(48, 27, 60, 0.92);
+  --card-border: rgba(249, 168, 212, 0.28);
+  --text-primary: #fdf2f8;
+  --text-muted: #fbcfe8;
+  --accent: #f9a8d4;
+  --accent-secondary: #a5b4fc;
+  --ally-color: #a5b4fc;
+  --enemy-color: #fb7185;
+  --gold-color: #fde68a;
+  --btn-primary-fg: #240718;
+}
+
+[data-app-theme='amber_terminal'] {
+  --app-bg: #0f0903;
+  --card-bg: rgba(31, 20, 7, 0.92);
+  --elevated-bg: rgba(46, 30, 10, 0.94);
+  --card-border: rgba(255, 176, 0, 0.28);
+  --text-primary: #fef3c7;
+  --text-muted: #fcd34d;
+  --accent: #ffb000;
+  --accent-secondary: #f97316;
+  --ally-color: #ffb000;
+  --enemy-color: #ef4444;
+  --gold-color: #fde047;
+  --btn-primary-fg: #1f1100;
+}
+
+[data-app-theme='cobalt_midnight'] {
+  --app-bg: #040a1a;
+  --card-bg: rgba(11, 23, 54, 0.9);
+  --elevated-bg: rgba(18, 36, 78, 0.93);
+  --card-border: rgba(96, 165, 250, 0.28);
+  --text-primary: #eff6ff;
+  --text-muted: #bfdbfe;
+  --accent: #60a5fa;
+  --accent-secondary: #22d3ee;
+  --ally-color: #38bdf8;
+  --enemy-color: #fb7185;
+  --gold-color: #fcd34d;
+  --btn-primary-fg: #031129;
+}
+
+[data-app-theme='solar_flare'] {
+  --app-bg: #140804;
+  --card-bg: rgba(38, 18, 9, 0.9);
+  --elevated-bg: rgba(56, 26, 13, 0.93);
+  --card-border: rgba(251, 146, 60, 0.3);
+  --text-primary: #fff7ed;
+  --text-muted: #fed7aa;
+  --accent: #fb923c;
+  --accent-secondary: #f43f5e;
+  --ally-color: #fb923c;
+  --enemy-color: #ef4444;
+  --gold-color: #fde047;
+  --btn-primary-fg: #260c02;
+}
+
+[data-app-theme='emerald_vault'] {
+  --app-bg: #04100b;
+  --card-bg: rgba(10, 33, 23, 0.9);
+  --elevated-bg: rgba(16, 48, 34, 0.93);
+  --card-border: rgba(52, 211, 153, 0.28);
+  --text-primary: #ecfdf5;
+  --text-muted: #a7f3d0;
+  --accent: #34d399;
+  --accent-secondary: #fbbf24;
+  --ally-color: #34d399;
+  --enemy-color: #fb7185;
+  --gold-color: #fef08a;
+  --btn-primary-fg: #021c12;
+}
+
+[data-app-theme='electric_lavender'] {
+  --app-bg: #0d0919;
+  --card-bg: rgba(26, 19, 48, 0.9);
+  --elevated-bg: rgba(38, 28, 69, 0.93);
+  --card-border: rgba(216, 180, 254, 0.28);
+  --text-primary: #faf5ff;
+  --text-muted: #e9d5ff;
+  --accent: #d8b4fe;
+  --accent-secondary: #818cf8;
+  --ally-color: #c084fc;
+  --enemy-color: #fb7185;
+  --gold-color: #f5d0fe;
+  --btn-primary-fg: #1b0a33;
+}
+
+[data-app-theme='obsidian_stealth'] {
+  --app-bg: #07080a;
+  --card-bg: rgba(20, 22, 27, 0.92);
+  --elevated-bg: rgba(32, 35, 42, 0.94);
+  --card-border: rgba(226, 232, 240, 0.22);
+  --text-primary: #f8fafc;
+  --text-muted: #94a3b8;
+  --accent: #e2e8f0;
+  --accent-secondary: #94a3b8;
+  --ally-color: #38bdf8;
+  --enemy-color: #fb7185;
+  --gold-color: #fbbf24;
+  --btn-primary-fg: #0b0d12;
+}
+
+[data-app-theme='blood_moon'] {
+  --app-bg: #110407;
+  --card-bg: rgba(36, 10, 17, 0.91);
+  --elevated-bg: rgba(54, 15, 25, 0.93);
+  --card-border: rgba(251, 113, 133, 0.3);
+  --text-primary: #fff1f2;
+  --text-muted: #fecdd3;
+  --accent: #fb7185;
+  --accent-secondary: #e11d48;
+  --ally-color: #fda4af;
+  --enemy-color: #ef4444;
+  --gold-color: #fde047;
+  --btn-primary-fg: #26030b;
+}
+
+[data-app-theme='matcha_cyber'] {
+  --app-bg: #07100a;
+  --card-bg: rgba(17, 34, 23, 0.9);
+  --elevated-bg: rgba(25, 50, 34, 0.93);
+  --card-border: rgba(134, 239, 172, 0.26);
+  --text-primary: #f0fdf4;
+  --text-muted: #bbf7d0;
+  --accent: #86efac;
+  --accent-secondary: #bef264;
+  --ally-color: #86efac;
+  --enemy-color: #fb7185;
+  --gold-color: #fef3c7;
+  --btn-primary-fg: #051d0e;
+}
+
+[data-app-theme='hyper_cobalt'] {
+  --app-bg: #04081c;
+  --card-bg: rgba(11, 20, 59, 0.9);
+  --elevated-bg: rgba(18, 32, 86, 0.93);
+  --card-border: rgba(59, 130, 246, 0.32);
+  --text-primary: #eff6ff;
+  --text-muted: #93c5fd;
+  --accent: #3b82f6;
+  --accent-secondary: #2dd4bf;
+  --ally-color: #2dd4bf;
+  --enemy-color: #fb7185;
+  --gold-color: #fde047;
+  --btn-primary-fg: #030b24;
+}
+
+[data-app-theme='astral_aurora'] {
+  --app-bg: #050d16;
+  --card-bg: rgba(12, 30, 46, 0.9);
+  --elevated-bg: rgba(18, 44, 66, 0.93);
+  --card-border: rgba(45, 212, 191, 0.3);
+  --text-primary: #f0fdfa;
+  --text-muted: #99f6e4;
+  --accent: #2dd4bf;
+  --accent-secondary: #e879f9;
+  --ally-color: #2dd4bf;
+  --enemy-color: #fb7185;
+  --gold-color: #67e8f9;
+  --btn-primary-fg: #031c1a;
+}
+
+[data-app-theme='celestial_eclipse'] {
+  --app-bg: #06060c;
+  --card-bg: rgba(18, 18, 34, 0.91);
+  --elevated-bg: rgba(29, 29, 54, 0.94);
+  --card-border: rgba(253, 230, 138, 0.32);
+  --text-primary: #fefce8;
+  --text-muted: #cbd5e1;
+  --accent: #fde68a;
+  --accent-secondary: #38bdf8;
+  --ally-color: #38bdf8;
+  --enemy-color: #fb7185;
+  --gold-color: #fbbf24;
+  --btn-primary-fg: #1c1502;
+}
+
 *,
 *::before,
 *::after {

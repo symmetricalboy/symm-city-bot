@@ -1,8 +1,8 @@
 """
 Curio Gift Shop Catalog for the symm.city Telegram Mini App.
 
-64 distinct collectible Curios across 6 price tiers (75 CXP -> 250,000 CXP),
-each available in 8 distinct Color Variants (64 × 8 = 512 combinations).
+128 distinct collectible Curios across 6 price tiers (75 CXP -> 350,000 CXP),
+each available in 8 distinct Color Variants (128 × 8 = 1,024 combinations).
 Users can buy Curios for their own Profile Curio Cabinet or gift them directly
 (with a custom gift note) to any community member, or re-gift curios from their shelf!
 """
@@ -115,8 +115,22 @@ _RAW_CURIOS: list[tuple[str, str, str, str, int, str]] = [
     ("succulent_pot", "Geometric Desk Succulent", "🪴", "pocket", 230, "Low-poly ceramic planter housing an immortal echeveria."),
     ("compass_charm", "Draftsman Pocket Compass", "🧭", "pocket", 240, "Brass scribing compass calibrated for golden spirals."),
     ("fortune_bell", "Shrine Harmony Bell", "🔔", "pocket", 250, "Clear-ringing miniature bell that wards off bad RNG."),
+    ("rubber_duck_dev", "Cyber Rubber Duck", "🦆", "pocket", 80, "Patiently listens to 3 AM bug explanations without judgment."),
+    ("tamagotchi_egg", "90s Pocket Critter", "🥚", "pocket", 95, "Beeps urgently at 2 AM demanding digital snacks."),
+    ("boba_keychain", "Neon Boba Keychain", "🧋", "pocket", 115, "Tiny acrylic cup with floating glossy tapioca pearls."),
+    ("usb_crystal", "Glass USB-C Thumbdrive", "🔌", "pocket", 130, "Holds 64 GB of lossless synthwave bootlegs."),
+    ("matchbook_retro", "Skyline Matchbook", "🔥", "pocket", 145, "Foil-stamped souvenir from a neon rooftop lounge."),
+    ("fidget_bearing", "Ceramic Spin Bearing", "⚙️", "pocket", 160, "Whisper-quiet ABEC-9 gyro spinner for deep thought."),
+    ("sticker_sheet", "Holo Sticker Sheet", "✨", "pocket", 175, "Die-cut iridescent vinyl decals for your laptop lid."),
+    ("pocky_box_mini", "Matcha Biscuit Pack", "🍵", "pocket", 190, "Pocket-sized late-night snack pack with crisp symmetry."),
+    ("polaroid_charm", "Instant Photo Charm", "📷", "pocket", 205, "Develops a tiny glowing cityscape when shaken."),
+    ("yo_yo_alloy", "Anodized Alloy Yo-Yo", "🪀", "pocket", 225, "CNC-machined butterfly yo-yo balanced to 0.01 grams."),
+    ("enamel_ramen_pin", "Steaming Bowl Pin", "🍜", "pocket", 235, "Hard-enamel lapel pin celebrating midnight noodles."),
+    ("origami_fox", "Folded Kitsune Charm", "🦊", "pocket", 245, "Sharp geometric fox folded from metallic foil paper."),
+    ("laser_pointer", "Pocket Alignment Laser", "🔦", "pocket", 260, "Projects a crisp crosshair to check picture-frame symmetry."),
+    ("lucky_cat_mini", "Micro Maneki-Neko", "🐱", "pocket", 275, "Solar-powered beckoning paw waving in extra CXP."),
 
-    # --- Tier 2: Studio Curios (14 items, 350 – 950 CXP) ---
+    # --- Tier 2: Studio Curios (28 items, 340 – 980 CXP) ---
     ("lava_lamp", " Wax-Drop Lava Lamp", "🫧", "studio", 350, "Hypnotic rising blobs in a brushed aluminum desktop rocket."),
     ("vinyl_45", "7-Inch Chiptune Single", "💿", "studio", 400, "Pressed at 45 RPM with a locked-groove square-wave outro."),
     ("neon_cactus", "Desk Neon Sign", "⚡", "studio", 450, "Hand-bent glass gas tube casting a soft late-night halo."),
@@ -131,8 +145,22 @@ _RAW_CURIOS: list[tuple[str, str, str, str, int, str]] = [
     ("ramen_bowl", "Midnight Ramen Miniature", "🍜", "studio", 880, "Hand-painted ceramic bowl complete with floating narutomaki."),
     ("retro_gamepad", "Translucent Shell Controller", "🎮", "studio", 920, "See-through 90s console pad showing every trace on the PCB."),
     ("tuning_fork_set", "432Hz Resonance Fork", "🎼", "studio", 950, "Mounted acoustic resonator humming in pure harmonic sympathy."),
+    ("desk_newton_cradle", "Chrome Newton Cradle", "⚪", "studio", 360, "Five mirror-steel spheres clacking in hypnotic momentum."),
+    ("mini_crt_tv", "Palmtop CRT Monitor", "📺", "studio", 410, "Tiny curved phosphor screen looping retro scanlines."),
+    ("plasma_coaster", "Inductive Glow Coaster", "☕", "studio", 460, "Lights up in a neon ring whenever you set down your mug."),
+    ("sand_pendulum", "Harmonic Sand Pendulum", "⏳", "studio", 510, "Swings quietly to trace Lissajous curves in fine quartz sand."),
+    ("cassette_walkman", "Clear-Shell Tape Player", "🎧", "studio", 560, "Exposed brass gears turning a chrome mixtape at 1.875 IPS."),
+    ("desk_terrarium_orb", "Moss Marimo Sphere", "🫧", "studio", 610, "Velvety aquatic moss ball bobbing gently in distilled water."),
+    ("mini_drum_machine", "16-Step Micro Beatbox", "🥁", "studio", 660, "Palm-sized analog clap and cowbell generator."),
+    ("storm_glass", "FitzRoy Storm Glass", "🧪", "studio", 710, "Sealed camphor crystal ampoule that predicts incoming vibes."),
+    ("pixel_clock", "Matrix LED Desk Clock", "⏰", "studio", 760, "Crisp 8x32 diffused pixel array scrolling live chat stats."),
+    ("origami_lamp", "Pleated Paper Lamp", "🏮", "studio", 810, "Folded geometric shade casting warm architectural shadows."),
+    ("mini_vending", "Desktop Soda Dispenser", "🥤", "studio", 860, "Dispenses icy micro-cans of neon citrus fizz."),
+    ("geode_bookend", "Split Amethyst Geode", "💎", "studio", 910, "Twin crystalline halves bookending your shelf in symmetry."),
+    ("theremin_mini", "Optical Pocket Theremin", "📡", "studio", 960, "Wave your hand near the antenna for eerie sci-fi vibrato."),
+    ("cyber_snow_lamp", "Aurora Fiber Lamp", "🌌", "studio", 980, "Hundred optical filaments blooming with shifting northern lights."),
 
-    # --- Tier 3: Artisan Keepsakes (12 items, 1,200 – 3,200 CXP) ---
+    # --- Tier 3: Artisan Keepsakes (24 items, 1,150 – 3,400 CXP) ---
     ("crystal_dodeca", "Quartz Dodecahedron", "💎", "artisan", 1200, "Twelve pentagonal faces polished to museum clarity."),
     ("nixie_clock", "IN-14 Nixie Tube Clock", "🕰️", "artisan", 1350, "Warm Soviet-era cold-cathode digits glowing inside glass vacuum tubes."),
     ("music_box", "Cylinder Mechanical Music Box", "🎶", "artisan", 1500, " Brass-pinned comb playing an 18-note symmetrical canon."),
@@ -145,8 +173,20 @@ _RAW_CURIOS: list[tuple[str, str, str, str, int, str]] = [
     ("samurai_origami", "Folded Titanium Kabuto", "🪖", "artisan", 2900, "Laser-scored sheet metal folded into a gleaming miniature helm."),
     ("reel_deck_mini", "Miniature Reel-to-Reel Deck", "🎙️", "artisan", 3050, "Twin metal NAB reels spinning 1/4-inch analog master tape."),
     ("jade_seal", "Carved Symmetry Chop Seal", "🧧", "artisan", 3200, "Square stone stamp engraved with a rotational palindrome crest."),
+    ("kinetic_sculpture", "Double-Pendulum Rig", "🌀", "artisan", 1250, "Precision-balanced brass arms tracing chaotic infinity loops."),
+    ("glass_jellyfish", "Handblown Glow Jelly", "🪼", "artisan", 1420, "Suspended borosilicate medusa with phosphorescent tentacles."),
+    ("mechanical_key_pad", "CNC Brass Macro Pad", "⌨️", "artisan", 1580, "Heavy milled 3x3 tactile keypad with rotary encoder knob."),
+    ("porcelain_koi", "Twin Glazed Koi Pair", "🐟", "artisan", 1760, "Yin-yang porcelain fish swimming in eternal rotational balance."),
+    ("sundial_ring", "Equatorial Brass Sundial", "☀️", "artisan", 1950, "Folding astronomical pocket ring calibrated for northern latitudes."),
+    ("hologram_fan", "Persistence-of-Vision Orb", "💫", "artisan", 2150, "Spinning micro-LED blades conjuring floating 3D wireframes."),
+    ("crystal_chess_king", "Dichroic Chess King", "♟️", "artisan", 2350, "Faceted optical-glass sovereign piece refracting cyan and rose."),
+    ("bonsai_crystal", "Amethyst Wire Tree", "🌳", "artisan", 2550, "Silver-braided canopy sparkling with raw quartz blossoms."),
+    ("vintage_camera_mini", "Twin-Lens Mini Camera", "📷", "artisan", 2750, "Precision die-cast TLR miniature with working waist-level finder."),
+    ("obsidian_mirror", "Polished Scrying Disc", "🪞", "artisan", 2950, "Volcanic black glass ground to a flawless optical plane."),
+    ("brass_sextant", "Navigator Pocket Sextant", "🧭", "artisan", 3150, "Vernier-scale marine instrument for charting neon horizons."),
+    ("porcelain_tea_set", "Symmetry Gongfu Set", "🫖", "artisan", 3400, "Matched matte-black teapot and twin handleless tasting cups."),
 
-    # --- Tier 4: Collector Relics (10 items, 4,200 – 9,800 CXP) ---
+    # --- Tier 4: Collector Relics (20 items, 4,100 – 10,500 CXP) ---
     ("modular_rack", "Eurorack Osc Skiff", "🎹", "relic", 4200, "Patch-cable jungle pulsing with self-generating West Coast synthesis."),
     ("meteorite_cube", "Widmanstätten Meteorite Cube", "☄️", "relic", 4800, " Acid-etched nickel-iron octahedrite forged four billion years ago."),
     ("hologram_obelisk", "Dichroic Glass Obelisk", "🗼", "relic", 5400, "Shifts hues at every viewing angle using vacuum-deposited oxides."),
@@ -157,8 +197,18 @@ _RAW_CURIOS: list[tuple[str, str, str, str, int, str]] = [
     ("persepolis_griffin", "Winged Persepolis Griffin", "🦁", "relic", 8700, "Relief-carved ceremonial guardian inspired by ancient capitals."),
     ("bismuth_hopper", "Lab-Grown Bismuth Step-Crystal", "🌀", "relic", 9300, "Iridescent concentric rectangular spirals formed at 271°C."),
     ("chrono_gyroscope", "Triple-Gimbal Gyroscope", "🧭", "relic", 9800, "Spins at 12,000 RPM, defying gravity on a pinpoint pedestal."),
+    ("ferrofluid_speaker", "Ferrofluid Visualizer", "🔊", "relic", 4400, "Liquid magnetic spikes dancing live to every bassline."),
+    ("amber_fossil", "Prehistoric Circuit Amber", "🪨", "relic", 5000, "Golden resin slab suspending a gleaming geometric relic."),
+    ("vacuum_tube_amp", "Class-A Tube Preamp", "📻", "relic", 5600, "Matched pair of glowing triodes warming up digital audio."),
+    ("damascus_compass", "Damascus Rose Compass", "🧭", "relic", 6300, "Pattern-welded steel housing with sapphire jewel bearing."),
+    ("tiffany_globe", "Leaded Cyber-Globe", "🌍", "relic", 7000, "Illuminated stained-glass sphere tracing fiber-optic cables."),
+    ("automaton_bird", "Singing Brass Songbird", "🐦", "relic", 7700, "Opens its silver beak to trill a crisp chiptune arpeggio."),
+    ("sapphire_prism", "Lab-Grown Sapphire Cube", "🔷", "relic", 8400, "Flawless corundum cube splitting laser beams into twin rays."),
+    ("mini_pinball", "1/6-Scale Neon Pinball", "🕹️", "relic", 9000, "Working steel-ball desktop cabinet with glowing bumpers."),
+    ("quantum_dice_set", "Tungsten Polyhedral Set", "🎲", "relic", 9600, "Ultra-dense machined metal RPG dice with laser-etched numerals."),
+    ("hologram_bonsai", "Laser-Etched Crystal Tree", "🌲", "relic", 10500, "Subsurface point-cloud bonsai floating inside optical glass."),
 
-    # --- Tier 5: Grand Monuments (8 items, 12,500 – 38,000 CXP) ---
+    # --- Tier 5: Grand Monuments (16 items, 12,500 – 42,000 CXP) ---
     ("marble_torus", "Sculpted Carrara Möbius Torus", "♾️", "monument", 12500, "Continuous marble ribbon with no beginning and no end."),
     ("diamond_skull", "Faceted Crystal Cranium", "💀", "monument", 15500, " Precision-cut 144-facet rock crystal reflecting ambient neon."),
     ("grand_synthesizer", "Polyphonic Analog Flagship", "🎛️", "monument", 19000, "Walnut-cheeked 16-voice analog beast from the #00FF00 basement."),
@@ -167,17 +217,32 @@ _RAW_CURIOS: list[tuple[str, str, str, str, int, str]] = [
     ("celestial_armillary", "Grand Sovereign Armillary", "🌐", "monument", 30000, "Seven concentric meridian rings crowning a library study."),
     ("phoenix_automaton", "Clockwork Singing Phoenix", "🦅", "monument", 34000, "Unfurls 48 articulated metal feathers on the strike of midnight."),
     ("crown_of_order", "Diadem of Crystalline Order", "👑", "monument", 38000, "Eight-spired ceremonial crown set with symmetrical cabochons."),
+    ("obsidian_orrery", "Grand Eclipse Orrery", "🌑", "monument", 14000, "Blackened titanium rings modeling lunar and solar alignments."),
+    ("crystal_cathedral", "Faceted Glass Spire", "🏰", "monument", 17200, "Architectural quartz miniature refracting twin rainbow halos."),
+    ("cyber_harp", "Laser-Stringed Harp", "🎵", "monument", 20800, "Twelve visible light beams that chime when plucked mid-air."),
+    ("platinum_astrolabe", "Sovereign Planisphere", "🪐", "monument", 24200, "Mirror-finished platinum star disc mapped to 12 constellations."),
+    ("clockwork_dragon", "Articulated Mecha Dragon", "🐉", "monument", 28000, "Two hundred interlocking brass scales coiled around a quartz core."),
+    ("emerald_sphinx", "Carved Malachite Sphinx", "🦁", "monument", 32000, "Banded green stone guardian watching over your curio cabinet."),
+    ("magnetic_fountain", "Zero-G Ferrofluid Fountain", "⛲", "monument", 36000, "Sculpted liquid metal arches suspended by invisible coils."),
+    ("imperial_scepter", "Scepter of Symmetry", "⚜️", "monument", 42000, "Dual-ended ceremonial baton balanced to the exact millimeter."),
 
-    # --- Tier 6: Mythic Wonders (6 items, 55,000 – 250,000 CXP) ---
+    # --- Tier 6: Mythic Wonders (12 items, 55,000 – 350,000 CXP) ---
     ("quantum_tesseract", "4D Hypercube Projection Rig", "❖", "mythic", 55000, "Suspended inner-and-outer cube lattice casting fourth-dimensional shadows."),
     ("heart_of_symm_city", "The Pulsing City Core", "🏙️", "mythic", 80000, "Miniature living skyline of symm.city whose towers beat with chat activity."),
     ("aegis_throne", " Miniature Sovereign Throne", "🪑", "mythic", 110000, "High-backed geometric throne reserved for legendary benefactors."),
     ("eternal_lotus", "Zero-Point Diamond Lotus", "🪷", "mythic", 150000, "Sixteen floating crystal petals rotating perpetually without friction."),
     ("e8_polytope_orb", "248-Dimensional Gosset Orb", "۞", "mythic", 200000, "Laser-etched crystal sphere encoding all 240 roots of the E8 Lie lattice."),
     ("omega_singularity", "The Pure Symmetry Singularity", "✨", "mythic", 250000, "Ultimate status trophy of symm.city — invariant under every transformation in the universe."),
+    ("dyson_miniature", "Pocket Dyson Swarm", "☀️", "mythic", 68000, "Micro-star orbited by sixty-four gleaming solar collector rings."),
+    ("timekeeper_heart", "Chrono-Lattice Engine", "⏱️", "mythic", 95000, "Tourbillon mechanism ticking backward and forward simultaneously."),
+    ("celestial_monolith", "Starlight Spire Shard", "🗼", "mythic", 130000, "Humming prism fragment fallen from the edge of the ATProto cosmos."),
+    ("prism_leviathan", "Holo-Crystal Leviathan", "🐋", "mythic", 175000, "Translucent sky-whale drifting serenely inside a gravity bell jar."),
+    ("mirror_multiverse", "Infinite Kaleidoscope Core", "🪞", "mythic", 225000, "Peer inside to glimpse a million parallel symm.city skylines."),
+    ("genesis_polyhedron", "The Primordial 600-Cell", "💠", "mythic", 350000, "Four-dimensional regular polychoron radiating pure architectural perfection."),
 ]
 
-assert len(_RAW_CURIOS) == 64, f"Expected 64 curios, got {len(_RAW_CURIOS)}"
+assert len(_RAW_CURIOS) == 128, f"Expected 128 curios, got {len(_RAW_CURIOS)}"
+assert len({c[0] for c in _RAW_CURIOS}) == 128, "Duplicate curio key detected!"
 
 CURIOS_CATALOG: list[dict[str, Any]] = [
     {
