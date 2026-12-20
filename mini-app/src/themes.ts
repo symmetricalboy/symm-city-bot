@@ -425,9 +425,9 @@ export const DEFAULT_APP_BACKGROUNDS: AppBackgroundDef[] = [
     accent: '#fb7185',
   },
   {
-    key: 'lissajous_loom',
-    name: 'Lissajous Resonator',
-    tagline: 'Harmonic oscillator waves weaving luminous neon ribbons.',
+    key: 'cyber_topo',
+    name: 'Cyber Topography',
+    tagline: 'Live marching-squares holographic lidar elevation contours.',
     cost_cxp: 13500,
     tier: 'mythic',
     accent: '#f9a8d4',

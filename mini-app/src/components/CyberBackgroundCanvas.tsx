@@ -118,35 +118,58 @@ export function CyberBackgroundCanvas({
         cIdx: Math.floor(Math.random() * 3),
       }))
 
-      // Deterministic 45/90-degree PCB circuit paths
-      const traceCount = preview ? 14 : 34
-      const step = preview ? 20 : 38
+      // Clean 45/90-degree PCB circuit paths (no 180° backtracking, snapped to grid)
+      const traceCount = preview ? 18 : 38
+      const step = preview ? 16 : 36
+      const colsGrid = Math.max(4, Math.floor(width / step))
+      const rowsGrid = Math.max(4, Math.floor(height / step))
+      const dirs: Array<[number, number]> = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+        [1, 1],
+        [-1, 1],
+        [1, -1],
+        [-1, -1],
+      ]
       circuitTraces = Array.from({ length: traceCount }, (_, idx) => {
         const pts: Array<[number, number]> = []
-        let cx = Math.floor((Math.random() * width) / step) * step
-        let cy = Math.floor((Math.random() * height) / step) * step
-        pts.push([cx, cy])
-        const dirs: Array<[number, number]> = [
-          [1, 0],
-          [-1, 0],
-          [0, 1],
-          [0, -1],
-          [1, 1],
-          [-1, 1],
-          [1, -1],
-          [-1, -1],
-        ]
-        const segs = preview ? 4 : 6
+        let gx = 1 + Math.floor(Math.random() * Math.max(1, colsGrid - 2))
+        let gy = 1 + Math.floor(Math.random() * Math.max(1, rowsGrid - 2))
+        pts.push([gx * step, gy * step])
+        let prevDx = 0
+        let prevDy = 0
+        const segs = preview ? 5 : 7
         for (let s = 0; s < segs; s++) {
-          const [dx, dy] = dirs[Math.floor(Math.random() * dirs.length)]
-          const len = (1 + Math.floor(Math.random() * 3)) * step
-          cx = Math.max(0, Math.min(width, cx + dx * len))
-          cy = Math.max(0, Math.min(height, cy + dy * len))
-          pts.push([cx, cy])
+          const valid = dirs.filter(([dx, dy]) => {
+            if (dx === -prevDx && dy === -prevDy) return false
+            const nx = gx + dx
+            const ny = gy + dy
+            return nx >= 0 && nx <= colsGrid && ny >= 0 && ny <= rowsGrid
+          })
+          if (valid.length === 0) break
+          const [dx, dy] = valid[Math.floor(Math.random() * valid.length)]
+          const maxSteps = preview ? 2 : 3
+          let stepsTaken = 0
+          const want = 1 + Math.floor(Math.random() * maxSteps)
+          while (stepsTaken < want) {
+            const nx = gx + dx
+            const ny = gy + dy
+            if (nx < 0 || nx > colsGrid || ny < 0 || ny > rowsGrid) break
+            gx = nx
+            gy = ny
+            stepsTaken++
+          }
+          if (stepsTaken > 0) {
+            pts.push([gx * step, gy * step])
+            prevDx = dx
+            prevDy = dy
+          }
         }
         return {
           pts,
-          speed: 0.22 + Math.random() * 0.35,
+          speed: 0.24 + Math.random() * 0.34,
           phase: (idx * 0.37) % 1,
           cIdx: idx % 3,
         }
@@ -157,9 +180,11 @@ export function CyberBackgroundCanvas({
       const rect = preview
         ? canvas.parentElement?.getBoundingClientRect()
         : { width: window.innerWidth, height: window.innerHeight }
-      width = Math.max(64, Math.floor(rect?.width || window.innerWidth))
-      height = Math.max(64, Math.floor(rect?.height || window.innerHeight))
-      dpr = preview ? 1 : Math.min(1.5, window.devicePixelRatio || 1)
+      const fallbackW = preview ? 240 : window.innerWidth
+      const fallbackH = preview ? 120 : window.innerHeight
+      width = Math.max(64, Math.floor(rect && rect.width > 0 ? rect.width : fallbackW))
+      height = Math.max(64, Math.floor(rect && rect.height > 0 ? rect.height : fallbackH))
+      dpr = Math.min(1.5, window.devicePixelRatio || 1)
       canvas.width = Math.floor(width * dpr)
       canvas.height = Math.floor(height * dpr)
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -222,8 +247,8 @@ export function CyberBackgroundCanvas({
         for (let L = 0; L < 2; L++) {
           ctx.beginPath()
           const baseH = horizonY - (L === 0 ? height * 0.02 : height * 0.06)
-          const amp = height * (L === 0 ? 0.08 : 0.05)
-          const steps = preview ? 28 : 64
+          const amp = height * (preview ? (L === 0 ? 0.16 : 0.11) : (L === 0 ? 0.09 : 0.06))
+          const steps = preview ? 32 : 64
           for (let i = 0; i <= steps; i++) {
             const u = i / steps
             const x = u * width
@@ -237,8 +262,8 @@ export function CyberBackgroundCanvas({
             else ctx.lineTo(x, y)
           }
           ctx.strokeStyle = L === 0 ? pal.accent : pal.secondary
-          ctx.globalAlpha = L === 0 ? 0.5 : 0.3
-          ctx.lineWidth = 1.4
+          ctx.globalAlpha = preview ? (L === 0 ? 0.78 : 0.52) : (L === 0 ? 0.55 : 0.34)
+          ctx.lineWidth = preview ? 1.6 : 1.4
           ctx.stroke()
         }
         ctx.globalAlpha = 1
@@ -249,18 +274,20 @@ export function CyberBackgroundCanvas({
         ctx.clip()
 
         ctx.strokeStyle = pal.accent
-        const vLines = preview ? 12 : 22
+        const vLines = preview ? 10 : 22
         for (let i = -vLines; i <= vLines; i++) {
-          const xBottom = cx + i * (width / (vLines * 0.55))
+          const xBottom = cx + i * (width / (vLines * 0.52))
           ctx.beginPath()
-          ctx.moveTo(cx + i * 6, horizonY)
+          ctx.moveTo(cx + i * (preview ? 3.5 : 6), horizonY)
           ctx.lineTo(xBottom, height)
-          ctx.globalAlpha = Math.max(0.06, 0.34 - Math.abs(i) / (vLines * 2.5))
-          ctx.lineWidth = 1
+          ctx.globalAlpha = preview
+            ? Math.max(0.16, 0.55 - Math.abs(i) / (vLines * 2.2))
+            : Math.max(0.08, 0.36 - Math.abs(i) / (vLines * 2.5))
+          ctx.lineWidth = preview ? 1.1 : 1
           ctx.stroke()
         }
 
-        const hCount = preview ? 10 : 18
+        const hCount = preview ? 8 : 18
         const speed = (t * 0.35) % 1
         for (let j = 0; j < hCount; j++) {
           const frac = (j + speed) / hCount
@@ -269,8 +296,8 @@ export function CyberBackgroundCanvas({
           ctx.beginPath()
           ctx.moveTo(0, y)
           ctx.lineTo(width, y)
-          ctx.globalAlpha = 0.08 + depth * 0.38
-          ctx.lineWidth = 1 + depth * 0.8
+          ctx.globalAlpha = preview ? 0.18 + depth * 0.55 : 0.09 + depth * 0.4
+          ctx.lineWidth = 1 + depth * 0.85
           ctx.stroke()
         }
         ctx.restore()
@@ -375,18 +402,18 @@ export function CyberBackgroundCanvas({
             else ctx.lineTo(px, py)
           })
           ctx.strokeStyle = col
-          ctx.globalAlpha = 0.2
-          ctx.lineWidth = preview ? 1.1 : 1.5
+          ctx.globalAlpha = preview ? 0.45 : 0.28
+          ctx.lineWidth = preview ? 1.4 : 1.6
           ctx.stroke()
 
           // Glowing solder vias at endpoints
           const [sx, sy] = tr.pts[0]
           const [ex, ey] = tr.pts[tr.pts.length - 1]
           ctx.fillStyle = col
-          ctx.globalAlpha = 0.45
+          ctx.globalAlpha = preview ? 0.7 : 0.55
           ctx.beginPath()
-          ctx.arc(sx, sy, preview ? 2 : 3, 0, Math.PI * 2)
-          ctx.arc(ex, ey, preview ? 2 : 3, 0, Math.PI * 2)
+          ctx.arc(sx, sy, preview ? 2.4 : 3.2, 0, Math.PI * 2)
+          ctx.arc(ex, ey, preview ? 2.4 : 3.2, 0, Math.PI * 2)
           ctx.fill()
 
           // Smoothly zipping data pulse along the segmented path
@@ -550,37 +577,38 @@ export function CyberBackgroundCanvas({
       }
 
       // -----------------------------------------------------------------
-      // 7. wave_lattice — 3D Undulating Holographic Sine-Surface Terrain
+      // 7. wave_lattice — Edge-to-Edge 3D Undulating Holographic Sine Ocean
       // -----------------------------------------------------------------
       else if (bgKey === 'wave_lattice') {
         ctx.fillStyle = pal.bg
         ctx.fillRect(0, 0, width, height)
 
-        const rows = preview ? 12 : 22
-        const cols = preview ? 18 : 34
-        const cx = width * 0.5
+        const rows = preview ? 14 : 26
+        const cols = preview ? 32 : 72
 
         for (let r = 0; r < rows; r++) {
           const depth = (r + 1) / rows // 0 (far) -> 1 (near)
-          const persp = 0.35 + depth * 0.95
-          const baseY = height * 0.24 + Math.pow(depth, 1.35) * (height * 0.72)
+          const persp = 0.36 + depth * 0.94
+          const baseY = height * 0.12 + Math.pow(depth, 1.24) * (height * 0.94)
 
           ctx.beginPath()
           for (let c = 0; c <= cols; c++) {
-            const u = c / cols - 0.5
-            const x = cx + u * width * 1.15 * persp
+            const frac = c / cols
+            const x = -12 + frac * (width + 24)
+            const worldX = (frac - 0.5) / persp
             const elev =
-              (Math.sin(u * 10 + t * 1.3 + r * 0.45) * 0.6 +
-                Math.cos(u * 18 - t * 0.9 + r * 0.7) * 0.4) *
-              (height * 0.055) *
-              depth
+              (Math.sin(worldX * 8.5 + t * 1.25 + r * 0.42) * 0.58 +
+                Math.cos(worldX * 14.5 - t * 0.85 + r * 0.68) * 0.42) *
+              (height * 0.068) *
+              (0.32 + depth * 0.82)
             const y = baseY - elev
             if (c === 0) ctx.moveTo(x, y)
             else ctx.lineTo(x, y)
           }
-          ctx.strokeStyle = r % 3 === 0 ? pal.secondary : pal.accent
-          ctx.globalAlpha = 0.1 + depth * 0.48
-          ctx.lineWidth = 0.9 + depth * 1.1
+          ctx.strokeStyle =
+            r % 5 === 0 ? pal.gold : r % 2 === 0 ? pal.accent : pal.secondary
+          ctx.globalAlpha = 0.14 + depth * 0.54
+          ctx.lineWidth = 0.9 + depth * 1.15
           ctx.stroke()
         }
         ctx.globalAlpha = 1
@@ -724,34 +752,113 @@ export function CyberBackgroundCanvas({
       }
 
       // -----------------------------------------------------------------
-      // 11. lissajous_loom — Harmonic Oscillator Neon Ribbons
+      // 11. cyber_topo — Live Marching-Squares Holographic Lidar Contours
       // -----------------------------------------------------------------
-      else if (bgKey === 'lissajous_loom') {
+      else if (bgKey === 'cyber_topo') {
         ctx.fillStyle = pal.bg
         ctx.fillRect(0, 0, width, height)
 
-        const cx = width * 0.5
-        const cy = height * 0.5
-        const rx = width * (preview ? 0.4 : 0.36)
-        const ry = height * (preview ? 0.38 : 0.36)
-        const curves = [
-          { a: 3, b: 2, phase: t * 0.45, color: pal.accent },
-          { a: 5, b: 4, phase: -t * 0.32 + 1.2, color: pal.secondary },
-          { a: 4, b: 3, phase: t * 0.25 + 2.4, color: pal.gold },
-        ]
-        const steps = preview ? 140 : 260
-        for (const cv of curves) {
-          ctx.beginPath()
-          for (let i = 0; i <= steps; i++) {
-            const u = (i / steps) * Math.PI * 2
-            const x = cx + Math.sin(cv.a * u + cv.phase) * rx
-            const y = cy + Math.sin(cv.b * u) * ry
-            if (i === 0) ctx.moveTo(x, y)
-            else ctx.lineTo(x, y)
+        const cell = preview ? 12 : 24
+        const cols = Math.ceil(width / cell) + 1
+        const rows = Math.ceil(height / cell) + 1
+        const field = new Float32Array(cols * rows)
+        const scale = preview ? 0.022 : 0.0085
+        const t1 = t * 0.38
+        const t2 = t * 0.27
+
+        for (let j = 0; j < rows; j++) {
+          const y = j * cell * scale
+          const rowOff = j * cols
+          for (let i = 0; i < cols; i++) {
+            const x = i * cell * scale
+            field[rowOff + i] =
+              Math.sin(x * 1.35 + t1) * Math.cos(y * 1.25 - t2) +
+              0.55 * Math.sin((x + y) * 1.1 - t1 * 0.8) +
+              0.4 * Math.cos(Math.hypot(x - 3.2, y - 2.1) * 1.6 - t2 * 1.4)
           }
-          ctx.strokeStyle = cv.color
-          ctx.globalAlpha = 0.42
-          ctx.lineWidth = preview ? 1.2 : 1.6
+        }
+
+        const levels = [-1.15, -0.75, -0.35, 0.05, 0.45, 0.85, 1.25]
+        const lerp = (a: number, b: number, th: number) =>
+          Math.abs(b - a) < 1e-5 ? 0.5 : (th - a) / (b - a)
+
+        for (let li = 0; li < levels.length; li++) {
+          const th = levels[li]
+          ctx.beginPath()
+          for (let j = 0; j < rows - 1; j++) {
+            const r0 = j * cols
+            const r1 = (j + 1) * cols
+            const y0 = j * cell
+            const y1 = y0 + cell
+            for (let i = 0; i < cols - 1; i++) {
+              const v0 = field[r0 + i]
+              const v1 = field[r0 + i + 1]
+              const v2 = field[r1 + i + 1]
+              const v3 = field[r1 + i]
+
+              const idx =
+                (v0 > th ? 8 : 0) |
+                (v1 > th ? 4 : 0) |
+                (v2 > th ? 2 : 0) |
+                (v3 > th ? 1 : 0)
+              if (idx === 0 || idx === 15) continue
+
+              const x0 = i * cell
+              const x1 = x0 + cell
+              const top: [number, number] = [x0 + lerp(v0, v1, th) * cell, y0]
+              const right: [number, number] = [x1, y0 + lerp(v1, v2, th) * cell]
+              const bottom: [number, number] = [x0 + lerp(v3, v2, th) * cell, y1]
+              const left: [number, number] = [x0, y0 + lerp(v0, v3, th) * cell]
+
+              const seg = (a: [number, number], b: [number, number]) => {
+                ctx.moveTo(a[0], a[1])
+                ctx.lineTo(b[0], b[1])
+              }
+
+              switch (idx) {
+                case 1:
+                case 14:
+                  seg(left, bottom)
+                  break
+                case 2:
+                case 13:
+                  seg(bottom, right)
+                  break
+                case 3:
+                case 12:
+                  seg(left, right)
+                  break
+                case 4:
+                case 11:
+                  seg(top, right)
+                  break
+                case 5:
+                  seg(left, top)
+                  seg(bottom, right)
+                  break
+                case 6:
+                case 9:
+                  seg(top, bottom)
+                  break
+                case 7:
+                case 8:
+                  seg(left, top)
+                  break
+                case 10:
+                  seg(top, right)
+                  seg(left, bottom)
+                  break
+              }
+            }
+          }
+          const isPeak = li === levels.length - 1 || li === 0
+          ctx.strokeStyle = isPeak
+            ? pal.gold
+            : li % 2 === 0
+              ? pal.accent
+              : pal.secondary
+          ctx.globalAlpha = isPeak ? 0.62 : 0.24 + (li / levels.length) * 0.34
+          ctx.lineWidth = isPeak ? 1.7 : 1.15
           ctx.stroke()
         }
         ctx.globalAlpha = 1
