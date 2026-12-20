@@ -10161,6 +10161,8 @@ html[data-motion-paused='true'] .bg-preview-stage > div {
 /* Temporary /bgtest Full-Screen Background Showcase */
 .bgtest-root {
   position: relative;
+  z-index: 1;
+  isolation: isolate;
   min-block-size: 100dvh;
   display: flex;
   flex-direction: column;
@@ -10168,7 +10170,13 @@ html[data-motion-paused='true'] .bg-preview-stage > div {
   padding: 1rem;
 }
 
+.bgtest-root .cyber-bg-stage {
+  z-index: 0;
+}
+
 .bgtest-dock {
+  position: relative;
+  z-index: 10;
   max-inline-size: 62rem;
   inline-size: 100%;
   margin-inline: auto;
