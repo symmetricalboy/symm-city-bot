@@ -3,6 +3,9 @@ import type {
   AnomalyKey,
   AppThemeDef,
   BootstrapPayload,
+  BuildCityState,
+  BuildRaidResult,
+  BuildStatePayload,
   CitizenTitleDef,
   CitizenTitlesPayload,
   ClickerBootstrapPayload,
@@ -722,6 +725,116 @@ export const quizApi = {
           question_id: questionId ?? null,
         }),
       }),
+}
+
+export const buildApi = {
+  state: () => requestJson<BuildStatePayload>('/api/build/state'),
+
+  rename: (cityName: string) =>
+    requestJson<{ ok: boolean; city_name: string }>('/api/build/rename', {
+      method: 'POST',
+      body: JSON.stringify({ city_name: cityName }),
+    }),
+
+  construct: (r: number, c: number, buildingKey: string) =>
+    requestJson<{
+      ok: boolean
+      cost_cxp: number
+      cost_alloy: number
+      state: BuildStatePayload
+    }>('/api/build/construct', {
+      method: 'POST',
+      body: JSON.stringify({ r, c, building_key: buildingKey }),
+    }),
+
+  upgrade: (r: number, c: number) =>
+    requestJson<{ ok: boolean; new_level: number; state: BuildStatePayload }>(
+      '/api/build/upgrade',
+      {
+        method: 'POST',
+        body: JSON.stringify({ r, c }),
+      },
+    ),
+
+  move: (fromR: number, fromC: number, toR: number, toC: number) =>
+    requestJson<{ ok: boolean; state: BuildStatePayload }>('/api/build/move', {
+      method: 'POST',
+      body: JSON.stringify({
+        from_r: fromR,
+        from_c: fromC,
+        to_r: toR,
+        to_c: toC,
+      }),
+    }),
+
+  demolish: (r: number, c: number) =>
+    requestJson<{
+      ok: boolean
+      refund_alloy: number
+      state: BuildStatePayload
+    }>('/api/build/demolish', {
+      method: 'POST',
+      body: JSON.stringify({ r, c }),
+    }),
+
+  harvest: () =>
+    requestJson<{
+      ok: boolean
+      harvested_cxp: number
+      state: BuildStatePayload
+    }>('/api/build/harvest', { method: 'POST' }),
+
+  train: (unitKey: 'scout' | 'emp' | 'siege', count = 1) =>
+    requestJson<{
+      ok: boolean
+      trained: number
+      unit_key: string
+      state: BuildStatePayload
+    }>('/api/build/train', {
+      method: 'POST',
+      body: JSON.stringify({ unit_key: unitKey, count }),
+    }),
+
+  shield: () =>
+    requestJson<{
+      ok: boolean
+      shield_hours: number
+      state: BuildStatePayload
+    }>('/api/build/shield', { method: 'POST' }),
+
+  raid: (targetUserId: number) =>
+    requestJson<{
+      ok: boolean
+      defender_name: string
+      result: BuildRaidResult
+      state: BuildStatePayload
+    }>('/api/build/raid', {
+      method: 'POST',
+      body: JSON.stringify({ target_user_id: targetUserId }),
+    }),
+
+  scout: (targetUserId: number) =>
+    requestJson<{ display_name: string; city: BuildCityState }>(
+      `/api/build/scout/${targetUserId}`,
+    ),
+
+  buyTech: (techKey: string) =>
+    requestJson<{ ok: boolean; new_level: number; state: BuildStatePayload }>(
+      '/api/build/tech',
+      {
+        method: 'POST',
+        body: JSON.stringify({ tech_key: techKey }),
+      },
+    ),
+
+  selectCosmetic: (kind: 'biome' | 'core', itemKey: string) =>
+    requestJson<{ ok: boolean; purchased: boolean; state: BuildStatePayload }>(
+      '/api/build/cosmetic',
+      {
+        method: 'POST',
+        body: JSON.stringify({ kind, item_key: itemKey }),
+      },
+    ),
 }
 
 export const memoryApi = {

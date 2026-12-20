@@ -9,6 +9,10 @@ import {
   getTelegramInitData,
   triadApi,
 } from './api'
+import {
+  BuildGameView,
+  type BuildSubTab,
+} from './components/BuildGameView'
 import { CitizenDirectoryView } from './components/CitizenDirectoryView'
 import {
   ClickerGameView,
@@ -101,6 +105,7 @@ type AppView =
   | 'memories'
   | 'profile'
   | 'triad'
+  | 'build'
   | 'quiz'
   | 'slots'
   | 'clicker'
@@ -141,6 +146,7 @@ const VIEW_DEPTH: Record<AppView, number> = {
   memories: 1,
   profile: 1,
   triad: 2,
+  build: 2,
   quiz: 2,
   slots: 2,
   clicker: 2,
@@ -219,6 +225,7 @@ function getInitialAppView(): AppView {
     return 'slots'
   }
   if (sp === 'clicker' || sp === 'click' || sp === 'button') return 'clicker'
+  if (sp === 'build' || sp === 'city' || sp === 'rts') return 'build'
   if (
     sp === 'quiz' ||
     sp === 'quizshow' ||
@@ -334,6 +341,7 @@ export function App() {
     'packs',
   )
   const [quizTab, setQuizTab] = useState<QuizTab>('stage')
+  const [buildTab, setBuildTab] = useState<BuildSubTab>('city')
   const [slotsTab, setSlotsTab] = useState<SlotsSubTab>('play')
   const [clickerTab, setClickerTab] = useState<ClickerSubTab>('play')
   const [stealTab, setStealTab] = useState<StealSubTab>('heist')
@@ -480,6 +488,7 @@ export function App() {
     }
     const parent: AppView =
       cur === 'triad' ||
+      cur === 'build' ||
       cur === 'quiz' ||
       cur === 'slots' ||
       cur === 'clicker' ||
@@ -530,6 +539,7 @@ export function App() {
         'memories',
         'profile',
         'triad',
+        'build',
         'quiz',
         'slots',
         'clicker',
@@ -610,11 +620,12 @@ export function App() {
       stats: 'CXP Statistics | symm.city',
       memories: 'Memory Library | symm.city',
       profile: 'Citizen Profiles | symm.city',
-      triad: 'Symm Triad | symm.city',
-      quiz: 'Quiz Show | symm.city',
-      slots: 'Symm Slots | symm.city',
-      clicker: 'CXP Clicker | symm.city',
-      steal: 'CXP Heists | symm.city',
+      triad: 'Triad | symm.city',
+      build: 'Build | symm.city',
+      quiz: 'Quiz | symm.city',
+      slots: 'Slots | symm.city',
+      clicker: 'Clicker | symm.city',
+      steal: 'Heist | symm.city',
     }
     document.title = titles[appView]
   }, [appView])
@@ -1414,6 +1425,7 @@ export function App() {
 
   const isGameSubApp =
     appView === 'triad' ||
+    appView === 'build' ||
     appView === 'quiz' ||
     appView === 'slots' ||
     appView === 'clicker' ||
@@ -1434,11 +1446,12 @@ export function App() {
       title: viewingProfileDetail ? 'Citizen Profile' : 'Citizen Profiles',
       icon: 'profile',
     },
-    triad: { title: 'Symm Triad', icon: 'triad' },
-    quiz: { title: 'Quiz Show', icon: 'quiz' },
-    slots: { title: 'Symm Slots', icon: 'slots' },
-    clicker: { title: 'CXP Clicker', icon: 'clicker' },
-    steal: { title: 'CXP Heists', icon: 'steal' },
+    triad: { title: 'Triad', icon: 'triad' },
+    build: { title: 'Build', icon: 'build' },
+    quiz: { title: 'Quiz', icon: 'quiz' },
+    slots: { title: 'Slots', icon: 'slots' },
+    clicker: { title: 'Clicker', icon: 'clicker' },
+    steal: { title: 'Heist', icon: 'steal' },
   }
   const { title: headerTitle } = headerMetaMap[appView]
 
@@ -1717,7 +1730,50 @@ export function App() {
                           onSelect: () => setStealTab('ranks'),
                         },
                       ]
-                    : []
+                    : appView === 'build'
+                      ? [
+                          {
+                            key: 'city',
+                            id: 'build-tab-city',
+                            icon: 'build',
+                            label: 'City',
+                            active: buildTab === 'city',
+                            onSelect: () => setBuildTab('city'),
+                          },
+                          {
+                            key: 'raids',
+                            id: 'build-tab-raids',
+                            icon: 'crossed-swords',
+                            label: 'Raids',
+                            active: buildTab === 'raids',
+                            onSelect: () => setBuildTab('raids'),
+                          },
+                          {
+                            key: 'upgrades',
+                            id: 'build-tab-upgrades',
+                            icon: 'bolt',
+                            label: 'Upgrades',
+                            active: buildTab === 'upgrades',
+                            onSelect: () => setBuildTab('upgrades'),
+                          },
+                          {
+                            key: 'style',
+                            id: 'build-tab-style',
+                            icon: 'palette',
+                            label: 'Style',
+                            active: buildTab === 'style',
+                            onSelect: () => setBuildTab('style'),
+                          },
+                          {
+                            key: 'ranks',
+                            id: 'build-tab-ranks',
+                            icon: 'trophy',
+                            label: 'Ranks',
+                            active: buildTab === 'ranks',
+                            onSelect: () => setBuildTab('ranks'),
+                          },
+                        ]
+                      : []
     : []
 
   const hasSubAppTabBar = subAppTabItems.length > 0
@@ -1728,7 +1784,8 @@ export function App() {
       : appView === 'quiz' ||
           appView === 'profile' ||
           appView === 'stats' ||
-          appView === 'triad'
+          appView === 'triad' ||
+          appView === 'build'
         ? 'medium'
         : 'compact'
 
@@ -2242,51 +2299,9 @@ export function App() {
               </div>
             )}
 
-            {/* ================= GAMES & ACTIVITIES MENU (5 CLEAN ACTION CARDS) ================= */}
+            {/* ================= GAMES MENU (6 CLEAN ACTION CARDS: SLOTS, BUILD, TRIAD, CLICKER, HEIST, QUIZ) ================= */}
             {appView === 'games' && (
               <div className="menu-card-grid cyber-view-enter">
-                <button
-                  type="button"
-                  className="menu-action-card cyber-bracket-card"
-                  style={
-                    { '--menu-card-accent': '#22d3ee' } as React.CSSProperties
-                  }
-                  onClick={() => {
-                    triggerHaptic('medium')
-                    setTriadTab('arena')
-                    navigateTo('triad')
-                  }}
-                >
-                  <span className="menu-card-icon-orb" aria-hidden="true">
-                    <CyberIcon name="triad" size={48} />
-                  </span>
-                  <span className="menu-card-title">Symm Triad</span>
-                  <span className="menu-card-arrow" aria-hidden="true">
-                    →
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  className="menu-action-card cyber-bracket-card"
-                  style={
-                    { '--menu-card-accent': '#fbbf24' } as React.CSSProperties
-                  }
-                  onClick={() => {
-                    triggerHaptic('medium')
-                    setQuizTab('stage')
-                    navigateTo('quiz')
-                  }}
-                >
-                  <span className="menu-card-icon-orb" aria-hidden="true">
-                    <CyberIcon name="quiz" size={48} />
-                  </span>
-                  <span className="menu-card-title">Quiz Show</span>
-                  <span className="menu-card-arrow" aria-hidden="true">
-                    →
-                  </span>
-                </button>
-
                 <button
                   type="button"
                   className="menu-action-card cyber-bracket-card"
@@ -2302,7 +2317,49 @@ export function App() {
                   <span className="menu-card-icon-orb" aria-hidden="true">
                     <CyberIcon name="slots" size={48} />
                   </span>
-                  <span className="menu-card-title">Symm Slots</span>
+                  <span className="menu-card-title">Slots</span>
+                  <span className="menu-card-arrow" aria-hidden="true">
+                    →
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className="menu-action-card cyber-bracket-card"
+                  style={
+                    { '--menu-card-accent': '#34d399' } as React.CSSProperties
+                  }
+                  onClick={() => {
+                    triggerHaptic('medium')
+                    setBuildTab('city')
+                    navigateTo('build')
+                  }}
+                >
+                  <span className="menu-card-icon-orb" aria-hidden="true">
+                    <CyberIcon name="build" size={48} />
+                  </span>
+                  <span className="menu-card-title">Build</span>
+                  <span className="menu-card-arrow" aria-hidden="true">
+                    →
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className="menu-action-card cyber-bracket-card"
+                  style={
+                    { '--menu-card-accent': '#22d3ee' } as React.CSSProperties
+                  }
+                  onClick={() => {
+                    triggerHaptic('medium')
+                    setTriadTab('arena')
+                    navigateTo('triad')
+                  }}
+                >
+                  <span className="menu-card-icon-orb" aria-hidden="true">
+                    <CyberIcon name="triad" size={48} />
+                  </span>
+                  <span className="menu-card-title">Triad</span>
                   <span className="menu-card-arrow" aria-hidden="true">
                     →
                   </span>
@@ -2323,7 +2380,7 @@ export function App() {
                   <span className="menu-card-icon-orb" aria-hidden="true">
                     <CyberIcon name="clicker" size={48} />
                   </span>
-                  <span className="menu-card-title">CXP Clicker</span>
+                  <span className="menu-card-title">Clicker</span>
                   <span className="menu-card-arrow" aria-hidden="true">
                     →
                   </span>
@@ -2344,12 +2401,44 @@ export function App() {
                   <span className="menu-card-icon-orb" aria-hidden="true">
                     <CyberIcon name="steal" size={48} />
                   </span>
-                  <span className="menu-card-title">CXP Heists</span>
+                  <span className="menu-card-title">Heist</span>
+                  <span className="menu-card-arrow" aria-hidden="true">
+                    →
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className="menu-action-card cyber-bracket-card"
+                  style={
+                    { '--menu-card-accent': '#fbbf24' } as React.CSSProperties
+                  }
+                  onClick={() => {
+                    triggerHaptic('medium')
+                    setQuizTab('stage')
+                    navigateTo('quiz')
+                  }}
+                >
+                  <span className="menu-card-icon-orb" aria-hidden="true">
+                    <CyberIcon name="quiz" size={48} />
+                  </span>
+                  <span className="menu-card-title">Quiz</span>
                   <span className="menu-card-arrow" aria-hidden="true">
                     →
                   </span>
                 </button>
               </div>
+            )}
+
+            {/* ================= SUB-APP: BUILD (RTS / CITY-BUILDER) ================= */}
+            {appView === 'build' && (
+              <BuildGameView
+                activePage={buildTab}
+                myUserId={myUserId}
+                onLiveCxpChange={handleLiveCxpChange}
+                onOpenProfile={(uid) => openUserProfile(uid, 'dossier')}
+                onShowToast={showToast}
+              />
             )}
 
             {/* ================= SUB-APP: QUIZ SHOW ================= */}

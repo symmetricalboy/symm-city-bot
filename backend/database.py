@@ -581,6 +581,54 @@ class Database:
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS unlocked_app_themes TEXT[] NOT NULL DEFAULT ARRAY['cyber_nexus']::TEXT[];
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS equipped_title VARCHAR(40);
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS unlocked_titles TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];
+
+                CREATE TABLE IF NOT EXISTS build_cities (
+                    user_id BIGINT PRIMARY KEY,
+                    city_name VARCHAR(48) NOT NULL DEFAULT 'Neon District',
+                    grid_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+                    alloy DOUBLE PRECISION NOT NULL DEFAULT 260,
+                    vault_cxp DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    last_tick_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    drones_json JSONB NOT NULL DEFAULT '{"scout": 2, "emp": 0, "siege": 0}'::jsonb,
+                    upgrades_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+                    equipped_biome VARCHAR(40) NOT NULL DEFAULT 'neon_asphalt',
+                    unlocked_biomes TEXT[] NOT NULL DEFAULT ARRAY['neon_asphalt']::TEXT[],
+                    equipped_core VARCHAR(40) NOT NULL DEFAULT 'emerald_crystal',
+                    unlocked_cores TEXT[] NOT NULL DEFAULT ARRAY['emerald_crystal']::TEXT[],
+                    shield_until TIMESTAMPTZ,
+                    last_raid_at TIMESTAMPTZ,
+                    raid_wins INTEGER NOT NULL DEFAULT 0,
+                    raid_losses INTEGER NOT NULL DEFAULT 0,
+                    defenses_won INTEGER NOT NULL DEFAULT 0,
+                    total_cxp_harvested BIGINT NOT NULL DEFAULT 0,
+                    total_cxp_looted BIGINT NOT NULL DEFAULT 0,
+                    prosperity_score INTEGER NOT NULL DEFAULT 0,
+                    symmetry_pct INTEGER NOT NULL DEFAULT 100,
+                    district_level INTEGER NOT NULL DEFAULT 1,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_build_cities_prosperity
+                    ON build_cities (prosperity_score DESC, total_cxp_harvested DESC);
+
+                CREATE TABLE IF NOT EXISTS build_raids (
+                    id BIGSERIAL PRIMARY KEY,
+                    attacker_id BIGINT NOT NULL,
+                    defender_id BIGINT NOT NULL,
+                    attacker_power INTEGER NOT NULL DEFAULT 0,
+                    defender_power INTEGER NOT NULL DEFAULT 0,
+                    attacker_won BOOLEAN NOT NULL DEFAULT FALSE,
+                    cxp_looted INTEGER NOT NULL DEFAULT 0,
+                    victory_bonus_cxp INTEGER NOT NULL DEFAULT 0,
+                    alloy_looted INTEGER NOT NULL DEFAULT 0,
+                    salvage_alloy INTEGER NOT NULL DEFAULT 0,
+                    drones_lost_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+                    waves_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_build_raids_participants
+                    ON build_raids (created_at DESC, attacker_id, defender_id);
                 """
             )
             await self._sync_triad_catalog(conn)
@@ -5993,6 +6041,59 @@ class Database:
                 ORDER BY s.pvp_wins DESC, s.story_wins DESC, s.cards_stolen DESC, unique_cards DESC, s.practice_wins DESC
                 LIMIT $1
                 """,
+                limit,
+            )
+            return [dict(r) for r in rows]
+
+    # =========================================================================
+    # BUILD (RTS / CITY-BUILDER) QUERIES
+    # =========================================================================
+
+    async def get_build_leaderboard(self, limit: int = 30) -> list[dict]:
+        if not self.pool:
+            return []
+        async with self.pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT b.user_id,
+                       COALESCE(u.display_name, u.username, 'Citizen ' || b.user_id::text) AS display_name,
+                       u.username,
+                       b.city_name,
+                       b.prosperity_score,
+                       b.district_level,
+                       b.symmetry_pct,
+                       b.raid_wins,
+                       b.defenses_won,
+                       b.total_cxp_harvested,
+                       b.equipped_biome,
+                       b.equipped_core,
+                       jsonb_array_length(b.grid_json) AS building_count
+                FROM build_cities b
+                LEFT JOIN users u ON u.user_id = b.user_id
+                ORDER BY b.prosperity_score DESC, b.total_cxp_harvested DESC, b.raid_wins DESC
+                LIMIT $1
+                """,
+                limit,
+            )
+            return [dict(r) for r in rows]
+
+    async def get_build_raid_logs(self, user_id: int, limit: int = 16) -> list[dict]:
+        if not self.pool:
+            return []
+        async with self.pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT r.*,
+                       COALESCE(ua.display_name, ua.username, 'Citizen ' || r.attacker_id::text) AS attacker_name,
+                       COALESCE(ud.display_name, ud.username, 'Citizen ' || r.defender_id::text) AS defender_name
+                FROM build_raids r
+                LEFT JOIN users ua ON ua.user_id = r.attacker_id
+                LEFT JOIN users ud ON ud.user_id = r.defender_id
+                WHERE r.attacker_id = $1 OR r.defender_id = $1
+                ORDER BY r.created_at DESC
+                LIMIT $2
+                """,
+                user_id,
                 limit,
             )
             return [dict(r) for r in rows]

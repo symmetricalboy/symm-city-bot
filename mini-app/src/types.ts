@@ -404,6 +404,7 @@ export type CxpCategoryKey =
   | 'trivia'
   | 'triad'
   | 'clicker'
+  | 'build'
   | 'curio'
   | 'achievement'
   | 'give'
@@ -1661,4 +1662,209 @@ export interface CxpActivityPayload {
   total_count: number
   category: string
   items: CxpActivityItem[]
+}
+
+// =========================================================================
+// BUILD (RTS / CITY-BUILDER) TYPES
+// =========================================================================
+
+export interface BuildBuildingDef {
+  key: string
+  name: string
+  category: 'power' | 'industry' | 'civic' | 'rts'
+  base_cxp_cost: number
+  base_alloy_cost: number
+  energy_delta: number
+  alloy_per_hr: number
+  cxp_per_hr: number
+  pop_delta: number
+  defense: number
+  drone_cap: number
+  symmetry_boost: number
+  synergy_with: string[]
+  accent: string
+  tagline: string
+}
+
+export interface BuildDroneUnitDef {
+  key: 'scout' | 'emp' | 'siege'
+  name: string
+  cxp_cost: number
+  alloy_cost: number
+  attack: number
+  emp_power: number
+  loot_bonus: number
+  accent: string
+  tagline: string
+}
+
+export interface BuildTechUpgradeDef {
+  key: string
+  name: string
+  max_level: number
+  base_cxp_cost: number
+  base_alloy_cost: number
+  effect_label: string
+  accent: string
+  current_level: number
+  next_cxp_cost: number
+  next_alloy_cost: number
+}
+
+export interface BuildBiomeDef {
+  key: string
+  name: string
+  cost_cxp: number
+  tier: string
+  bg: string
+  grid_line: string
+  accent: string
+  tagline: string
+}
+
+export interface BuildCoreSkinDef {
+  key: string
+  name: string
+  cost_cxp: number
+  tier: string
+  accent: string
+  glow: string
+  tagline: string
+}
+
+export interface BuildTile {
+  r: number
+  c: number
+  type: string
+  level: number
+  is_symmetric: boolean
+  synergy_hits: number
+  cxp_per_hr: number
+  alloy_per_hr: number
+  defense: number
+}
+
+export interface BuildCityState {
+  user_id: number
+  city_name: string
+  alloy: number
+  vault_cxp: number
+  equipped_biome: string
+  unlocked_biomes: string[]
+  equipped_core: string
+  unlocked_cores: string[]
+  shield_seconds_remaining: number
+  raid_cooldown_seconds: number
+  raid_wins: number
+  raid_losses: number
+  defenses_won: number
+  total_cxp_harvested: number
+  total_cxp_looted: number
+  upgrades: Record<string, number>
+  tiles: BuildTile[]
+  symmetry_pairs: number[][][]
+  symmetry_pct: number
+  symmetry_bonus_pct: number
+  energy_prod: number
+  energy_used: number
+  energy_net: number
+  efficiency_pct: number
+  population: number
+  cxp_per_hr: number
+  alloy_per_hr: number
+  vault_cap_cxp: number
+  alloy_cap: number
+  defense_power: number
+  attack_power: number
+  emp_power: number
+  drones: Record<'scout' | 'emp' | 'siege', number>
+  total_drones: number
+  drone_cap: number
+  prosperity_score: number
+  district_level: number
+  building_count: number
+  vault_shield_pct: number
+}
+
+export interface BuildRaidTarget {
+  user_id: number
+  display_name: string
+  username?: string | null
+  city_name: string
+  district_level: number
+  prosperity_score: number
+  defense_power: number
+  symmetry_pct: number
+  est_vault_cxp: number
+  est_alloy: number
+  equipped_biome: string
+  shield_seconds_remaining: number
+}
+
+export interface BuildRaidWave {
+  wave: number
+  title: string
+  detail: string
+}
+
+export interface BuildRaidResult {
+  attacker_won: boolean
+  attacker_power: number
+  defender_power: number
+  cxp_looted: number
+  victory_bonus_cxp: number
+  alloy_looted: number
+  salvage_alloy: number
+  drones_lost: Record<'scout' | 'emp' | 'siege', number>
+  waves: BuildRaidWave[]
+}
+
+export interface BuildRaidLog extends BuildRaidResult {
+  id: number
+  attacker_id: number
+  defender_id: number
+  attacker_name: string
+  defender_name: string
+  created_at: string
+}
+
+export interface BuildLeaderboardRow {
+  user_id: number
+  display_name: string
+  username?: string | null
+  city_name: string
+  prosperity_score: number
+  district_level: number
+  symmetry_pct: number
+  raid_wins: number
+  defenses_won: number
+  total_cxp_harvested: number
+  equipped_biome: string
+  equipped_core: string
+  building_count: number
+}
+
+export interface BuildStatePayload {
+  user: {
+    user_id: number
+    display_name: string
+    cxp: number
+  }
+  city: BuildCityState
+  catalog: {
+    grid_rows: number
+    grid_cols: number
+    max_building_level: number
+    categories: Array<{ key: string; label: string; accent: string }>
+    buildings: BuildBuildingDef[]
+    drones: BuildDroneUnitDef[]
+    tech_upgrades: BuildTechUpgradeDef[]
+    biomes: BuildBiomeDef[]
+    core_skins: BuildCoreSkinDef[]
+    peace_shield_cost_cxp: number
+    peace_shield_hours: number
+  }
+  raid_targets: BuildRaidTarget[]
+  raid_logs: BuildRaidLog[]
+  leaderboard: BuildLeaderboardRow[]
 }

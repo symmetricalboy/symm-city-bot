@@ -4,6 +4,7 @@ export type CyberIconName =
   // Nano Banana 3 raster emblems (/assets/*.webp)
   | 'city-crest'
   | 'games'
+  | 'build'
   | 'triad'
   | 'slots'
   | 'clicker'
@@ -109,6 +110,7 @@ export type CyberIconName =
 const RASTER_ASSET_MAP: Partial<Record<CyberIconName, string>> = {
   'city-crest': '/assets/icon-city-crest.webp',
   games: '/assets/icon-games.webp',
+  build: '/assets/icon-build.webp',
   triad: '/assets/icon-triad.webp',
   slots: '/assets/icon-slots.webp',
   clicker: '/assets/icon-clicker.webp',

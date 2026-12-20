@@ -15,6 +15,7 @@ const FILTER_CATEGORIES: Array<'all' | CxpCategoryKey> = [
   'ai_chat',
   'reaction',
   'gamble',
+  'build',
   'triad',
   'clicker',
   'steal',

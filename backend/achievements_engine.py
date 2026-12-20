@@ -40,6 +40,7 @@ ACHIEVEMENT_CATEGORIES: list[dict[str, str]] = [
     {"key": "triad", "label": "Symm Triad", "icon": "🃏"},
     {"key": "slots", "label": "Symm Slots", "icon": "🎰"},
     {"key": "clicker", "label": "CXP Clicker", "icon": "🔘"},
+    {"key": "build", "label": "Build", "icon": "🏙️"},
     {"key": "steal", "label": "Steal & Traps", "icon": "🥷"},
     {"key": "trivia", "label": "Quiz Show", "icon": "🎙️"},
     {"key": "social", "label": "Gifts & Curios", "icon": "🎁"},
@@ -197,6 +198,20 @@ _RAW_ACHIEVEMENTS: list[tuple[str, str, str, str, str, str, int, int, str]] = [
     ("cmd_level_3", "commands", "Status Check", "📊", "bronze", "cmd_level", 3, 150, "Check /level stats 3 times."),
     ("cmd_civic_1", "commands", "Read the Manual", "📜", "bronze", "cmd_civic", 1, 150, "Run /help, /commands, or /rules."),
     ("cmd_ping_1", "commands", "Pong!", "🏓", "bronze", "cmd_ping", 1, 100, "Test the bot's reflexes with /ping."),
+
+    # =====================================================================
+    # 11. BUILD — NEON DISTRICT RTS & CITY-BUILDER (10)
+    # =====================================================================
+    ("build_buildings_8", "build", "District Founder", "🏙️", "bronze", "build_buildings", 8, 250, "Construct 8 buildings on your 6×6 Build grid."),
+    ("build_buildings_20", "build", "Skyline Architect", "🌆", "silver", "build_buildings", 20, 750, "Construct 20 buildings across your district."),
+    ("build_buildings_36", "build", "Full Megacity", "👑", "diamond", "build_buildings", 36, 3500, "Fill all 36 tiles of your Build grid!"),
+    ("build_sym_100", "build", "Bilateral Perfection", "⚖️", "silver", "build_sym_100", 1, 600, "Achieve 100% Bilateral Symmetry with at least 8 buildings."),
+    ("build_harvest_1k", "build", "City Treasurer", "💰", "bronze", "build_harvested", 1000, 300, "Harvest 1,000 total passive CXP from your City Vault."),
+    ("build_harvest_25k", "build", "Metropolis Magnate", "💎", "gold", "build_harvested", 25000, 2000, "Harvest 25,000 total passive CXP from your City Vault."),
+    ("build_raid_1", "build", "Drone Commander", "🚀", "bronze", "build_raid_wins", 1, 350, "Win your first tactical Drone Raid in Build."),
+    ("build_raid_10", "build", "Swarm Warlord", "⚔️", "gold", "build_raid_wins", 10, 1800, "Win 10 tactical Drone Raids in Build."),
+    ("build_def_3", "build", "Aegis Bastion", "🛡️", "silver", "build_defenses_won", 3, 900, "Repel 3 hostile Drone Raids against your district."),
+    ("build_style_3", "build", "Neon Urbanist", "🎨", "silver", "build_cosmetics", 3, 700, "Unlock 3 Grid Biomes or Nexus Core Skins in Build."),
 ]
 
 ACHIEVEMENTS_CATALOG: list[dict[str, Any]] = [
@@ -308,6 +323,24 @@ async def collect_user_achievement_metrics(conn, user_id: int) -> dict[str, int]
     st_st = await conn.fetchrow(
         "SELECT * FROM steal_user_state WHERE user_id = $1", user_id
     )
+
+    # Build (RTS / City-Builder)
+    bd_st = await conn.fetchrow(
+        "SELECT * FROM build_cities WHERE user_id = $1", user_id
+    )
+    bd_buildings = 0
+    bd_sym_100 = 0
+    bd_cosmetics = 0
+    if bd_st:
+        import json as _json
+        g_raw = bd_st.get("grid_json")
+        g_list = g_raw if isinstance(g_raw, list) else (_json.loads(g_raw) if isinstance(g_raw, str) else [])
+        bd_buildings = len(g_list)
+        if bd_buildings >= 8 and int(bd_st.get("symmetry_pct") or 0) >= 100:
+            bd_sym_100 = 1
+        b_un = [k for k in (bd_st.get("unlocked_biomes") or []) if k != "neon_asphalt"]
+        c_un = [k for k in (bd_st.get("unlocked_cores") or []) if k != "emerald_crystal"]
+        bd_cosmetics = len(set(b_un)) + len(set(c_un))
     steal_maxed = 0
     half_owned_or_used = 0
     if st_st:
@@ -437,6 +470,13 @@ async def collect_user_achievement_metrics(conn, user_id: int) -> dict[str, int]
         "cmd_level": cnt_map.get("cmd_level", 0),
         "cmd_civic": cnt_map.get("cmd_civic", 0),
         "cmd_ping": cnt_map.get("cmd_ping", 0),
+        # Build
+        "build_buildings": bd_buildings,
+        "build_sym_100": bd_sym_100,
+        "build_harvested": int(bd_st["total_cxp_harvested"]) if bd_st else 0,
+        "build_raid_wins": int(bd_st["raid_wins"]) if bd_st else 0,
+        "build_defenses_won": int(bd_st["defenses_won"]) if bd_st else 0,
+        "build_cosmetics": bd_cosmetics,
     }
 
 
