@@ -420,132 +420,71 @@ export function CyberBackgroundCanvas({
       }
 
       // -----------------------------------------------------------------
-      // 5. synth_sunset — Silky-Smooth Colorway-Adaptive Outrun Horizon
+      // 5. quantum_tunnel — Infinite Twisting 3D Wireframe Wormhole
       // -----------------------------------------------------------------
-      else if (bgKey === 'synth_sunset') {
+      else if (bgKey === 'quantum_tunnel') {
         ctx.fillStyle = pal.bg
         ctx.fillRect(0, 0, width, height)
 
         const cx = width * 0.5
-        const horizonY = height * 0.56
-        const sunR = Math.min(width, height) * (preview ? 0.31 : 0.21)
-        const sunCy = horizonY - sunR * 0.22
-
-        // Sky horizon glow
-        const skyGlow = ctx.createRadialGradient(
-          cx,
-          horizonY,
-          sunR * 0.2,
-          cx,
-          horizonY,
-          width * 0.65,
-        )
-        skyGlow.addColorStop(0, hexToRgba(pal.accent, 0.32))
-        skyGlow.addColorStop(0.5, hexToRgba(pal.secondary, 0.14))
-        skyGlow.addColorStop(1, 'transparent')
-        ctx.fillStyle = skyGlow
-        ctx.fillRect(0, 0, width, horizonY)
-
-        // Smooth sliced vector sun (continuous phase² interpolation — zero stutter!)
-        ctx.save()
-        ctx.beginPath()
-        ctx.arc(cx, sunCy, sunR, 0, Math.PI * 2)
-        ctx.clip()
-
-        const sunGrad = ctx.createLinearGradient(
-          cx,
-          sunCy - sunR,
-          cx,
-          sunCy + sunR,
-        )
-        sunGrad.addColorStop(0, pal.gold)
-        sunGrad.addColorStop(0.55, pal.accent)
-        sunGrad.addColorStop(1, pal.secondary)
-        ctx.fillStyle = sunGrad
-        ctx.fillRect(cx - sunR, sunCy - sunR, sunR * 2, sunR * 2)
-
-        // Smooth continuous scan-slices gliding downward cleanly
-        ctx.fillStyle = pal.bg
-        const sliceCount = 7
-        const sliceOffset = (t * 0.42) % 1
-        for (let k = 0; k < sliceCount; k++) {
-          const p = (k + sliceOffset) / sliceCount // smoothly 0 -> 1
-          const y = sunCy - sunR * 0.05 + p * p * (sunR * 1.12)
-          const h = Math.max(0.5, p * p * (sunR * 0.13))
-          ctx.fillRect(cx - sunR, y, sunR * 2, h)
-        }
-        ctx.restore()
-
-        // Twin flanking wireframe mountain silhouettes
-        ctx.beginPath()
-        const mSteps = preview ? 24 : 56
-        for (let i = 0; i <= mSteps; i++) {
-          const u = i / mSteps
-          const x = u * width
-          const flank = Math.pow(Math.abs(u - 0.5) * 2, 1.6)
-          const h =
-            (Math.abs(Math.sin(u * 13 + 0.6)) * 0.6 +
-              Math.abs(Math.sin(u * 27 - 1.1)) * 0.4) *
-            height *
-            0.14 *
-            flank
-          const y = horizonY - h
-          if (i === 0) ctx.moveTo(x, y)
-          else ctx.lineTo(x, y)
-        }
-        ctx.lineTo(width, horizonY)
-        ctx.lineTo(0, horizonY)
-        ctx.closePath()
-        ctx.fillStyle = pal.bg
-        ctx.fill()
-        ctx.strokeStyle = pal.secondary
-        ctx.globalAlpha = 0.65
-        ctx.lineWidth = 1.4
-        ctx.stroke()
-        ctx.globalAlpha = 1
-
-        // Crisp scrolling 3D laser grid below horizon
-        ctx.save()
-        ctx.beginPath()
-        ctx.rect(0, horizonY, width, height - horizonY)
-        ctx.clip()
-        ctx.fillStyle = pal.bg
-        ctx.fillRect(0, horizonY, width, height - horizonY)
-
-        // Glowing horizon line
-        ctx.strokeStyle = pal.accent
-        ctx.globalAlpha = 0.85
-        ctx.lineWidth = 1.8
-        ctx.beginPath()
-        ctx.moveTo(0, horizonY)
-        ctx.lineTo(width, horizonY)
-        ctx.stroke()
-
-        const vCols = preview ? 10 : 20
-        ctx.strokeStyle = pal.accent
-        for (let i = -vCols; i <= vCols; i++) {
-          ctx.beginPath()
-          ctx.moveTo(cx + i * 7, horizonY)
-          ctx.lineTo(cx + i * (width / (vCols * 0.5)), height)
-          ctx.globalAlpha = 0.34
-          ctx.lineWidth = 1.1
-          ctx.stroke()
-        }
-
-        const rows = preview ? 9 : 16
+        const cy = height * 0.5
+        const maxR = Math.hypot(cx, cy) * 1.15
+        const sides = 8
+        const ringCount = preview ? 12 : 20
         const spd = (t * 0.42) % 1
-        for (let j = 0; j < rows; j++) {
-          const f = (j + spd) / rows
-          const y = horizonY + f * f * (height - horizonY)
+
+        // Subtle vanishing-point glow
+        const coreGlow = ctx.createRadialGradient(cx, cy, 2, cx, cy, maxR * 0.42)
+        coreGlow.addColorStop(0, hexToRgba(pal.accent, 0.34))
+        coreGlow.addColorStop(0.5, hexToRgba(pal.secondary, 0.12))
+        coreGlow.addColorStop(1, 'transparent')
+        ctx.fillStyle = coreGlow
+        ctx.fillRect(0, 0, width, height)
+
+        const rings: Array<Array<[number, number]>> = []
+
+        for (let k = 0; k < ringCount; k++) {
+          const frac = (k + spd) / ringCount // smoothly 0 (far) -> 1 (near)
+          const depth = Math.pow(frac, 2.2)
+          const rad = 6 + depth * maxR
+          const twist = Math.sin(t * 0.55 - frac * 3.4) * 0.48 + t * 0.12
+          const wobbleX = Math.sin(t * 0.7 - frac * 2.5) * (width * 0.04) * (1 - frac)
+          const wobbleY = Math.cos(t * 0.6 - frac * 2.5) * (height * 0.04) * (1 - frac)
+
+          const pts: Array<[number, number]> = []
           ctx.beginPath()
-          ctx.moveTo(0, y)
-          ctx.lineTo(width, y)
-          ctx.strokeStyle = j % 2 === 0 ? pal.accent : pal.secondary
-          ctx.globalAlpha = 0.14 + f * f * 0.5
-          ctx.lineWidth = 1.15
+          for (let s = 0; s < sides; s++) {
+            const ang = twist + (Math.PI * 2 * s) / sides
+            const px = cx + wobbleX + Math.cos(ang) * rad
+            const py = cy + wobbleY + Math.sin(ang) * rad
+            pts.push([px, py])
+            if (s === 0) ctx.moveTo(px, py)
+            else ctx.lineTo(px, py)
+          }
+          ctx.closePath()
+          rings.push(pts)
+
+          ctx.strokeStyle = k % 3 === 0 ? pal.gold : k % 2 === 0 ? pal.accent : pal.secondary
+          ctx.globalAlpha = Math.min(0.85, 0.08 + depth * 0.78)
+          ctx.lineWidth = 0.8 + depth * 1.8
           ctx.stroke()
         }
-        ctx.restore()
+
+        // Longitudinal tunnel ribs connecting consecutive rings
+        ctx.strokeStyle = pal.accent
+        for (let k = 0; k < rings.length - 1; k++) {
+          const a = rings[k]
+          const b = rings[k + 1]
+          const frac = (k + spd) / ringCount
+          ctx.globalAlpha = 0.06 + frac * frac * 0.34
+          ctx.lineWidth = 0.7 + frac * 1.0
+          ctx.beginPath()
+          for (let s = 0; s < sides; s++) {
+            ctx.moveTo(a[s][0], a[s][1])
+            ctx.lineTo(b[s][0], b[s][1])
+          }
+          ctx.stroke()
+        }
         ctx.globalAlpha = 1
       }
 

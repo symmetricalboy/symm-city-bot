@@ -377,9 +377,9 @@ export const DEFAULT_APP_BACKGROUNDS: AppBackgroundDef[] = [
     accent: '#22d3ee',
   },
   {
-    key: 'synth_sunset',
-    name: 'Outrun Horizon',
-    tagline: 'Smooth sliced vector sun over a scrolling 3D laser grid.',
+    key: 'quantum_tunnel',
+    name: 'Quantum Tunnel',
+    tagline: 'Infinite twisting 3D wireframe wormhole pulsing with neon depth.',
     cost_cxp: 2800,
     tier: 'rare',
     accent: '#f472b6',
