@@ -28,7 +28,7 @@ from group_announcer import (
 )
 from handlers.cxp import calculate_level
 from oidc_auth_api import WEB_SESSION_PREFIX, verify_web_session_token
-from themes_catalog import APP_THEMES_CATALOG
+from themes_catalog import APP_BACKGROUNDS_CATALOG, APP_THEMES_CATALOG
 from triad_catalog import (
     ALL_CARDS_LIST,
     CARDS_BY_KEY,
@@ -836,6 +836,7 @@ async def triad_bootstrap(auth_user: dict = Depends(get_authenticated_user)):
     leaderboard = await db.get_triad_leaderboard(limit=20)
     story_chapters = await db.get_triad_story_state(uid)
     theme_state = await db.get_user_app_themes(uid)
+    bg_state = await db.get_user_app_backgrounds(uid)
     _, _, _, bot_uname = await _get_bot_and_group()
 
     if init_res.get("just_granted_starter"):
@@ -852,6 +853,9 @@ async def triad_bootstrap(auth_user: dict = Depends(get_authenticated_user)):
         "app_themes": APP_THEMES_CATALOG,
         "equipped_app_theme": theme_state["equipped_app_theme"],
         "unlocked_app_themes": theme_state["unlocked_app_themes"],
+        "app_backgrounds": APP_BACKGROUNDS_CATALOG,
+        "equipped_app_bg": bg_state["equipped_app_bg"],
+        "unlocked_app_bgs": bg_state["unlocked_app_bgs"],
         "story_chapters": story_chapters,
         "scrap_values": SCRAP_CXP_BY_RARITY,
         "profile": {

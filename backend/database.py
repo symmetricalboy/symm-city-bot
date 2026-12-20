@@ -579,6 +579,8 @@ class Database:
 
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS equipped_app_theme VARCHAR(40) NOT NULL DEFAULT 'cyber_nexus';
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS unlocked_app_themes TEXT[] NOT NULL DEFAULT ARRAY['cyber_nexus']::TEXT[];
+                ALTER TABLE users ADD COLUMN IF NOT EXISTS equipped_app_bg VARCHAR(40) NOT NULL DEFAULT 'cyber_skyline';
+                ALTER TABLE users ADD COLUMN IF NOT EXISTS unlocked_app_bgs TEXT[] NOT NULL DEFAULT ARRAY['cyber_skyline']::TEXT[];
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS equipped_title VARCHAR(40);
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS unlocked_titles TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];
 
@@ -2601,6 +2603,130 @@ class Database:
                     "new_cxp": new_cxp,
                     "equipped_app_theme": theme_key,
                     "unlocked_app_themes": unlocked,
+                }
+
+    async def get_user_app_backgrounds(self, user_id: int) -> dict:
+        if not self.pool:
+            return {
+                "equipped_app_bg": "cyber_skyline",
+                "unlocked_app_bgs": ["cyber_skyline"],
+                "cxp": 0,
+            }
+        async with self.pool.acquire() as conn:
+            await conn.execute(
+                "INSERT INTO users (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+                int(user_id),
+            )
+            row = await conn.fetchrow(
+                """
+                SELECT COALESCE(cxp, 0) AS cxp,
+                       COALESCE(equipped_app_bg, 'cyber_skyline') AS equipped_app_bg,
+                       COALESCE(unlocked_app_bgs, ARRAY['cyber_skyline']::TEXT[]) AS unlocked_app_bgs
+                FROM users
+                WHERE user_id = $1
+                """,
+                int(user_id),
+            )
+            unlocked = list(row["unlocked_app_bgs"] or ["cyber_skyline"])
+            if "cyber_skyline" not in unlocked:
+                unlocked.insert(0, "cyber_skyline")
+            return {
+                "cxp": int(row["cxp"] or 0),
+                "equipped_app_bg": row["equipped_app_bg"] or "cyber_skyline",
+                "unlocked_app_bgs": unlocked,
+            }
+
+    async def select_user_app_background(
+        self,
+        user_id: int,
+        bg_key: str,
+        cost_cxp: int,
+    ) -> dict:
+        if not self.pool:
+            return {"ok": False, "reason": "db_unavailable"}
+        utc_date = datetime.now(timezone.utc).date()
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    "INSERT INTO users (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+                    int(user_id),
+                )
+                row = await conn.fetchrow(
+                    """
+                    SELECT COALESCE(cxp, 0) AS cxp,
+                           COALESCE(equipped_app_bg, 'cyber_skyline') AS equipped_app_bg,
+                           COALESCE(unlocked_app_bgs, ARRAY['cyber_skyline']::TEXT[]) AS unlocked_app_bgs
+                    FROM users
+                    WHERE user_id = $1
+                    FOR UPDATE
+                    """,
+                    int(user_id),
+                )
+                cur_cxp = int(row["cxp"] or 0)
+                unlocked = list(row["unlocked_app_bgs"] or ["cyber_skyline"])
+                if "cyber_skyline" not in unlocked:
+                    unlocked.insert(0, "cyber_skyline")
+
+                purchased = False
+                new_cxp = cur_cxp
+                if bg_key not in unlocked:
+                    if cost_cxp > 0 and cur_cxp < cost_cxp:
+                        return {
+                            "ok": False,
+                            "reason": "insufficient_cxp",
+                            "needed": cost_cxp,
+                            "cxp": cur_cxp,
+                        }
+                    if cost_cxp > 0:
+                        new_cxp = cur_cxp - cost_cxp
+                        await conn.execute(
+                            "UPDATE users SET cxp = $2 WHERE user_id = $1",
+                            int(user_id),
+                            new_cxp,
+                        )
+                        await conn.execute(
+                            """
+                            INSERT INTO user_daily_cxp (user_id, date, delta_cxp)
+                            VALUES ($1, $2, $3)
+                            ON CONFLICT (user_id, date)
+                            DO UPDATE SET delta_cxp = user_daily_cxp.delta_cxp + EXCLUDED.delta_cxp
+                            """,
+                            int(user_id),
+                            utc_date,
+                            -int(cost_cxp),
+                        )
+                        await conn.execute(
+                            """
+                            INSERT INTO cxp_history (user_id, delta_cxp, balance_after, category, sub_type, metadata)
+                            VALUES ($1, $2, $3, 'curio', 'app_bg_buy', $4::jsonb)
+                            """,
+                            int(user_id),
+                            -int(cost_cxp),
+                            new_cxp,
+                            json.dumps({"bg_key": bg_key}),
+                        )
+                    unlocked.append(bg_key)
+                    purchased = True
+
+                await conn.execute(
+                    """
+                    UPDATE users
+                    SET equipped_app_bg = $2,
+                        unlocked_app_bgs = $3
+                    WHERE user_id = $1
+                    """,
+                    int(user_id),
+                    bg_key,
+                    unlocked,
+                )
+                return {
+                    "ok": True,
+                    "purchased": purchased,
+                    "cost_cxp": int(cost_cxp) if purchased else 0,
+                    "old_cxp": cur_cxp,
+                    "new_cxp": new_cxp,
+                    "equipped_app_bg": bg_key,
+                    "unlocked_app_bgs": unlocked,
                 }
 
     async def get_user_titles(self, user_id: int) -> dict:

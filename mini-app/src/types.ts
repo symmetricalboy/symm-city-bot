@@ -371,6 +371,9 @@ export interface BootstrapPayload {
   app_themes?: AppThemeDef[]
   equipped_app_theme?: string
   unlocked_app_themes?: string[]
+  app_backgrounds?: AppBackgroundDef[]
+  equipped_app_bg?: string
+  unlocked_app_bgs?: string[]
   story_chapters?: TriadStoryChapter[]
   scrap_values: Record<string, number>
   profile: {
@@ -1295,6 +1298,8 @@ export interface UserProfilePayload {
     interests: string[]
     equipped_app_theme?: string
     equipped_app_theme_name?: string
+    equipped_app_bg?: string
+    equipped_app_bg_name?: string
     equipped_title?: string | null
     equipped_title_label?: string | null
     level_title?: string
@@ -1667,6 +1672,15 @@ export interface CxpActivityPayload {
 // =========================================================================
 // BUILD (RTS / CITY-BUILDER) TYPES
 // =========================================================================
+
+export interface AppBackgroundDef {
+  key: string
+  name: string
+  tagline: string
+  cost_cxp: number
+  tier: string
+  accent: string
+}
 
 export interface BuildBuildingDef {
   key: string

@@ -78,7 +78,10 @@ import {
   startTelegramOidcRedirectLogin,
 } from './webAuth'
 import {
+  applyAppBackgroundToDocument,
   applyAppThemeToDocument,
+  BG_STORAGE_KEY,
+  DEFAULT_APP_BACKGROUNDS,
   DEFAULT_APP_THEMES,
   MOTION_STORAGE_KEY,
   THEME_STORAGE_KEY,
@@ -86,6 +89,7 @@ import {
 import { formatRank } from './triadPreview'
 import type {
   AnomalyKey,
+  AppBackgroundDef,
   AppThemeDef,
   BootstrapPayload,
   CardTheme,
@@ -252,6 +256,8 @@ function getInitialAppView(): AppView {
     sp === 'gifts' ||
     sp === 'giftshop' ||
     sp === 'themes' ||
+    sp === 'colors' ||
+    sp === 'backgrounds' ||
     sp === 'titles'
   ) {
     return 'shop'
@@ -295,7 +301,8 @@ function getInitialStatsTab(): StatsSubTab {
 
 function getInitialShopTab(): GiftShopSubTab {
   const sp = extractStartParam()
-  if (sp === 'themes') return 'themes'
+  if (sp === 'themes' || sp === 'colors') return 'colors'
+  if (sp === 'backgrounds') return 'backgrounds'
   if (sp === 'titles') return 'titles'
   return 'gifts'
 }
@@ -368,6 +375,19 @@ export function App() {
   const [profileDisplayTheme, setProfileDisplayTheme] = useState<string | null>(
     null,
   )
+  // 8 Purchasable Animated App & Profile Backgrounds
+  const [appBackgrounds, setAppBackgrounds] = useState<AppBackgroundDef[]>(
+    DEFAULT_APP_BACKGROUNDS,
+  )
+  const [equippedBg, setEquippedBg] = useState<string>(() => {
+    try {
+      return localStorage.getItem(BG_STORAGE_KEY) || 'cyber_skyline'
+    } catch {
+      return 'cyber_skyline'
+    }
+  })
+  const [unlockedBgs, setUnlockedBgs] = useState<string[]>(['cyber_skyline'])
+  const [profileDisplayBg, setProfileDisplayBg] = useState<string | null>(null)
   const [motionPaused, setMotionPaused] = useState<boolean>(() => {
     try {
       return localStorage.getItem(MOTION_STORAGE_KEY) === '1'
@@ -554,12 +574,16 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Apply the viewed Citizen's chosen App & Profile Theme while viewing a profile;
-  // revert to the viewer's own equipped theme everywhere else.
+  // Apply the viewed Citizen's chosen Color & Animated Background while viewing a profile;
+  // revert to the viewer's own equipped settings everywhere else.
   const effectiveDocumentTheme =
     appView === 'profile' && profileTargetUserId > 0 && profileDisplayTheme
       ? profileDisplayTheme
       : equippedTheme
+  const effectiveDocumentBg =
+    appView === 'profile' && profileTargetUserId > 0 && profileDisplayBg
+      ? profileDisplayBg
+      : equippedBg
 
   useEffect(() => {
     applyAppThemeToDocument(effectiveDocumentTheme)
@@ -567,8 +591,13 @@ export function App() {
   }, [effectiveDocumentTheme])
 
   useEffect(() => {
+    applyAppBackgroundToDocument(effectiveDocumentBg)
+  }, [effectiveDocumentBg])
+
+  useEffect(() => {
     if (appView !== 'profile' || profileTargetUserId === 0) {
       setProfileDisplayTheme(null)
+      setProfileDisplayBg(null)
     }
   }, [appView, profileTargetUserId])
 
@@ -672,6 +701,20 @@ export function App() {
         }
         if (data.unlocked_app_themes && data.unlocked_app_themes.length > 0) {
           setUnlockedThemes(data.unlocked_app_themes)
+        }
+        if (data.app_backgrounds && data.app_backgrounds.length > 0) {
+          setAppBackgrounds(data.app_backgrounds)
+        }
+        if (data.equipped_app_bg) {
+          setEquippedBg(data.equipped_app_bg)
+          try {
+            localStorage.setItem(BG_STORAGE_KEY, data.equipped_app_bg)
+          } catch {
+            // Ignore
+          }
+        }
+        if (data.unlocked_app_bgs && data.unlocked_app_bgs.length > 0) {
+          setUnlockedBgs(data.unlocked_app_bgs)
         }
         if (data.profile.just_granted_starter) {
           showToast('Welcome! Claimed your free 8-card Symm Triad Starter Kit!')
@@ -1492,12 +1535,20 @@ export function App() {
                 onSelect: () => setShopTab('gifts'),
               },
               {
-                key: 'themes',
-                id: 'shop-tab-themes',
+                key: 'colors',
+                id: 'shop-tab-colors',
                 icon: 'themes',
-                label: 'Themes',
-                active: shopTab === 'themes',
-                onSelect: () => setShopTab('themes'),
+                label: 'Colors',
+                active: shopTab === 'colors',
+                onSelect: () => setShopTab('colors'),
+              },
+              {
+                key: 'backgrounds',
+                id: 'shop-tab-backgrounds',
+                icon: 'sparkle',
+                label: 'Backgrounds',
+                active: shopTab === 'backgrounds',
+                onSelect: () => setShopTab('backgrounds'),
               },
               {
                 key: 'titles',
@@ -3616,6 +3667,9 @@ export function App() {
                 themesCatalog={appThemes}
                 myEquippedTheme={equippedTheme}
                 myUnlockedThemes={unlockedThemes}
+                backgroundsCatalog={appBackgrounds}
+                myEquippedBg={equippedBg}
+                myUnlockedBgs={unlockedBgs}
                 motionPaused={motionPaused}
                 onToggleMotionPaused={() => setMotionPaused((p) => !p)}
                 onThemeUpdated={({
@@ -3625,6 +3679,15 @@ export function App() {
                 }) => {
                   setEquippedTheme(nextEquipped)
                   setUnlockedThemes(nextUnlocked)
+                  handleLiveCxpChange(newCxp)
+                }}
+                onBgUpdated={({
+                  equippedBg: nextEquipped,
+                  unlockedBgs: nextUnlocked,
+                  newCxp,
+                }) => {
+                  setEquippedBg(nextEquipped)
+                  setUnlockedBgs(nextUnlocked)
                   handleLiveCxpChange(newCxp)
                 }}
                 onShowToast={showToast}
@@ -3668,7 +3731,9 @@ export function App() {
                   }}
                   themesCatalog={appThemes}
                   myEquippedTheme={equippedTheme}
+                  myEquippedBg={equippedBg}
                   onProfileDisplayThemeChange={setProfileDisplayTheme}
+                  onProfileDisplayBgChange={setProfileDisplayBg}
                   onShowToast={showToast}
                 />
               ) : (

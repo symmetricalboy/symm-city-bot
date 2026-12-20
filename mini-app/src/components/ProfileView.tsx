@@ -31,7 +31,7 @@ interface ProfileViewProps {
   targetUserId: number
   onSelectTargetUser: (userId: number) => void
   onSendCurioGift: (recipientUserId: number) => void
-  onOpenStoreTab: (tab: 'gifts' | 'themes' | 'titles') => void
+  onOpenStoreTab: (tab: 'gifts' | 'colors' | 'backgrounds' | 'titles') => void
   onTargetedSteal: (targetUserId: number) => void
   onCompareGraph: (userIds: number[]) => void
   onExploreUserMemories: (opts: {
@@ -41,7 +41,9 @@ interface ProfileViewProps {
   }) => void
   themesCatalog: AppThemeDef[]
   myEquippedTheme: string
+  myEquippedBg: string
   onProfileDisplayThemeChange: (themeKey: string | null) => void
+  onProfileDisplayBgChange: (bgKey: string | null) => void
   onShowToast: (msg: string) => void
 }
 
@@ -58,7 +60,9 @@ export function ProfileView({
   onExploreUserMemories,
   themesCatalog,
   myEquippedTheme,
+  myEquippedBg,
   onProfileDisplayThemeChange,
+  onProfileDisplayBgChange,
   onShowToast,
 }: ProfileViewProps) {
   const memberSearchId = useId()
@@ -107,21 +111,32 @@ export function ProfileView({
     void loadProfile()
   }, [loadProfile])
 
-  // Determine the theme that styles this citizen's profile page for ALL viewers
+  // Determine the color & animated background that style this citizen's profile page for ALL viewers
   const profileOwnerThemeKey = data?.is_self
     ? myEquippedTheme
     : data?.profile.equipped_app_theme || 'cyber_nexus'
+  const profileOwnerBgKey = data?.is_self
+    ? myEquippedBg
+    : data?.profile.equipped_app_bg || 'cyber_skyline'
 
   useEffect(() => {
     if (!data) return
     onProfileDisplayThemeChange(profileOwnerThemeKey)
-  }, [data, profileOwnerThemeKey, onProfileDisplayThemeChange])
+    onProfileDisplayBgChange(profileOwnerBgKey)
+  }, [
+    data,
+    profileOwnerThemeKey,
+    profileOwnerBgKey,
+    onProfileDisplayThemeChange,
+    onProfileDisplayBgChange,
+  ])
 
   useEffect(() => {
     return () => {
       onProfileDisplayThemeChange(null)
+      onProfileDisplayBgChange(null)
     }
-  }, [onProfileDisplayThemeChange])
+  }, [onProfileDisplayThemeChange, onProfileDisplayBgChange])
 
   // Sync Re-Gift native <dialog>
   useEffect(() => {
@@ -457,7 +472,7 @@ export function ProfileView({
                     className="micro-toggle-chip btn-with-icon"
                     onClick={() => {
                       triggerHaptic('select')
-                      onOpenStoreTab('themes')
+                      onOpenStoreTab('colors')
                     }}
                   >
                     <CyberIcon name="themes" size={13} />

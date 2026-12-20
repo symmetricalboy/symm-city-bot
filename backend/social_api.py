@@ -39,7 +39,12 @@ from group_announcer import (
     schedule_group_announcement,
 )
 from handlers.cxp import _get_member_tag_string, calculate_level
-from themes_catalog import APP_THEME_BY_KEY, APP_THEMES_CATALOG
+from themes_catalog import (
+    APP_BACKGROUND_BY_KEY,
+    APP_BACKGROUNDS_CATALOG,
+    APP_THEME_BY_KEY,
+    APP_THEMES_CATALOG,
+)
 from titles_catalog import TITLE_BY_KEY, TITLES_CATALOG
 from triad_api import get_authenticated_user
 
@@ -63,6 +68,10 @@ class RegiftCurioRequest(BaseModel):
 
 class SelectAppThemeRequest(BaseModel):
     theme_key: str = Field(min_length=1, max_length=40)
+
+
+class SelectAppBackgroundRequest(BaseModel):
+    bg_key: str = Field(min_length=1, max_length=40)
 
 
 class SelectTitleRequest(BaseModel):
@@ -934,6 +943,8 @@ async def get_user_profile(
 
     equipped_theme_key = u_dict.get("equipped_app_theme") or "cyber_nexus"
     equipped_theme_obj = APP_THEME_BY_KEY.get(equipped_theme_key) or APP_THEMES_CATALOG[0]
+    equipped_bg_key = u_dict.get("equipped_app_bg") or "cyber_skyline"
+    equipped_bg_obj = APP_BACKGROUND_BY_KEY.get(equipped_bg_key) or APP_BACKGROUNDS_CATALOG[0]
     equipped_title_key = u_dict.get("equipped_title") or None
     equipped_title_obj = TITLE_BY_KEY.get(equipped_title_key) if equipped_title_key else None
 
@@ -959,6 +970,8 @@ async def get_user_profile(
             "interests": interests[:8],
             "equipped_app_theme": equipped_theme_obj["key"],
             "equipped_app_theme_name": equipped_theme_obj["name"],
+            "equipped_app_bg": equipped_bg_obj["key"],
+            "equipped_app_bg_name": equipped_bg_obj["name"],
         },
         "dossier": {
             "has_dossier": bool(
@@ -1241,6 +1254,71 @@ async def select_or_purchase_citizen_title(
         "telegram_tag_synced": tg_synced,
         "telegram_tag_note": tg_note,
         "titles": TITLES_CATALOG,
+    }
+
+
+# =========================================================================
+# 5B. ANIMATED APP & PROFILE BACKGROUNDS (8 BACKGROUNDS)
+# =========================================================================
+
+
+@social_router.get("/backgrounds")
+async def get_app_backgrounds(auth_user: dict = Depends(get_authenticated_user)):
+    uid = int(auth_user["user_id"])
+    st = await db.get_user_app_backgrounds(uid)
+    return {
+        "ok": True,
+        "cxp": st["cxp"],
+        "equipped_app_bg": st["equipped_app_bg"],
+        "unlocked_app_bgs": st["unlocked_app_bgs"],
+        "backgrounds": APP_BACKGROUNDS_CATALOG,
+    }
+
+
+@social_router.post("/backgrounds/select")
+async def select_app_background(
+    body: SelectAppBackgroundRequest,
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    uid = int(auth_user["user_id"])
+    disp = auth_user.get("display_name") or auth_user.get("username") or f"User {uid}"
+    bg = APP_BACKGROUND_BY_KEY.get(body.bg_key)
+    if not bg:
+        raise HTTPException(status_code=400, detail="Unknown background key.")
+
+    res = await db.select_user_app_background(
+        user_id=uid,
+        bg_key=bg["key"],
+        cost_cxp=int(bg["cost_cxp"]),
+    )
+    if not res.get("ok"):
+        reason = res.get("reason")
+        if reason == "insufficient_cxp":
+            raise HTTPException(
+                status_code=400,
+                detail=f"You need {int(res.get('needed') or bg['cost_cxp']):,} CXP to unlock {bg['name']}.",
+            )
+        raise HTTPException(status_code=500, detail="Could not select background.")
+
+    if res.get("purchased"):
+        await db.log_mini_app_activity(
+            domain="themes",
+            user_id=uid,
+            actor_name=disp,
+            event_type="bg_unlock",
+            summary=f"{disp} unlocked the {bg['name']} animated background ({int(bg['cost_cxp']):,} CXP)!",
+            metadata={"bg_key": bg["key"], "bg_name": bg["name"], "cost_cxp": int(bg["cost_cxp"])},
+            importance=3 if int(bg["cost_cxp"]) >= 6500 else 2,
+        )
+
+    return {
+        "ok": True,
+        "purchased": bool(res.get("purchased")),
+        "cost_cxp": int(res.get("cost_cxp") or 0),
+        "new_cxp": int(res["new_cxp"]),
+        "equipped_app_bg": res["equipped_app_bg"],
+        "unlocked_app_bgs": res["unlocked_app_bgs"],
+        "backgrounds": APP_BACKGROUNDS_CATALOG,
     }
 
 

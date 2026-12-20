@@ -1,6 +1,7 @@
 import type {
   AchievementsHubPayload,
   AnomalyKey,
+  AppBackgroundDef,
   AppThemeDef,
   BootstrapPayload,
   BuildCityState,
@@ -640,6 +641,29 @@ export const socialApi = {
     }>('/api/social/themes/select', {
       method: 'POST',
       body: JSON.stringify({ theme_key: themeKey }),
+    }),
+
+  backgrounds: () =>
+    requestJson<{
+      ok: boolean
+      cxp: number
+      equipped_app_bg: string
+      unlocked_app_bgs: string[]
+      backgrounds: AppBackgroundDef[]
+    }>('/api/social/backgrounds'),
+
+  selectBackground: (bgKey: string) =>
+    requestJson<{
+      ok: boolean
+      purchased: boolean
+      cost_cxp: number
+      new_cxp: number
+      equipped_app_bg: string
+      unlocked_app_bgs: string[]
+      backgrounds: AppBackgroundDef[]
+    }>('/api/social/backgrounds/select', {
+      method: 'POST',
+      body: JSON.stringify({ bg_key: bgKey }),
     }),
 
   citizens: () =>

@@ -9846,3 +9846,309 @@ html[data-motion-paused='true'] .build-svg-spin-slow {
 .cxp-lb-top {
   grid-template-columns: auto auto minmax(0, 1fr) auto;
 }
+
+/* ==========================================================================
+   PHASE 9: 8 ANIMATED APP & PROFILE BACKGROUNDS + STORE PREVIEW CARDS
+   ========================================================================== */
+
+.bg-studio-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+}
+
+@media (min-width: 640px) {
+  .bg-studio-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1120px) {
+  :root:not([data-tg-desktop='true']) {
+    .bg-studio-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+}
+
+.bg-choice-card {
+  display: grid;
+  grid-template-rows: 7.5rem 1fr;
+  border-radius: 1rem;
+  border: 1px solid var(--card-border);
+  background: var(--elevated-bg);
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
+}
+
+.bg-choice-card:hover {
+  transform: translateY(-2px);
+}
+
+.bg-choice-card.equipped,
+.bg-choice-card.previewing {
+  box-shadow: 0 0 22px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.bg-choice-meta {
+  display: grid;
+  gap: 0.48rem;
+  padding: 0.78rem;
+  align-content: space-between;
+}
+
+.bg-preview-stage {
+  position: relative;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: hidden;
+  background: var(--app-bg);
+}
+
+.bg-preview-stage > div {
+  position: absolute;
+  inset: 0;
+}
+
+/* 1. cyber_skyline uses default .cyber-bg-* styles! */
+
+/* 2. #00FF00 Digital Rain */
+:root[data-app-bg='matrix_rain'] .cyber-bg-skyline,
+.bg-preview-stage[data-app-bg='matrix_rain'] .cyber-bg-skyline {
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0px,
+      transparent 16px,
+      rgba(0, 255, 65, 0.22) 16px,
+      rgba(0, 255, 65, 0.22) 18px
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgba(0, 255, 65, 0.38) 0px,
+      transparent 18px,
+      transparent 56px
+    );
+  background-size: 120px 140px;
+  opacity: 0.72;
+  animation: bgMatrixFall 4.5s linear infinite;
+}
+
+:root[data-app-bg='matrix_rain'] .cyber-bg-grid,
+.bg-preview-stage[data-app-bg='matrix_rain'] .cyber-bg-grid {
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0px,
+      transparent 28px,
+      rgba(52, 211, 153, 0.28) 28px,
+      rgba(52, 211, 153, 0.28) 30px
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgba(0, 255, 65, 0.45) 0px,
+      transparent 26px,
+      transparent 90px
+    );
+  background-size: 180px 200px;
+  opacity: 0.55;
+  transform: none;
+  animation: bgMatrixFall 7.2s linear infinite;
+}
+
+/* 3. Hyperspace Starfield */
+:root[data-app-bg='starfield_warp'] .cyber-bg-skyline,
+.bg-preview-stage[data-app-bg='starfield_warp'] .cyber-bg-skyline {
+  background-image:
+    radial-gradient(2px 2px at 14% 22%, #ffffff 70%, transparent 100%),
+    radial-gradient(2px 2px at 42% 68%, #93c5fd 70%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 78% 18%, #ffffff 70%, transparent 100%),
+    radial-gradient(2px 2px at 88% 76%, #67e8f9 70%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 26% 84%, #e0e7ff 70%, transparent 100%),
+    radial-gradient(2px 2px at 63% 38%, #ffffff 70%, transparent 100%);
+  background-size: 220px 220px;
+  opacity: 0.85;
+  animation: bgStarDrift 24s linear infinite;
+}
+
+:root[data-app-bg='starfield_warp'] .cyber-bg-grid,
+.bg-preview-stage[data-app-bg='starfield_warp'] .cyber-bg-grid {
+  background-image:
+    radial-gradient(1.5px 1.5px at 10% 50%, #38bdf8 70%, transparent 100%),
+    radial-gradient(2px 2px at 55% 15%, #f0f9ff 70%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 90% 45%, #a5b4fc 70%, transparent 100%);
+  background-size: 160px 160px;
+  opacity: 0.65;
+  transform: none;
+  animation: bgStarDrift 14s linear infinite reverse;
+}
+
+/* 4. Outrun Horizon */
+:root[data-app-bg='synth_sunset'] .cyber-bg-skyline,
+.bg-preview-stage[data-app-bg='synth_sunset'] .cyber-bg-skyline {
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      rgba(255, 107, 53, 0.55) 0px,
+      rgba(244, 114, 182, 0.5) 8px,
+      transparent 8px,
+      transparent 13px
+    ),
+    radial-gradient(circle at 50% 42%, rgba(251, 191, 36, 0.65), rgba(244, 114, 182, 0.35) 38%, transparent 62%);
+  mask-image: radial-gradient(circle at 50% 42%, #000 0%, #000 32%, transparent 56%);
+  opacity: 0.9;
+  animation: bgSunPulse 6s ease-in-out infinite;
+}
+
+:root[data-app-bg='synth_sunset'] .cyber-bg-grid,
+.bg-preview-stage[data-app-bg='synth_sunset'] .cyber-bg-grid {
+  background-image:
+    linear-gradient(to right, rgba(244, 114, 182, 0.38) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.32) 1px, transparent 1px);
+  background-size: 36px 28px;
+  opacity: 0.65;
+  animation: bgGridScroll 6s linear infinite;
+}
+
+/* 5. Astral Aurora */
+:root[data-app-bg='aurora_ribbons'] .cyber-bg-skyline,
+.bg-preview-stage[data-app-bg='aurora_ribbons'] .cyber-bg-skyline {
+  background:
+    linear-gradient(
+      115deg,
+      transparent 12%,
+      rgba(45, 212, 191, 0.38) 32%,
+      rgba(56, 189, 248, 0.34) 52%,
+      rgba(192, 132, 252, 0.36) 72%,
+      transparent 88%
+    );
+  filter: blur(22px);
+  opacity: 0.9;
+  animation: bgAuroraWave 11s ease-in-out infinite alternate;
+}
+
+:root[data-app-bg='aurora_ribbons'] .cyber-bg-grid,
+.bg-preview-stage[data-app-bg='aurora_ribbons'] .cyber-bg-grid {
+  background:
+    radial-gradient(ellipse at 25% 30%, rgba(20, 241, 149, 0.28), transparent 55%),
+    radial-gradient(ellipse at 78% 65%, rgba(232, 121, 249, 0.26), transparent 55%);
+  transform: none;
+  opacity: 0.85;
+  animation: bgAuroraWave 15s ease-in-out infinite alternate-reverse;
+}
+
+/* 6. Hexagonal Neural Mesh */
+:root[data-app-bg='hex_pulse'] .cyber-bg-skyline,
+.bg-preview-stage[data-app-bg='hex_pulse'] .cyber-bg-skyline {
+  background-image:
+    radial-gradient(circle at 50% 50%, rgba(167, 139, 250, 0.34) 2px, transparent 2.5px),
+    linear-gradient(30deg, rgba(167, 139, 250, 0.14) 12%, transparent 12.5%, transparent 87%, rgba(167, 139, 250, 0.14) 87.5%),
+    linear-gradient(150deg, rgba(56, 189, 248, 0.14) 12%, transparent 12.5%, transparent 87%, rgba(56, 189, 248, 0.14) 87.5%);
+  background-size: 46px 80px;
+  opacity: 0.78;
+  animation: bgHexDrift 14s linear infinite;
+}
+
+:root[data-app-bg='hex_pulse'] .cyber-bg-grid,
+.bg-preview-stage[data-app-bg='hex_pulse'] .cyber-bg-grid {
+  background: radial-gradient(circle at 50% 50%, rgba(167, 139, 250, 0.32), transparent 60%);
+  transform: none;
+  animation: bgSunPulse 5s ease-in-out infinite;
+}
+
+/* 7. Plasma Nebula */
+:root[data-app-bg='plasma_nebula'] .cyber-bg-skyline,
+.bg-preview-stage[data-app-bg='plasma_nebula'] .cyber-bg-skyline {
+  background:
+    radial-gradient(circle at 22% 35%, rgba(251, 113, 133, 0.42), transparent 48%),
+    radial-gradient(circle at 75% 28%, rgba(192, 132, 252, 0.38), transparent 50%),
+    radial-gradient(circle at 55% 78%, rgba(56, 189, 248, 0.36), transparent 52%);
+  filter: blur(18px);
+  opacity: 0.92;
+  animation: bgNebulaSwirl 16s ease-in-out infinite alternate;
+}
+
+:root[data-app-bg='plasma_nebula'] .cyber-bg-grid,
+.bg-preview-stage[data-app-bg='plasma_nebula'] .cyber-bg-grid {
+  background-image: radial-gradient(1.5px 1.5px at 30% 40%, #ffffff 70%, transparent 100%),
+    radial-gradient(2px 2px at 70% 60%, #fde047 70%, transparent 100%);
+  background-size: 180px 180px;
+  transform: none;
+  opacity: 0.55;
+  animation: bgStarDrift 20s linear infinite;
+}
+
+/* 8. Symmetry Singularity (Rotating Sacred-Geometry Rings) */
+:root[data-app-bg='prismatic_vortex'] .cyber-bg-skyline,
+.bg-preview-stage[data-app-bg='prismatic_vortex'] .cyber-bg-skyline {
+  background:
+    repeating-conic-gradient(
+      from 0deg at 50% 50%,
+      rgba(253, 224, 71, 0.16) 0deg 15deg,
+      rgba(244, 114, 182, 0.14) 15deg 30deg,
+      rgba(56, 189, 248, 0.16) 30deg 45deg
+    );
+  opacity: 0.72;
+  animation: bgVortexSpin 28s linear infinite;
+}
+
+:root[data-app-bg='prismatic_vortex'] .cyber-bg-grid,
+.bg-preview-stage[data-app-bg='prismatic_vortex'] .cyber-bg-grid {
+  background:
+    repeating-radial-gradient(
+      circle at 50% 50%,
+      transparent 0px,
+      transparent 28px,
+      rgba(253, 224, 71, 0.24) 28px,
+      rgba(253, 224, 71, 0.24) 30px
+    );
+  transform: none;
+  opacity: 0.65;
+  animation: bgSunPulse 7s ease-in-out infinite;
+}
+
+@keyframes bgMatrixFall {
+  from { background-position: 0 0; }
+  to { background-position: 0 280px; }
+}
+
+@keyframes bgStarDrift {
+  from { background-position: 0 0; }
+  to { background-position: 220px 220px; }
+}
+
+@keyframes bgGridScroll {
+  from { background-position: 0 0; }
+  to { background-position: 0 112px; }
+}
+
+@keyframes bgSunPulse {
+  0%, 100% { opacity: 0.72; transform: scale(1); }
+  50% { opacity: 0.96; transform: scale(1.06); }
+}
+
+@keyframes bgAuroraWave {
+  0% { transform: translate(-4%, -3%) skewX(-6deg) scale(1.06); }
+  100% { transform: translate(4%, 3%) skewX(6deg) scale(1.12); }
+}
+
+@keyframes bgHexDrift {
+  from { background-position: 0 0; }
+  to { background-position: 46px 80px; }
+}
+
+@keyframes bgNebulaSwirl {
+  0% { transform: scale(1.02) rotate(0deg); }
+  100% { transform: scale(1.14) rotate(8deg); }
+}
+
+@keyframes bgVortexSpin {
+  from { transform: scale(1.4) rotate(0deg); }
+  to { transform: scale(1.4) rotate(360deg); }
+}
+
+html[data-motion-paused='true'] .cyber-bg-stage > div,
+html[data-motion-paused='true'] .bg-preview-stage > div {
+  animation: none !important;
+}

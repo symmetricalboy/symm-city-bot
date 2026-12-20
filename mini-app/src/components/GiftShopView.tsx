@@ -2,11 +2,15 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { socialApi } from '../api'
 import { triggerHaptic } from '../telegram'
 import {
+  applyAppBackgroundToDocument,
   applyAppThemeToDocument,
+  BG_STORAGE_KEY,
+  DEFAULT_APP_BACKGROUNDS,
   DEFAULT_APP_THEMES,
   THEME_STORAGE_KEY,
 } from '../themes'
 import type {
+  AppBackgroundDef,
   AppThemeDef,
   CitizenTitleDef,
   CitizenTitlesPayload,
@@ -17,7 +21,7 @@ import type {
 import { CurioArtIcon } from './CurioArtIcon'
 import { CyberIcon } from './CyberIcon'
 
-export type GiftShopSubTab = 'gifts' | 'themes' | 'titles'
+export type GiftShopSubTab = 'gifts' | 'colors' | 'backgrounds' | 'titles'
 
 interface GiftShopViewProps {
   activePage: GiftShopSubTab
@@ -30,11 +34,19 @@ interface GiftShopViewProps {
   themesCatalog: AppThemeDef[]
   myEquippedTheme: string
   myUnlockedThemes: string[]
+  backgroundsCatalog: AppBackgroundDef[]
+  myEquippedBg: string
+  myUnlockedBgs: string[]
   motionPaused: boolean
   onToggleMotionPaused: () => void
   onThemeUpdated: (opts: {
     equippedTheme: string
     unlockedThemes: string[]
+    newCxp: number
+  }) => void
+  onBgUpdated: (opts: {
+    equippedBg: string
+    unlockedBgs: string[]
     newCxp: number
   }) => void
   onShowToast: (msg: string) => void
@@ -51,9 +63,13 @@ export function GiftShopView({
   themesCatalog,
   myEquippedTheme,
   myUnlockedThemes,
+  backgroundsCatalog,
+  myEquippedBg,
+  myUnlockedBgs,
   motionPaused,
   onToggleMotionPaused,
   onThemeUpdated,
+  onBgUpdated,
   onShowToast,
 }: GiftShopViewProps) {
   const searchInputId = useId()
@@ -72,6 +88,8 @@ export function GiftShopView({
   // Themes tab state
   const [previewThemeKey, setPreviewThemeKey] = useState<string | null>(null)
   const [busyThemeKey, setBusyThemeKey] = useState<string | null>(null)
+  const [previewBgKey, setPreviewBgKey] = useState<string | null>(null)
+  const [busyBgKey, setBusyBgKey] = useState<string | null>(null)
 
   // Titles tab state (256 humorous <=16-char Telegram Member Tags)
   const [titlesData, setTitlesData] = useState<CitizenTitlesPayload | null>(null)
@@ -137,9 +155,9 @@ export function GiftShopView({
     }
   }, [activePage, titlesData, titlesLoading, loadTitles])
 
-  // Live preview theme while browsing the Themes tab; revert on leave
+  // Live preview color while browsing the Colors tab; revert on leave
   useEffect(() => {
-    if (activePage === 'themes' && previewThemeKey) {
+    if (activePage === 'colors' && previewThemeKey) {
       applyAppThemeToDocument(previewThemeKey)
     } else {
       applyAppThemeToDocument(myEquippedTheme)
@@ -148,6 +166,18 @@ export function GiftShopView({
       applyAppThemeToDocument(myEquippedTheme)
     }
   }, [activePage, previewThemeKey, myEquippedTheme])
+
+  // Live preview animated background while browsing the Backgrounds tab; revert on leave
+  useEffect(() => {
+    if (activePage === 'backgrounds' && previewBgKey) {
+      applyAppBackgroundToDocument(previewBgKey)
+    } else {
+      applyAppBackgroundToDocument(myEquippedBg)
+    }
+    return () => {
+      applyAppBackgroundToDocument(myEquippedBg)
+    }
+  }, [activePage, previewBgKey, myEquippedBg])
 
   useEffect(() => {
     if (initialRecipientUserId && initialRecipientUserId !== myUserId) {
@@ -202,6 +232,8 @@ export function GiftShopView({
 
   const catalogThemes =
     themesCatalog.length > 0 ? themesCatalog : DEFAULT_APP_THEMES
+  const catalogBgs =
+    backgroundsCatalog.length > 0 ? backgroundsCatalog : DEFAULT_APP_BACKGROUNDS
 
   const filteredTitles = useMemo(() => {
     const list = titlesData?.titles ?? []
@@ -256,6 +288,39 @@ export function GiftShopView({
       onShowToast(e instanceof Error ? e.message : 'Could not update theme.')
     } finally {
       setBusyThemeKey(null)
+    }
+  }
+
+  const handleSelectOrBuyBg = async (bg: AppBackgroundDef) => {
+    if (busyBgKey) return
+    setBusyBgKey(bg.key)
+    try {
+      const res = await socialApi.selectBackground(bg.key)
+      try {
+        localStorage.setItem(BG_STORAGE_KEY, res.equipped_app_bg)
+      } catch {
+        // Ignore storage errors
+      }
+      setPreviewBgKey(res.equipped_app_bg)
+      onBgUpdated({
+        equippedBg: res.equipped_app_bg,
+        unlockedBgs: res.unlocked_app_bgs,
+        newCxp: res.new_cxp,
+      })
+      setBoot((prev) => (prev ? { ...prev, cxp: res.new_cxp } : prev))
+      triggerHaptic('success')
+      onShowToast(
+        res.purchased
+          ? `Unlocked & equipped ${bg.name} (-${res.cost_cxp.toLocaleString()} CXP)!`
+          : `Equipped ${bg.name} as your App & Profile Background!`,
+      )
+    } catch (e) {
+      triggerHaptic('error')
+      onShowToast(
+        e instanceof Error ? e.message : 'Could not update background.',
+      )
+    } finally {
+      setBusyBgKey(null)
     }
   }
 
@@ -572,24 +637,24 @@ export function GiftShopView({
         )}
       </div>
 
-      {/* ================= PAGE 2: APP & PROFILE THEMES (24 COLORWAYS) ================= */}
+      {/* ================= PAGE 2: APP & PROFILE COLORS (24 COLORWAYS) ================= */}
       <div
         role="tabpanel"
-        aria-labelledby="shop-tab-themes"
-        hidden={activePage !== 'themes'}
+        aria-labelledby="shop-tab-colors"
+        hidden={activePage !== 'colors'}
       >
-        {activePage === 'themes' && (
+        {activePage === 'colors' && (
           <div className="tab-panel-inner cyber-view-enter">
             <section className="panel-card cyber-bracket-card profile-content-card">
               <div className="row-between">
                 <div>
                   <h2 className="section-heading icon-inline-row">
                     <CyberIcon name="themes" size={20} />
-                    <span>App &amp; Profile Themes</span>
+                    <span>App &amp; Profile Colors</span>
                   </h2>
                   <p className="tiny-hint">
-                    Styles both your Mini App and your public Citizen Profile
-                    for anyone who visits ({myUnlockedThemes.length}/
+                    Styles both your app and your public Citizen Profile for
+                    anyone who visits ({myUnlockedThemes.length}/
                     {catalogThemes.length} owned). Tap any card to preview.
                   </p>
                 </div>
@@ -694,11 +759,116 @@ export function GiftShopView({
                           : isEquipped
                             ? 'Equipped'
                             : isOwned
-                              ? 'Equip Theme'
+                              ? 'Equip Color'
                               : canAfford
                                 ? `Unlock (${theme.cost_cxp.toLocaleString()} CXP)`
                                 : `Need ${theme.cost_cxp.toLocaleString()} CXP`}
                       </button>
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
+          </div>
+        )}
+      </div>
+
+      {/* ================= PAGE 3: ANIMATED APP & PROFILE BACKGROUNDS (8 BACKGROUNDS) ================= */}
+      <div
+        role="tabpanel"
+        aria-labelledby="shop-tab-backgrounds"
+        hidden={activePage !== 'backgrounds'}
+      >
+        {activePage === 'backgrounds' && (
+          <div className="tab-panel-inner cyber-view-enter">
+            <section className="panel-card cyber-bracket-card profile-content-card">
+              <div className="row-between">
+                <div>
+                  <h2 className="section-heading icon-inline-row">
+                    <CyberIcon name="sparkle" size={20} />
+                    <span>Animated Backgrounds</span>
+                  </h2>
+                  <p className="tiny-hint">
+                    Displays behind your app and on your public Citizen Profile
+                    for all visitors ({myUnlockedBgs.length}/{catalogBgs.length}{' '}
+                    owned). Tap any card for a full-screen preview.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary btn-xs btn-with-icon"
+                  onClick={() => {
+                    triggerHaptic('select')
+                    onToggleMotionPaused()
+                  }}
+                >
+                  <CyberIcon name={motionPaused ? 'play' : 'pause'} size={13} />
+                  <span>{motionPaused ? 'Enable Motion' : 'Pause Motion'}</span>
+                </button>
+              </div>
+
+              <div className="bg-studio-grid">
+                {catalogBgs.map((bg) => {
+                  const isOwned =
+                    bg.cost_cxp === 0 || myUnlockedBgs.includes(bg.key)
+                  const isEquipped = myEquippedBg === bg.key
+                  const isPreviewing = (previewBgKey ?? myEquippedBg) === bg.key
+                  const canAfford = myCxp >= bg.cost_cxp
+                  const isBusy = busyBgKey === bg.key
+
+                  return (
+                    <div
+                      key={bg.key}
+                      className={`bg-choice-card ${isEquipped ? 'equipped' : ''} ${isPreviewing ? 'previewing' : ''}`}
+                      style={{ borderColor: bg.accent }}
+                      onClick={() => {
+                        triggerHaptic('select')
+                        setPreviewBgKey(bg.key)
+                      }}
+                    >
+                      <div
+                        className="bg-preview-stage"
+                        data-app-bg={bg.key}
+                        aria-hidden="true"
+                      >
+                        <div className="cyber-bg-skyline" />
+                        <div className="cyber-bg-grid" />
+                        <div className="cyber-bg-glow-a" />
+                        <div className="cyber-bg-glow-b" />
+                        <div className="cyber-bg-scanlines" />
+                      </div>
+                      <div className="bg-choice-meta">
+                        <div className="row-between">
+                          <strong style={{ color: bg.accent }}>{bg.name}</strong>
+                          <span className="pill-badge">{bg.tier}</span>
+                        </div>
+                        <p className="tiny-hint">{bg.tagline}</p>
+                        <button
+                          type="button"
+                          className={
+                            isEquipped
+                              ? 'btn-secondary btn-xs btn-wide'
+                              : 'btn-primary btn-xs btn-wide'
+                          }
+                          disabled={
+                            isBusy || isEquipped || (!isOwned && !canAfford)
+                          }
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void handleSelectOrBuyBg(bg)
+                          }}
+                        >
+                          {isBusy
+                            ? 'Updating...'
+                            : isEquipped
+                              ? 'Equipped'
+                              : isOwned
+                                ? 'Equip Background'
+                                : canAfford
+                                  ? `Unlock (${bg.cost_cxp.toLocaleString()} CXP)`
+                                  : `Need ${bg.cost_cxp.toLocaleString()} CXP`}
+                        </button>
+                      </div>
                     </div>
                   )
                 })}

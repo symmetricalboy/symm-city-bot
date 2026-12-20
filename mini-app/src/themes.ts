@@ -1,6 +1,7 @@
-import type { AppThemeDef } from './types'
+import type { AppBackgroundDef, AppThemeDef } from './types'
 
 export const THEME_STORAGE_KEY = 'symm_app_theme_v1'
+export const BG_STORAGE_KEY = 'symm_app_bg_v1'
 export const MOTION_STORAGE_KEY = 'symm_cyber_motion_v1'
 
 export const DEFAULT_APP_THEMES: AppThemeDef[] = [
@@ -341,6 +342,78 @@ export const DEFAULT_APP_THEMES: AppThemeDef[] = [
     },
   },
 ]
+
+export const DEFAULT_APP_BACKGROUNDS: AppBackgroundDef[] = [
+  {
+    key: 'cyber_skyline',
+    name: 'Neon Skyline',
+    tagline: 'Signature symm.city cyberpunk skyline with scrolling neon grid.',
+    cost_cxp: 0,
+    tier: 'standard',
+    accent: '#38bdf8',
+  },
+  {
+    key: 'matrix_rain',
+    name: '#00FF00 Digital Rain',
+    tagline: 'Cascading phosphor data streams falling through CRT scanlines.',
+    cost_cxp: 900,
+    tier: 'common',
+    accent: '#00ff41',
+  },
+  {
+    key: 'starfield_warp',
+    name: 'Hyperspace Starfield',
+    tagline: 'Multi-layer deep-space stars drifting smoothly across the void.',
+    cost_cxp: 1600,
+    tier: 'common',
+    accent: '#60a5fa',
+  },
+  {
+    key: 'synth_sunset',
+    name: 'Outrun Horizon',
+    tagline: 'Glowing retro sunset stripes hovering over a pulsing laser grid.',
+    cost_cxp: 2800,
+    tier: 'rare',
+    accent: '#f472b6',
+  },
+  {
+    key: 'aurora_ribbons',
+    name: 'Astral Aurora',
+    tagline: 'Slow-undulating northern lights in emerald, cyan, and orchid.',
+    cost_cxp: 4200,
+    tier: 'rare',
+    accent: '#2dd4bf',
+  },
+  {
+    key: 'hex_pulse',
+    name: 'Hexagonal Neural Mesh',
+    tagline: 'Geometric honeycomb lattice pulsing with travelling neon waves.',
+    cost_cxp: 6500,
+    tier: 'epic',
+    accent: '#a78bfa',
+  },
+  {
+    key: 'plasma_nebula',
+    name: 'Plasma Nebula',
+    tagline: 'Swirling luminous cosmic clouds drifting in slow orbital parallax.',
+    cost_cxp: 9500,
+    tier: 'epic',
+    accent: '#fb7185',
+  },
+  {
+    key: 'prismatic_vortex',
+    name: 'Symmetry Singularity',
+    tagline: 'Rotating sacred-geometry E8 rings and iridescent starlight beams.',
+    cost_cxp: 16000,
+    tier: 'mythic',
+    accent: '#fde047',
+  },
+]
+
+export function applyAppBackgroundToDocument(bgKey: string): void {
+  const cleanKey = bgKey || 'cyber_skyline'
+  document.documentElement.setAttribute('data-app-bg', cleanKey)
+}
 
 export function applyAppThemeToDocument(themeKey: string): void {
   const cleanKey = themeKey || 'cyber_nexus'

@@ -939,7 +939,9 @@ def _describe_cxp_activity_row(
         return "Quiz Show"
     if cat == "curio":
         if sub == "app_theme_buy":
-            return f"Unlocked theme ({metadata.get('theme_key', 'theme')})"
+            return f"Unlocked color ({metadata.get('theme_key', 'color')})"
+        if sub == "app_bg_buy":
+            return f"Unlocked background ({metadata.get('bg_key', 'background')})"
         if sub == "title_buy":
             return f"Unlocked title ({metadata.get('title_key', 'title')})"
         if sub == "gift_buy":

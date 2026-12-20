@@ -347,3 +347,74 @@ APP_THEMES_CATALOG: list[dict[str, Any]] = [
 
 assert len(APP_THEMES_CATALOG) == 24, f"Expected 24 themes, got {len(APP_THEMES_CATALOG)}"
 APP_THEME_BY_KEY: dict[str, dict[str, Any]] = {t["key"]: t for t in APP_THEMES_CATALOG}
+
+# 8 Purchasable Animated App & Profile Backgrounds
+APP_BACKGROUNDS_CATALOG: list[dict[str, Any]] = [
+    {
+        "key": "cyber_skyline",
+        "name": "Neon Skyline",
+        "tagline": "Signature symm.city cyberpunk skyline with scrolling neon grid.",
+        "cost_cxp": 0,
+        "tier": "standard",
+        "accent": "#38bdf8",
+    },
+    {
+        "key": "matrix_rain",
+        "name": "#00FF00 Digital Rain",
+        "tagline": "Cascading phosphor data streams falling through CRT scanlines.",
+        "cost_cxp": 900,
+        "tier": "common",
+        "accent": "#00ff41",
+    },
+    {
+        "key": "starfield_warp",
+        "name": "Hyperspace Starfield",
+        "tagline": "Multi-layer deep-space stars drifting smoothly across the void.",
+        "cost_cxp": 1600,
+        "tier": "common",
+        "accent": "#60a5fa",
+    },
+    {
+        "key": "synth_sunset",
+        "name": "Outrun Horizon",
+        "tagline": "Glowing retro sunset stripes hovering over a pulsing laser grid.",
+        "cost_cxp": 2800,
+        "tier": "rare",
+        "accent": "#f472b6",
+    },
+    {
+        "key": "aurora_ribbons",
+        "name": "Astral Aurora",
+        "tagline": "Slow-undulating northern lights in emerald, cyan, and orchid.",
+        "cost_cxp": 4200,
+        "tier": "rare",
+        "accent": "#2dd4bf",
+    },
+    {
+        "key": "hex_pulse",
+        "name": "Hexagonal Neural Mesh",
+        "tagline": "Geometric honeycomb lattice pulsing with travelling neon waves.",
+        "cost_cxp": 6500,
+        "tier": "epic",
+        "accent": "#a78bfa",
+    },
+    {
+        "key": "plasma_nebula",
+        "name": "Plasma Nebula",
+        "tagline": "Swirling luminous cosmic clouds drifting in slow orbital parallax.",
+        "cost_cxp": 9500,
+        "tier": "epic",
+        "accent": "#fb7185",
+    },
+    {
+        "key": "prismatic_vortex",
+        "name": "Symmetry Singularity",
+        "tagline": "Rotating sacred-geometry E8 rings and iridescent starlight beams.",
+        "cost_cxp": 16000,
+        "tier": "mythic",
+        "accent": "#fde047",
+    },
+]
+
+assert len(APP_BACKGROUNDS_CATALOG) == 8, f"Expected 8 backgrounds, got {len(APP_BACKGROUNDS_CATALOG)}"
+APP_BACKGROUND_BY_KEY: dict[str, dict[str, Any]] = {b["key"]: b for b in APP_BACKGROUNDS_CATALOG}
