@@ -9921,17 +9921,18 @@ html[data-motion-paused='true'] .build-svg-spin-slow {
       90deg,
       transparent 0px,
       transparent 16px,
-      rgba(0, 255, 65, 0.22) 16px,
-      rgba(0, 255, 65, 0.22) 18px
+      rgba(0, 255, 65, 0.28) 16px,
+      rgba(0, 255, 65, 0.28) 18px
     ),
     repeating-linear-gradient(
       180deg,
-      rgba(0, 255, 65, 0.38) 0px,
-      transparent 18px,
-      transparent 56px
+      rgba(0, 255, 65, 0.45) 0px,
+      transparent 22px,
+      transparent 60px
     );
   background-size: 120px 140px;
-  opacity: 0.72;
+  background-repeat: repeat;
+  opacity: 0.8;
   animation: bgMatrixFall 4.5s linear infinite;
 }
 
@@ -9942,17 +9943,18 @@ html[data-motion-paused='true'] .build-svg-spin-slow {
       90deg,
       transparent 0px,
       transparent 28px,
-      rgba(52, 211, 153, 0.28) 28px,
-      rgba(52, 211, 153, 0.28) 30px
+      rgba(52, 211, 153, 0.34) 28px,
+      rgba(52, 211, 153, 0.34) 30px
     ),
     repeating-linear-gradient(
       180deg,
-      rgba(0, 255, 65, 0.45) 0px,
+      rgba(0, 255, 65, 0.5) 0px,
       transparent 26px,
       transparent 90px
     );
   background-size: 180px 200px;
-  opacity: 0.55;
+  background-repeat: repeat;
+  opacity: 0.6;
   transform: none;
   animation: bgMatrixFall 7.2s linear infinite;
 }
@@ -9968,7 +9970,8 @@ html[data-motion-paused='true'] .build-svg-spin-slow {
     radial-gradient(1.5px 1.5px at 26% 84%, #e0e7ff 70%, transparent 100%),
     radial-gradient(2px 2px at 63% 38%, #ffffff 70%, transparent 100%);
   background-size: 220px 220px;
-  opacity: 0.85;
+  background-repeat: repeat;
+  opacity: 0.9;
   animation: bgStarDrift 24s linear infinite;
 }
 
@@ -9979,7 +9982,8 @@ html[data-motion-paused='true'] .build-svg-spin-slow {
     radial-gradient(2px 2px at 55% 15%, #f0f9ff 70%, transparent 100%),
     radial-gradient(1.5px 1.5px at 90% 45%, #a5b4fc 70%, transparent 100%);
   background-size: 160px 160px;
-  opacity: 0.65;
+  background-repeat: repeat;
+  opacity: 0.72;
   transform: none;
   animation: bgStarDrift 14s linear infinite reverse;
 }
@@ -10042,11 +10046,12 @@ html[data-motion-paused='true'] .build-svg-spin-slow {
 :root[data-app-bg='hex_pulse'] .cyber-bg-skyline,
 .bg-preview-stage[data-app-bg='hex_pulse'] .cyber-bg-skyline {
   background-image:
-    radial-gradient(circle at 50% 50%, rgba(167, 139, 250, 0.34) 2px, transparent 2.5px),
-    linear-gradient(30deg, rgba(167, 139, 250, 0.14) 12%, transparent 12.5%, transparent 87%, rgba(167, 139, 250, 0.14) 87.5%),
-    linear-gradient(150deg, rgba(56, 189, 248, 0.14) 12%, transparent 12.5%, transparent 87%, rgba(56, 189, 248, 0.14) 87.5%);
+    radial-gradient(circle at 50% 50%, rgba(167, 139, 250, 0.42) 2px, transparent 2.5px),
+    linear-gradient(30deg, rgba(167, 139, 250, 0.2) 12%, transparent 12.5%, transparent 87%, rgba(167, 139, 250, 0.2) 87.5%),
+    linear-gradient(150deg, rgba(56, 189, 248, 0.2) 12%, transparent 12.5%, transparent 87%, rgba(56, 189, 248, 0.2) 87.5%);
   background-size: 46px 80px;
-  opacity: 0.78;
+  background-repeat: repeat;
+  opacity: 0.85;
   animation: bgHexDrift 14s linear infinite;
 }
 
@@ -10151,4 +10156,36 @@ html[data-motion-paused='true'] .build-svg-spin-slow {
 html[data-motion-paused='true'] .cyber-bg-stage > div,
 html[data-motion-paused='true'] .bg-preview-stage > div {
   animation: none !important;
+}
+
+/* Temporary /bgtest Full-Screen Background Showcase */
+.bgtest-root {
+  position: relative;
+  min-block-size: 100dvh;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 1rem;
+}
+
+.bgtest-dock {
+  max-inline-size: 62rem;
+  inline-size: 100%;
+  margin-inline: auto;
+  display: grid;
+  gap: 0.65rem;
+  backdrop-filter: blur(12px);
+}
+
+.bgtest-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.bgtest-unhide-btn {
+  position: fixed;
+  inset-block-end: 1rem;
+  inset-inline-end: 1rem;
+  z-index: 20;
 }
