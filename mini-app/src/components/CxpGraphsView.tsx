@@ -26,6 +26,7 @@ export const CATEGORY_META: Record<
   { label: string; short: string; iconName: CyberIconName; color: string }
 > = {
   message: { label: 'Chat Messages', short: 'Chat', iconName: 'chat', color: '#38bdf8' },
+  ai_chat: { label: 'AI Chat Bonus', short: 'AI Chat', iconName: 'bot', color: '#818cf8' },
   reaction: { label: 'Karma Reactions', short: 'Reacts', iconName: 'heart', color: '#a78bfa' },
   gamble: { label: 'Symm Slots', short: 'Slots', iconName: 'slots', color: '#f59e0b' },
   steal: { label: 'CXP Heists', short: 'Steal', iconName: 'steal', color: '#fb7185' },
@@ -42,6 +43,7 @@ export const CATEGORY_META: Record<
 
 const ALL_CATEGORY_KEYS: CxpCategoryKey[] = [
   'message',
+  'ai_chat',
   'reaction',
   'gamble',
   'steal',

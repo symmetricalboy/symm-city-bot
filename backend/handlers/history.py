@@ -768,6 +768,7 @@ def build_cxp_history_report(
     # Aggregate rich category breakdowns
     categories = {
         "message": {"net": 0, "gained": 0, "lost": 0, "count": 0},
+        "ai_chat": {"net": 0, "gained": 0, "lost": 0, "count": 0},
         "reaction": {"net": 0, "gained": 0, "lost": 0, "count": 0},
         "gamble": {
             "net": 0,
@@ -1305,6 +1306,8 @@ def render_history_chart_png(target_name: str, report: dict) -> io.BytesIO:
         ("Player Gives", cats["give"]),
         ("Admin Gives", cats["admin_give"]),
     ]
+    if cats["ai_chat"]["count"] > 0 or cats["ai_chat"]["net"] != 0:
+        row_defs.insert(1, ("AI Chat", cats["ai_chat"]))
     if cats["triad"]["count"] > 0 or cats["triad"]["net"] != 0:
         row_defs.insert(4, ("Symm Triad", cats["triad"]))
     if cats["clicker"]["count"] > 0 or cats["clicker"]["net"] != 0:
@@ -1528,6 +1531,16 @@ def format_history_caption_html(target_name: str, report: dict) -> str:
     line_admin = f"👑 <b>Admin Gives:</b> <code>{_fmt_signed(a['net'])} CXP</code>{admin_detail}"
 
     extra_lines: list[str] = []
+    ai_c = cats["ai_chat"]
+    if ai_c["count"] > 0 or ai_c["net"] != 0:
+        ai_detail = (
+            f" <i>({ai_c['count']:,} {'message' if ai_c['count'] == 1 else 'messages'})</i>"
+            if ai_c["count"] > 0
+            else ""
+        )
+        extra_lines.append(
+            f"🤖 <b>AI Chat:</b> <code>{_fmt_signed(ai_c['net'])} CXP</code>{ai_detail}"
+        )
     tr = cats["triad"]
     if tr["count"] > 0 or tr["net"] != 0:
         tr_parts = []

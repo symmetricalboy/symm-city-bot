@@ -28,9 +28,10 @@ async def help_cmd(update: Update, context: CallbackContext):
         "• **Time Zones**: Check worldwide or member times with `/time` (`/tz`, `/now`) and save yours with `/settime` (`/settz`).\n"
         + ai_bullet +
         "**Earning CXP:**\n"
-        "• **Messages**: Earn `50 CXP` for chatting (limit 1 per minute).\n"
-        "• **Reactions**: Earn or lose CXP when others react to your messages (`+50 CXP` for positive, `-50 CXP` for negative).\n"
-        "• **Influence**: Higher level members multiply the CXP impact of their reactions!\n\n"
+        "• **Messages**: Earn `250 CXP` for chatting (limit 1 per minute).\n"
+        "• **AI Chat Bonus**: Earn an additional `+250 CXP` per message when chatting with the AI assistant (`/ask`, `/?`, `@symmcitybot`, or replying to me).\n"
+        "• **Reactions**: Earn or lose CXP when others react to your messages (`+100 CXP` base for positive, `-100 CXP` for negative).\n"
+        "• **Influence**: Higher level members strongly multiply the CXP impact of their reactions (`+15%` per level)!\n\n"
         "**Level Titles:**\n"
         "• **Lvl 1-4:** Budding Symmetry\n"
         "• **Lvl 5-9:** Bilateral Balance\n"

@@ -1593,7 +1593,18 @@ export function SlotsGameView({
 
               {/* MULTI-SPIN SELECTOR PILL BAR */}
               <div className="slots-multispin-bar">
-                <span className="multispin-label">MULTI-SPIN</span>
+                <div className="row-between">
+                  <span className="multispin-label">MULTI-SPIN</span>
+                  {(catalog.multi_odds_bonuses?.[String(effectivePullMulti)] ?? 0) >
+                  0 ? (
+                    <span className="open-duels-live-pill">
+                      +{catalog.multi_odds_bonuses?.[String(effectivePullMulti)]}%
+                      ODDS BOOST
+                    </span>
+                  ) : (
+                    <span className="tiny-hint">Higher multi = better odds</span>
+                  )}
+                </div>
                 <div
                   className="multispin-pills"
                   role="group"
@@ -2189,7 +2200,10 @@ export function SlotsGameView({
               <strong>{clampedBetPerSpin.toLocaleString()} CXP/spin</strong>{' '}
               wager (<strong>{totalWagerCxp.toLocaleString()} CXP</strong> total at{' '}
               <strong>{effectivePullMulti}× Multi-Spin</strong>) and scales all 5
-              paylines &amp; Piggy Vault Raids with your Reel Juice boost:
+              paylines &amp; Piggy Vault Raids with your Reel Juice boost. Spending
+              more spins per turn (<strong>2×–25×</strong>) also boosts your
+              payline alignment &amp; jackpot odds (up to <strong>+26%</strong> at
+              25×):
             </p>
 
             <div className="paytable-symbol-list">

@@ -22,6 +22,7 @@ cxp_analytics_router = APIRouter(prefix="/api/cxp", tags=["cxp_analytics"])
 
 KNOWN_CATEGORIES = (
     "message",
+    "ai_chat",
     "reaction",
     "gamble",
     "steal",

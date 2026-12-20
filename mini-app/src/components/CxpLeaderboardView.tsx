@@ -44,6 +44,7 @@ interface CxpLeaderboardViewProps {
 
 const SOURCE_STACK_KEYS: CxpCategoryKey[] = [
   'message',
+  'ai_chat',
   'reaction',
   'gamble',
   'steal',

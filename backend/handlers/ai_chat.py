@@ -12,7 +12,11 @@ from telegram.ext import CallbackContext
 from database import db
 from gemini_service import get_gemini_client
 from handlers.cxp import (
+    AI_CHAT_CXP,
+    _announce_level_up,
     _extract_message_content_and_media,
+    award_chat_message_cxp_if_eligible,
+    calculate_level,
     extract_image_file_id,
 )
 from memory_engine import memory_engine
@@ -174,6 +178,7 @@ async def _run_ask_flow(
     raw_archive_text: str,
     reply_ctx: dict | None,
     media_type: str | None = None,
+    is_command: bool = False,
 ):
     """Shared execution flow for `/ask`, `/?`, `@bot` mentions, and direct replies to the bot."""
     if not get_gemini_client():
@@ -411,6 +416,48 @@ async def _run_ask_flow(
         except Exception as log_err:
             logger.warning("Failed to archive /ask exchange: %s", log_err)
 
+        # Award AI Chat CXP (+250 CXP per message to the bot, tracked separately as `ai_chat`)
+        # plus regular 1/min chat CXP when triggered via slash commands in the main group
+        try:
+            if asker_id > 0:
+                await db.update_user_display_name(asker_id, asker_name, asker_username)
+                if is_command:
+                    await award_chat_message_cxp_if_eligible(
+                        context,
+                        chat_id,
+                        update.message.message_id,
+                        asker_id,
+                        asker_name,
+                        asker_username,
+                        tg_user=update.effective_user,
+                    )
+
+                user_data = await db.get_user(asker_id)
+                if not (user_data and user_data.get("is_blacklisted")):
+                    current_cxp = (user_data.get("cxp", 0) if user_data else 0) or 0
+                    old_level = calculate_level(current_cxp)
+                    ai_cxp_ok = await db.update_user_cxp(
+                        asker_id,
+                        AI_CHAT_CXP,
+                        update_timestamp=False,
+                        category="ai_chat",
+                        sub_type="ai_message",
+                        reference_id=update.message.message_id,
+                        metadata={
+                            "chat_id": chat_id,
+                            "has_image": bool(attached_images),
+                            "generated_image": bool(gen_img_bytes),
+                        },
+                    )
+                    if ai_cxp_ok:
+                        new_level = calculate_level(current_cxp + AI_CHAT_CXP)
+                        if new_level > old_level and update.effective_user:
+                            await _announce_level_up(
+                                context, update.effective_user, new_level
+                            )
+        except Exception as ai_cxp_err:
+            logger.warning("Failed to award AI chat CXP to %s: %s", asker_id, ai_cxp_err)
+
         # Increment AI usage counters & evaluate achievements asynchronously
         try:
             if asker_id > 0:
@@ -502,6 +549,7 @@ async def ask_cmd(update: Update, context: CallbackContext):
         raw_archive_text=raw_text or f"/ask {question}",
         reply_ctx=reply_ctx,
         media_type=media_type,
+        is_command=True,
     )
 
 

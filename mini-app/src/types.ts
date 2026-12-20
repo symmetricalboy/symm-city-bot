@@ -397,6 +397,7 @@ export interface BootstrapPayload {
 
 export type CxpCategoryKey =
   | 'message'
+  | 'ai_chat'
   | 'reaction'
   | 'gamble'
   | 'steal'
@@ -976,6 +977,7 @@ export interface SlotCatalog {
   symbols: SlotSymbolDef[]
   paylines: SlotPaylineDef[]
   multi_options: number[]
+  multi_odds_bonuses?: Record<string, number>
   bet_options: number[]
   min_bet_per_spin: number
   max_bet_per_spin: number

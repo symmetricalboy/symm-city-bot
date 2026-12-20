@@ -204,9 +204,11 @@ MESSAGE_AUTHOR_CACHE = MemoryCache(5000)
 RATE_LIMIT_CACHE = MemoryCache(5000)
 UNLINKED_WARNING_CACHE = MemoryCache(5000)
 
-MESSAGE_CXP = 50
-POSITIVE_REACTION_BASE = 50
-NEGATIVE_REACTION_BASE = -50
+MESSAGE_CXP = 250
+AI_CHAT_CXP = 250
+POSITIVE_REACTION_BASE = 100
+NEGATIVE_REACTION_BASE = -100
+REACTION_LEVEL_MULT_STEP = 0.15
 RATE_LIMIT_SECONDS = 60
 
 
@@ -647,6 +649,60 @@ async def track_message_activity(update: Update, context: CallbackContext):
     )
 
 
+async def award_chat_message_cxp_if_eligible(
+    context: CallbackContext,
+    chat_id: int,
+    msg_id: int,
+    user_id: int,
+    display_name: str,
+    username: str | None,
+    tg_user=None,
+) -> bool:
+    """Award standard 1/min chat message CXP for AI command prompts sent in the main group."""
+    if user_id <= 0:
+        return False
+    config = await db.get_config()
+    main_group_id = config.get("main_group_id") if config else None
+    if not main_group_id or chat_id != main_group_id:
+        return False
+
+    now = datetime.now()
+    last_msg_time = RATE_LIMIT_CACHE.get(user_id)
+    if last_msg_time and (now - last_msg_time).total_seconds() < RATE_LIMIT_SECONDS:
+        return False
+
+    RATE_LIMIT_CACHE.put(user_id, now)
+    MESSAGE_AUTHOR_CACHE.put((chat_id, msg_id), user_id)
+    await db.record_message(chat_id, msg_id, user_id)
+    await db.update_user_display_name(user_id, display_name, username)
+
+    user_data = await db.get_user(user_id)
+    current_cxp = (user_data.get("cxp", 0) if user_data else 0) or 0
+    old_level = calculate_level(current_cxp)
+    success = await db.update_user_cxp(
+        user_id,
+        MESSAGE_CXP,
+        update_timestamp=True,
+        category="message",
+        sub_type="chat",
+        reference_id=msg_id,
+        metadata={"chat_id": chat_id},
+    )
+    if success:
+        new_level = calculate_level(current_cxp + MESSAGE_CXP)
+        if new_level > old_level and tg_user is not None:
+            await _announce_level_up(context, tg_user, new_level)
+        try:
+            from achievements_engine import schedule_counter_and_achievement_check
+
+            schedule_counter_and_achievement_check(
+                user_id, "chat_messages", delta=1, display_name=display_name
+            )
+        except Exception:
+            pass
+    return bool(success)
+
+
 async def _resolve_reaction_emoji(reaction, context: CallbackContext) -> str | None:
     if reaction.type == "emoji":
         return reaction.emoji
@@ -711,7 +767,7 @@ async def evaluate_reaction(update: Update, context: CallbackContext):
         return
 
     reactor_level = calculate_level(reactor_data.get("cxp", 0))
-    multiplier = 1.0 + ((reactor_level - 1) * 0.05)
+    multiplier = 1.0 + (max(0, reactor_level - 1) * REACTION_LEVEL_MULT_STEP)
 
     # Calculate difference in emojis
     old_emojis = []
