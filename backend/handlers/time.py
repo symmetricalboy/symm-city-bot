@@ -324,6 +324,12 @@ async def settime_cmd(update: Update, context: CallbackContext):
             parse_mode=ParseMode.HTML,
             reply_to_message_id=update.message.message_id,
         )
+        try:
+            from achievements_engine import schedule_counter_and_achievement_check
+
+            schedule_counter_and_achievement_check(user_id, "cmd_settime", delta=1)
+        except Exception:
+            pass
     except Exception as e:
         logger.error("Error saving location for user %s: %s", user_id, e)
         await update.message.reply_text(
@@ -400,6 +406,15 @@ async def time_cmd(update: Update, context: CallbackContext):
             text=answer_text,
             parse_mode=ParseMode.HTML,
         )
+        if update.effective_user and not getattr(update.effective_user, "is_bot", True):
+            try:
+                from achievements_engine import schedule_counter_and_achievement_check
+
+                schedule_counter_and_achievement_check(
+                    update.effective_user.id, "cmd_time", delta=1
+                )
+            except Exception:
+                pass
 
     except Exception as e:
         logger.error(

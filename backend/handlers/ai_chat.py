@@ -411,6 +411,22 @@ async def _run_ask_flow(
         except Exception as log_err:
             logger.warning("Failed to archive /ask exchange: %s", log_err)
 
+        # Increment AI usage counters & evaluate achievements asynchronously
+        try:
+            if asker_id > 0:
+                from achievements_engine import (
+                    schedule_achievement_check,
+                )
+
+                await db.increment_activity_counter(asker_id, "ai_asks", 1)
+                if attached_images:
+                    await db.increment_activity_counter(asker_id, "ai_vision_queries", 1)
+                if gen_img_bytes:
+                    await db.increment_activity_counter(asker_id, "ai_images_generated", 1)
+                schedule_achievement_check(asker_id, asker_name)
+        except Exception:
+            pass
+
     except asyncio.TimeoutError:
         _stop_action_pulse()
         logger.warning("Timed out handling AI chat request for chat %s", chat_id)

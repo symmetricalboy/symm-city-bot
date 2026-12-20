@@ -1,4 +1,7 @@
 import type {
+  AchievementsHubPayload,
+  AnomalyKey,
+  AppThemeDef,
   BootstrapPayload,
   ClickerBootstrapPayload,
   ClickerLeaderboardEntry,
@@ -9,14 +12,32 @@ import type {
   CxpHistoryPayload,
   CxpLeaderboardMetric,
   CxpLeaderboardPayload,
+  GameLeaderboardsPayload,
+  GiftShopBootstrapPayload,
+  MemoryExplorePayload,
+  MemoryItemDetailPayload,
   OwnedCard,
+  OwnedCurioItem,
+  PackTypeKey,
+  QuizShowStatePayload,
   SlotBootstrapPayload,
   SlotLeaderboardEntry,
   SlotMilestoneDef,
   SlotPlayerState,
   SlotSpinOutcome,
   SlotUpgradeTrackKey,
+  StealBootstrapPayload,
+  StealConsumableKey,
+  StealExecutionResult,
+  StealLeaderboardEntry,
+  StealPlayerState,
+  StealTargetMember,
+  StealUpgradeTrackKey,
   TriadMatch,
+  TriadStoryBonusCardInfo,
+  TriadStoryChapter,
+  UserProfilePayload,
+  UserStats,
 } from './types'
 
 const DEFAULT_BACKEND_URL = 'https://symm-city-bot-production.up.railway.app'
@@ -41,6 +62,7 @@ export function extractRequestedMatchId(): number | null {
   const startParam =
     window.Telegram?.WebApp?.initDataUnsafe?.start_param ||
     params.get('tgWebAppStartParam') ||
+    params.get('startapp') ||
     ''
   const m = /^(?:match|triad)_(\d+)$/i.exec(startParam.trim())
   if (m) return Number(m[1])
@@ -95,13 +117,33 @@ export const triadApi = {
       leaderboard: BootstrapPayload['leaderboard']
     }>('/api/triad/lobby'),
 
+  story: () =>
+    requestJson<{
+      ok: boolean
+      story_chapters: TriadStoryChapter[]
+    }>('/api/triad/story'),
+
+  cosmetic: (kind: 'board' | 'deck', itemKey: string) =>
+    requestJson<{
+      ok: boolean
+      purchased: boolean
+      kind: 'board' | 'deck'
+      item_key: string
+      cost_cxp: number
+      new_cxp: number
+      stats: UserStats
+    }>('/api/triad/cosmetics', {
+      method: 'POST',
+      body: JSON.stringify({ kind, item_key: itemKey }),
+    }),
+
   saveDeck: (cardInstanceIds: number[]) =>
     requestJson<{ ok: boolean; deck_card_ids: number[] }>('/api/triad/deck', {
       method: 'PUT',
       body: JSON.stringify({ card_instance_ids: cardInstanceIds }),
     }),
 
-  buyPack: (packType: 'street' | 'harmonic' | 'vault') =>
+  buyPack: (packType: PackTypeKey) =>
     requestJson<{
       ok: boolean
       pack_type: string
@@ -138,20 +180,27 @@ export const triadApi = {
     }),
 
   createMatch: (opts: {
-    mode: 'pvp' | 'practice'
+    mode: 'pvp' | 'practice' | 'story'
+    cardInstanceIds: number[]
     npcDifficulty?: 'casual' | 'tactician' | 'architect'
+    anomaly?: AnomalyKey | 'random' | null
+    storyStageKey?: string | null
     postToGroup?: boolean
   }) =>
     requestJson<{
       ok: boolean
       posted_to_group?: boolean
       resumed_existing?: boolean
+      chapter_play_bonus_cards?: TriadStoryBonusCardInfo[]
       match: TriadMatch
     }>('/api/triad/matches/create', {
       method: 'POST',
       body: JSON.stringify({
         mode: opts.mode,
+        card_instance_ids: opts.cardInstanceIds,
         npc_difficulty: opts.npcDifficulty ?? 'tactician',
+        anomaly: opts.anomaly ?? null,
+        story_stage_key: opts.storyStageKey ?? null,
         post_to_group: Boolean(opts.postToGroup),
       }),
     }),
@@ -167,10 +216,13 @@ export const triadApi = {
       method: 'POST',
     }),
 
-  joinMatch: (matchId: number) =>
+  joinMatch: (matchId: number, cardInstanceIds: number[]) =>
     requestJson<{ ok: boolean; match: TriadMatch }>(
       `/api/triad/matches/${matchId}/join`,
-      { method: 'POST' },
+      {
+        method: 'POST',
+        body: JSON.stringify({ card_instance_ids: cardInstanceIds }),
+      },
     ),
 
   getMatch: (matchId: number) =>
@@ -231,6 +283,9 @@ export const cxpApi = {
     if (opts.limit) q.set('limit', String(opts.limit))
     return requestJson<CxpLeaderboardPayload>(`/api/cxp/leaderboard?${q.toString()}`)
   },
+
+  gameLeaderboards: (limit = 35) =>
+    requestJson<GameLeaderboardsPayload>(`/api/cxp/game-leaderboards?limit=${limit}`),
 
   history: (opts: {
     userIds?: number[]
@@ -316,7 +371,7 @@ export const clickerApi = {
 export const slotsApi = {
   state: () => requestJson<SlotBootstrapPayload>('/api/slots/state'),
 
-  spin: (multiplier: number) =>
+  spin: (multiplier: number, betPerSpin: number) =>
     requestJson<{
       ok: boolean
       spin: SlotSpinOutcome
@@ -324,7 +379,7 @@ export const slotsApi = {
       state: SlotPlayerState
     }>('/api/slots/spin', {
       method: 'POST',
-      body: JSON.stringify({ multiplier }),
+      body: JSON.stringify({ multiplier, bet_per_spin: betPerSpin }),
     }),
 
   raid: (vaultIndex: number) =>
@@ -397,6 +452,216 @@ export const slotsApi = {
       method: 'POST',
       body: JSON.stringify({ skin_key: skinKey }),
     }),
+}
+
+export const stealApi = {
+  state: () => requestJson<StealBootstrapPayload>('/api/steal/state'),
+
+  upgrade: (track: StealUpgradeTrackKey) =>
+    requestJson<{
+      ok: boolean
+      track: StealUpgradeTrackKey
+      new_level: number
+      cost_cxp: number
+      state: StealPlayerState
+      targets: StealTargetMember[]
+      leaderboard: StealLeaderboardEntry[]
+    }>('/api/steal/upgrade', {
+      method: 'POST',
+      body: JSON.stringify({ track }),
+    }),
+
+  buyItem: (itemKey: StealConsumableKey, quantity = 1) =>
+    requestJson<{
+      ok: boolean
+      item_key: StealConsumableKey
+      quantity: number
+      cost_cxp: number
+      state: StealPlayerState
+    }>('/api/steal/buy-item', {
+      method: 'POST',
+      body: JSON.stringify({ item_key: itemKey, quantity }),
+    }),
+
+  execute: (targetUserId: number | null = null) =>
+    requestJson<{
+      ok: boolean
+      result: StealExecutionResult
+      state: StealPlayerState
+      targets: StealTargetMember[]
+      leaderboard: StealLeaderboardEntry[]
+    }>('/api/steal/execute', {
+      method: 'POST',
+      body: JSON.stringify({ target_user_id: targetUserId }),
+    }),
+}
+
+export const socialApi = {
+  shop: () => requestJson<GiftShopBootstrapPayload>('/api/social/shop'),
+
+  buyCurio: (opts: {
+    curioKey: string
+    colorVariant: string
+    recipientUserId?: number | null
+    giftMessage?: string | null
+  }) =>
+    requestJson<{
+      ok: boolean
+      is_gift: boolean
+      recipient_name: string
+      new_cxp: number
+      curio: OwnedCurioItem
+      my_curios: OwnedCurioItem[]
+      recent_gifts: OwnedCurioItem[]
+    }>('/api/social/shop/buy', {
+      method: 'POST',
+      body: JSON.stringify({
+        curio_key: opts.curioKey,
+        color_variant: opts.colorVariant,
+        recipient_user_id: opts.recipientUserId ?? null,
+        gift_message: opts.giftMessage ?? null,
+      }),
+    }),
+
+  regiftCurio: (opts: {
+    curioInstanceId: number
+    recipientUserId: number
+    giftMessage?: string | null
+  }) =>
+    requestJson<{
+      ok: boolean
+      recipient_name: string
+      curio: OwnedCurioItem
+      my_curios: OwnedCurioItem[]
+      recent_gifts: OwnedCurioItem[]
+    }>('/api/social/shop/regift', {
+      method: 'POST',
+      body: JSON.stringify({
+        curio_instance_id: opts.curioInstanceId,
+        recipient_user_id: opts.recipientUserId,
+        gift_message: opts.giftMessage ?? null,
+      }),
+    }),
+
+  achievements: () =>
+    requestJson<AchievementsHubPayload>('/api/social/achievements'),
+
+  profile: (targetUserId = 0) =>
+    requestJson<UserProfilePayload>(`/api/social/profile/${targetUserId}`),
+
+  themes: () =>
+    requestJson<{
+      ok: boolean
+      cxp: number
+      equipped_app_theme: string
+      unlocked_app_themes: string[]
+      themes: AppThemeDef[]
+    }>('/api/social/themes'),
+
+  selectTheme: (themeKey: string) =>
+    requestJson<{
+      ok: boolean
+      purchased: boolean
+      cost_cxp: number
+      new_cxp: number
+      equipped_app_theme: string
+      unlocked_app_themes: string[]
+      themes: AppThemeDef[]
+    }>('/api/social/themes/select', {
+      method: 'POST',
+      body: JSON.stringify({ theme_key: themeKey }),
+    }),
+}
+
+export const quizApi = {
+  state: () => requestJson<QuizShowStatePayload>('/api/quiz/state'),
+
+  create: (opts: {
+    questionText: string
+    answerText: string
+    prizeCxp: number
+    guessCost: number
+  }) =>
+    requestJson<{
+      ok: boolean
+      became_active: boolean
+      queue_position: number
+      remaining_cxp: number
+      state: QuizShowStatePayload
+    }>('/api/quiz/create', {
+      method: 'POST',
+      body: JSON.stringify({
+        question_text: opts.questionText,
+        answer_text: opts.answerText,
+        prize_cxp: opts.prizeCxp,
+        guess_cost: opts.guessCost,
+      }),
+    }),
+
+  answer: (guess: string) =>
+    requestJson<{
+      ok: boolean
+      correct: boolean
+      guess_cost: number
+      prize_cxp: number
+      collected_cxp: number
+      guess_count: number
+      matched_answer?: string | null
+      accepted_answers?: string[] | null
+      new_cxp: number
+      state: QuizShowStatePayload
+    }>('/api/quiz/answer', {
+      method: 'POST',
+      body: JSON.stringify({ guess }),
+    }),
+
+    cancel: (questionId?: number | null) =>
+      requestJson<{
+        ok: boolean
+        was_active: boolean
+        prize_returned: number
+        collected_paid: number
+        revealed_answers: string[]
+        state: QuizShowStatePayload
+      }>('/api/quiz/cancel', {
+        method: 'POST',
+        body: JSON.stringify({
+          question_id: questionId ?? null,
+        }),
+      }),
+}
+
+export const memoryApi = {
+  explore: (opts?: {
+    q?: string
+    shelf?: string
+    scope?: string
+    subjectUserId?: number | null
+    subjectName?: string | null
+    sort?: 'featured' | 'recent' | 'alpha' | 'random'
+    limit?: number
+    offset?: number
+  }) => {
+    const params = new URLSearchParams()
+    if (opts?.q) params.set('q', opts.q)
+    if (opts?.shelf) params.set('shelf', opts.shelf)
+    if (opts?.scope) params.set('scope', opts.scope)
+    if (opts?.subjectUserId !== undefined && opts.subjectUserId !== null) {
+      params.set('subject_user_id', String(opts.subjectUserId))
+    } else if (opts?.subjectName) {
+      params.set('subject_name', opts.subjectName)
+    }
+    if (opts?.sort) params.set('sort', opts.sort)
+    if (opts?.limit) params.set('limit', String(opts.limit))
+    if (opts?.offset) params.set('offset', String(opts.offset))
+    const qs = params.toString()
+    return requestJson<MemoryExplorePayload>(
+      `/api/memories/explore${qs ? `?${qs}` : ''}`,
+    )
+  },
+
+  item: (docId: number) =>
+    requestJson<MemoryItemDetailPayload>(`/api/memories/item/${docId}`),
 }
 
 export function connectMatchWebSocket(

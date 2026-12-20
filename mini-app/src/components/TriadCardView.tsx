@@ -1,6 +1,12 @@
 import { useId, type CSSProperties } from 'react'
-import type { CatalogCard, EffectiveEdges, HydratedHandCard } from '../types'
+import type {
+  CatalogCard,
+  EffectiveEdges,
+  HydratedHandCard,
+  TriadDeckColorDef,
+} from '../types'
 import { formatRank } from '../triadPreview'
+import { CyberIcon } from './CyberIcon'
 
 export type CardLike = (CatalogCard | HydratedHandCard) & {
   is_foil?: boolean
@@ -17,6 +23,7 @@ interface TriadCardViewProps {
   countBadge?: number
   inDeck?: boolean
   flipAnim?: 'basic' | 'symmetry' | 'combo' | null
+  deckColor?: TriadDeckColorDef | null
   onClick?: () => void
   disabled?: boolean
 }
@@ -603,6 +610,7 @@ export function TriadCardView({
   countBadge,
   inDeck = false,
   flipAnim = null,
+  deckColor = null,
   onClick,
   disabled = false,
 }: TriadCardViewProps) {
@@ -625,20 +633,28 @@ export function TriadCardView({
     sideClass = 'owned-enemy'
   }
 
-  const symBadge =
+  const symLabel =
     card.symmetry_type === 'PURE'
-      ? '✦'
+      ? 'P4'
       : card.symmetry_type === 'DUAL'
-        ? '✥'
+        ? 'D2'
         : card.symmetry_type === 'HORIZONTAL'
-          ? '↔'
+          ? 'H'
           : card.symmetry_type === 'VERTICAL'
-            ? '↕'
+            ? 'V'
             : null
 
   const styleVars = {
     '--card-hue-a': String(card.hue_a),
     '--card-hue-b': String(card.hue_b),
+    ...(deckColor && deckColor.key !== 'cyber_cyan'
+      ? {
+          borderColor: deckColor.border,
+          boxShadow: selected
+            ? `0 0 0 2px #ffffff, 0 0 20px ${deckColor.glow}`
+            : `0 0 14px ${deckColor.glow}`,
+        }
+      : {}),
   } as CSSProperties
 
   const Tag = onClick ? 'button' : 'div'
@@ -685,26 +701,39 @@ export function TriadCardView({
       {/* Top-right Rarity / Foil / Symmetry Indicators */}
       <div className="card-badges-top" aria-hidden="true">
         {card.is_foil && <span className="foil-pill">FOIL</span>}
-        {symBadge && (
+        {symLabel && (
           <span className="sym-pill" title={`Symmetry: ${card.symmetry_type}`}>
-            {symBadge}
+            {symLabel}
           </span>
         )}
         {locked && (
           <span className="lock-pill" title="Crystalline Locked">
-            🔒
+            <CyberIcon name="lock" size={10} />
           </span>
         )}
       </div>
 
       {countBadge && countBadge > 1 && (
-        <span className="stack-count-badge">×{countBadge}</span>
+        <span className="stack-count-badge">&times;{countBadge}</span>
       )}
       {inDeck && <span className="deck-equipped-dot" title="Equipped in 5-Card Deck" />}
 
-      {/* Subtle Bottom Rarity Stars (no title text cluttering the card face!) */}
+      {/* Subtle Bottom Vector Rarity Pips */}
       <div className="card-stars-chip" aria-hidden="true">
-        {card.rarity > 0 ? '★'.repeat(card.rarity) : '◇'}
+        {card.rarity > 0 ? (
+          Array.from({ length: card.rarity }, (_, idx) => (
+            <svg key={idx} viewBox="0 0 12 12" width="8" height="8" className="triad-rarity-star">
+              <polygon
+                points="6,0.8 7.5,4.1 11.1,4.5 8.4,6.9 9.1,10.5 6,8.7 2.9,10.5 3.6,6.9 0.9,4.5 4.5,4.1"
+                fill="currentColor"
+              />
+            </svg>
+          ))
+        ) : (
+          <svg viewBox="0 0 12 12" width="8" height="8" className="triad-rarity-star">
+            <polygon points="6,1 11,6 6,11 1,6" fill="none" stroke="currentColor" strokeWidth="1.4" />
+          </svg>
+        )}
       </div>
     </Tag>
   )

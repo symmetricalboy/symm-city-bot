@@ -816,6 +816,18 @@ def build_cxp_history_report(
             "count": 0,
             "taps": 0,
         },
+        "curio": {
+            "net": 0,
+            "gained": 0,
+            "lost": 0,
+            "count": 0,
+        },
+        "achievement": {
+            "net": 0,
+            "gained": 0,
+            "lost": 0,
+            "count": 0,
+        },
         "give": {
             "net": 0,
             "gained": 0,
@@ -873,11 +885,11 @@ def build_cxp_history_report(
             elif sub == "wrong_guesses" or sub == "wrong_guess":
                 bucket["wrong_guesses"] += 1
         elif cat_key == "triad":
-            if sub in ("match_win", "practice_win"):
+            if sub in ("match_win", "practice_win", "story_win"):
                 bucket["wins"] += 1
-            elif sub in ("match_loss", "practice_loss"):
+            elif sub in ("match_loss", "practice_loss", "story_loss"):
                 bucket["losses"] += 1
-            elif sub in ("match_draw", "practice_draw"):
+            elif sub in ("match_draw", "practice_draw", "story_draw"):
                 bucket["draws"] += 1
             elif sub == "pack_purchase":
                 bucket["packs"] += 1
@@ -1827,3 +1839,12 @@ async def history_cmd(update: Update, context: CallbackContext):
             text=caption_html,
             parse_mode=ParseMode.HTML,
         )
+    if update.effective_user and not getattr(update.effective_user, "is_bot", True):
+        try:
+            from achievements_engine import schedule_counter_and_achievement_check
+
+            schedule_counter_and_achievement_check(
+                update.effective_user.id, "cmd_history", delta=1
+            )
+        except Exception:
+            pass

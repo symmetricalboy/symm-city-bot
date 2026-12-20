@@ -12,6 +12,7 @@ from telegram.constants import ParseMode
 from telegram.ext import CallbackContext
 
 from database import db
+from group_announcer import build_miniapp_deep_link
 from handlers.games import _resolve_group_actor
 from triad_api import (
     build_group_deep_link,
@@ -37,27 +38,27 @@ async def _send_dm_webapp_launcher(
             challenger = html.escape(m.get("challenger_name") or "Challenger")
             anom = ANOMALY_DEFINITIONS.get(m.get("anomaly") or "pure_board", ANOMALY_DEFINITIONS["pure_board"])
             text = (
-                f"⚔️ <b>Symm Triad — Match #{match_id}</b>\n\n"
+                f"⚔️ <b>Symm Triad — Best-of-3 Match #{match_id}</b>\n\n"
                 f"👤 <b>Challenger:</b> {challenger}\n"
-                f"🌀 <b>Board Anomaly:</b> {html.escape(anom['name'])} <i>({html.escape(anom['short'])})</i>\n"
-                f"🏆 <b>Stakes:</b> Steal 1 card for keeps + <b>1,200–2,000 CXP</b>!\n\n"
-                f"Tap below to jump straight into the duel:"
+                f"🌀 <b>Rule Modifier:</b> {anom.get('badge', '🌀')} {html.escape(anom['name'])} <i>({html.escape(anom['short'])})</i>\n"
+                f"🏆 <b>Stakes:</b> Steal 1 card for keeps + <b>2,650–5,400 CXP</b>!\n\n"
+                f"Tap below to select your 5 cards &amp; enter the duel:"
             )
             btn_label = f"⚔️ Enter Duel #{match_id}"
         else:
             text = (
                 f"ℹ️ <b>Match #{match_id}</b> has already finished or been claimed — "
-                f"launch <b>Symm Triad</b> below to challenge someone new, open packs, or edit your deck!"
+                f"launch <b>Symm Triad</b> below to challenge someone new, play Story Mode, or open packs!"
             )
             launch_url = build_mini_app_launch_url(match_id=None)
             btn_label = "🃏 Launch Symm Triad"
     else:
         text = (
-            "🃏 <b>Symm Triad — 3×3 Tactical Card Game</b>\n\n"
-            "• Claim your free <b>8-card Starter Kit</b> &amp; collect <b>128 symm.city cards</b>\n"
-            "• Spend CXP on <b>Card Packs</b> &amp; fuse duplicates into <b>Prismatic Foils</b>\n"
-            "• Trigger <b>Symmetry Flips</b>, <b>Ripple Combos</b>, &amp; <b>Axis Resonance</b>\n"
-            "• Beat rivals to <b>steal 1 card for keeps</b> + earn <b>1,200–2,000 CXP</b>!"
+            "🃏 <b>Symm Triad — Best-of-3 Tactical Card Game</b>\n\n"
+            "• Claim your free <b>8-card Starter Kit</b> &amp; collect <b>256 symm.city cards</b>\n"
+            "• Conquer the <b>6-Chapter Story Campaign</b> for bonus cards &amp; boss rewards\n"
+            "• Choose from <b>12 Rule Modifiers</b>, equip custom <b>Board &amp; Deck Cosmetics</b>, &amp; hand-pick 5 cards every match\n"
+            "• Beat rivals in Best-of-3 duels to <b>steal 1 card for keeps</b> + earn <b>2,650–5,400 CXP</b>!"
         )
         btn_label = "🃏 Launch Symm Triad"
 
@@ -106,7 +107,7 @@ async def triad_cmd(update: Update, context: CallbackContext) -> None:
     sub_arg = context.args[0].strip().lower() if context.args else ""
     invoked_cmd = (update.message.text or "").split()[0].split("@")[0].lower().lstrip("/")
 
-    # `/duel` or `/triad invite` / `/triad open` immediately creates & posts an Open Duel Invite in chat!
+    # `/duel` or `/triad invite` / `/triad open` launches directly into the 5-card + Rule Modifier setup!
     if sub_arg in ("invite", "open", "challenge", "pvp") or (invoked_cmd == "duel" and not sub_arg):
         actor_id, actor_name, _, is_unlinked_channel = await _resolve_group_actor(update)
         if not actor_id:
@@ -127,45 +128,62 @@ async def triad_cmd(update: Update, context: CallbackContext) -> None:
             return
 
         await db.ensure_triad_user_initialized(actor_id, display_name=actor_name)
-        res = await db.create_triad_match(
-            challenger_id=actor_id,
-            challenger_name=actor_name,
-            mode="pvp",
-        )
-        if not res.get("ok"):
-            if res.get("reason") == "already_in_match":
-                mid = int(res["match_id"])
-                deep = build_group_deep_link(bot_uname, match_id=mid)
-                kb = InlineKeyboardMarkup(
-                    [[InlineKeyboardButton(f"⚔️ Open Match #{mid}", url=deep)]]
+        existing = await db.get_user_active_triad_match(actor_id)
+        if existing:
+            mid = int(existing["id"])
+            if existing["status"] == "open" and not existing.get("group_message_id"):
+                await post_open_invite_to_group(
+                    existing,
+                    override_thread_id=thread_id,
+                    use_override_thread=True,
                 )
-                await context.bot.send_message(
-                    chat_id=update.effective_chat.id,
-                    message_thread_id=thread_id,
-                    text=f"🃏 <b>{html.escape(actor_name)}</b>, you already have an open or active Symm Triad duel (<b>Match #{mid}</b>)!",
-                    parse_mode=ParseMode.HTML,
-                    reply_markup=kb,
-                )
+                return
+            deep = build_group_deep_link(bot_uname, match_id=mid)
+            kb = InlineKeyboardMarkup(
+                [[InlineKeyboardButton(f"⚔️ Open Match #{mid}", url=deep)]]
+            )
+            await context.bot.send_message(
+                chat_id=update.effective_chat.id,
+                message_thread_id=thread_id,
+                text=f"🃏 <b>{html.escape(actor_name)}</b>, you already have an open or active Symm Triad duel (<b>Match #{mid}</b>)!",
+                parse_mode=ParseMode.HTML,
+                reply_markup=kb,
+            )
             return
 
-        await post_open_invite_to_group(
-            res["match"],
-            override_thread_id=thread_id,
-            use_override_thread=True,
+        invite_setup_link = build_miniapp_deep_link(bot_uname, "triad_invite")
+        kb = InlineKeyboardMarkup(
+            [[InlineKeyboardButton("⚔️ Pick 5 Cards & Rule Modifier", url=invite_setup_link)]]
+        )
+        await context.bot.send_message(
+            chat_id=update.effective_chat.id,
+            message_thread_id=thread_id,
+            text=(
+                f"⚔️ <b>{html.escape(actor_name)}</b> wants to host a <b>Best-of-3 Symm Triad Duel</b>!\n"
+                f"Tap below to choose your <b>Rule Modifier</b> &amp; hand-pick your <b>5 match cards</b> — "
+                f"your open invite will post right here in chat!"
+            ),
+            parse_mode=ParseMode.HTML,
+            reply_markup=kb,
         )
         return
 
     # Default `/triad` (`/cards`, `/tt`) overview + Play / Post Invite info
     play_link = build_group_deep_link(bot_uname, match_id=None)
+    invite_link = build_miniapp_deep_link(bot_uname, "triad_invite")
     text = (
-        "🃏 <b>Symm Triad — 3×3 Tactical Card Game</b>\n\n"
-        "Collect <b>128 symm.city cards</b>, spend CXP on packs, trigger <b>Symmetry Flips &amp; Ripple Combos</b>, "
-        "and beat rivals to <b>steal 1 card for keeps</b> + earn <b>1,200–2,000 CXP</b>!\n\n"
-        "💡 <i>Tip: Type</i> <code>/duel</code> <i>(or</i> <code>/triad invite</code><i>) to drop an open match invite right here in chat, "
-        "or post one directly from inside the Mini App!</i>"
+        "🃏 <b>Symm Triad — Best-of-3 Tactical Card Game</b>\n\n"
+        "Collect <b>256 symm.city cards</b>, conquer the <b>6-Chapter Story Campaign</b> for bonus cards, "
+        "equip custom <b>Board &amp; Deck Cosmetics</b>, choose from <b>12 Rule Modifiers</b>, "
+        "and beat rivals in Best-of-3 duels to <b>steal 1 card for keeps</b> + earn <b>2,650–5,400 CXP</b>!"
     )
     kb = InlineKeyboardMarkup(
-        [[InlineKeyboardButton("🃏 Play Symm Triad", url=play_link)]]
+        [
+            [
+                InlineKeyboardButton("🃏 Open Symm Triad", url=play_link),
+                InlineKeyboardButton("⚔️ Host Open Duel", url=invite_link),
+            ]
+        ]
     )
     await context.bot.send_message(
         chat_id=update.effective_chat.id,

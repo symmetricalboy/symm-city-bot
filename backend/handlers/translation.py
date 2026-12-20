@@ -258,6 +258,15 @@ async def _translate_message(
             await db.save_original_translation_text(
                 update.effective_chat.id, root_msg_id, text_to_translate
             )
+            if command_user_id and command_user_id > 0:
+                try:
+                    from achievements_engine import schedule_counter_and_achievement_check
+
+                    schedule_counter_and_achievement_check(
+                        command_user_id, "cmd_translate", delta=1, display_name=command_user_name
+                    )
+                except Exception:
+                    pass
 
 
         else:
@@ -756,6 +765,15 @@ async def translate_callback(update: Update, context: CallbackContext):
 
             # Unconditionally save the pure original string under the root ID
             await db.save_original_translation_text(chat_id, root_msg_id, original_text)
+            if query.from_user and not getattr(query.from_user, "is_bot", True):
+                try:
+                    from achievements_engine import schedule_counter_and_achievement_check
+
+                    schedule_counter_and_achievement_check(
+                        query.from_user.id, "cmd_translate", delta=1
+                    )
+                except Exception:
+                    pass
 
 
         else:

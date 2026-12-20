@@ -7,6 +7,7 @@ import type {
   ClickerPlayerState,
   ClickerUpgradeTrackKey,
 } from '../types'
+import { CyberIcon, CyberTokenIcon } from './CyberIcon'
 
 export type ClickerSubTab = 'play' | 'upgrades' | 'style' | 'ranks'
 
@@ -45,20 +46,17 @@ interface CanvasParticle {
   alpha: number
   decay: number
   color: string
-  shape: 'star' | 'rect' | 'circle' | 'diamond' | 'heart' | 'emoji'
-  emoji?: string
+  shape: 'star' | 'rect' | 'circle' | 'diamond' | 'heart' | 'hex_gem' | 'bolt'
 }
 
 const GLITTER_PALETTES: Record<string, string[]> = {
   classic_glitter: ['#fde047', '#38bdf8', '#f472b6', '#ffffff', '#34d399'],
   confetti_cannon: ['#fb7185', '#fbbf24', '#34d399', '#38bdf8', '#c084fc', '#fb923c'],
-  emoji_rain: ['#fde047', '#38bdf8', '#f472b6'],
+  emoji_rain: ['#fde047', '#38bdf8', '#f472b6', '#34d399'],
   laser_sparks: ['#22d3ee', '#c084fc', '#4ade80', '#f43f5e'],
   hearts_stars: ['#f9a8d4', '#fde68a', '#c4b5fd', '#a5f3fc', '#ffffff'],
   royal_fireworks: ['#fef08a', '#f59e0b', '#fb7185', '#38bdf8', '#c084fc', '#ffffff'],
 }
-
-const EMOJI_CHOICES = ['✨', '💎', '🚀', '🔥', '💰', '🎉', '⚡', '🌟']
 
 // -------------------------------------------------------------------
 // PROCEDURAL WEBAUDIO SYNTHESIZER (Zero External Audio Dependencies!)
@@ -358,7 +356,7 @@ export function ClickerGameView({
         const m = res.new_milestones[0]
         triggerHaptic('success')
         onShowToast(
-          `🏅 Milestone Unlocked: ${m.icon} ${m.name} (+${m.reward_cxp} CXP)!`,
+          `Milestone Unlocked: ${m.name} (+${m.reward_cxp} CXP)!`,
         )
       }
     } catch {
@@ -459,11 +457,34 @@ export function ClickerGameView({
             ctx.translate(p.x, p.y)
             ctx.rotate(p.rot)
 
-            if (p.shape === 'emoji' && p.emoji) {
-              ctx.font = `${Math.round(p.size * 2.1)}px system-ui, sans-serif`
-              ctx.textAlign = 'center'
-              ctx.textBaseline = 'middle'
-              ctx.fillText(p.emoji, 0, 0)
+            if (p.shape === 'hex_gem') {
+              ctx.strokeStyle = p.color
+              ctx.fillStyle = p.color
+              ctx.lineWidth = 1.4
+              ctx.beginPath()
+              const r = p.size * 1.45
+              for (let s = 0; s < 6; s++) {
+                const a = (s * Math.PI) / 3
+                if (s === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r)
+                else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r)
+              }
+              ctx.closePath()
+              ctx.globalAlpha = Math.max(0, p.alpha * 0.45)
+              ctx.fill()
+              ctx.globalAlpha = Math.max(0, p.alpha)
+              ctx.stroke()
+            } else if (p.shape === 'bolt') {
+              ctx.fillStyle = p.color
+              const r = p.size * 1.5
+              ctx.beginPath()
+              ctx.moveTo(r * 0.25, -r)
+              ctx.lineTo(-r * 0.55, r * 0.1)
+              ctx.lineTo(0, r * 0.1)
+              ctx.lineTo(-r * 0.25, r)
+              ctx.lineTo(r * 0.55, -r * 0.1)
+              ctx.lineTo(0, -r * 0.1)
+              ctx.closePath()
+              ctx.fill()
             } else if (p.shape === 'rect') {
               ctx.fillStyle = p.color
               ctx.fillRect(-p.size, -p.size * 0.52, p.size * 2, p.size * 1.04)
@@ -543,15 +564,13 @@ export function ClickerGameView({
           (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45
         const speed = (2.4 + Math.random() * 5.8) * speedMul
         let shape: CanvasParticle['shape'] = 'star'
-        let emoji: string | undefined
 
         if (particlePackKey === 'confetti_cannon') {
           shape = i % 3 === 0 ? 'star' : 'rect'
         } else if (particlePackKey === 'emoji_rain') {
-          shape = i % 2 === 0 ? 'emoji' : 'star'
-          emoji = EMOJI_CHOICES[Math.floor(Math.random() * EMOJI_CHOICES.length)]
+          shape = i % 3 === 0 ? 'bolt' : i % 2 === 0 ? 'hex_gem' : 'star'
         } else if (particlePackKey === 'laser_sparks') {
-          shape = i % 2 === 0 ? 'diamond' : 'star'
+          shape = i % 2 === 0 ? 'diamond' : 'bolt'
         } else if (particlePackKey === 'hearts_stars') {
           shape = i % 2 === 0 ? 'heart' : 'star'
         } else if (particlePackKey === 'royal_fireworks') {
@@ -572,7 +591,6 @@ export function ClickerGameView({
           decay: 0.017 + Math.random() * 0.014,
           color: palette[Math.floor(Math.random() * palette.length)],
           shape,
-          emoji,
         })
       }
 
@@ -625,13 +643,17 @@ export function ClickerGameView({
     return (
       <div className="tab-panel-inner">
         <section className="panel-card">
-          <div className="error-note">⚠️ {err || 'Could not load CXP Clicker.'}</div>
+          <div className="error-note icon-inline-row">
+            <CyberIcon name="warning" size={16} />
+            <span>{err || 'Could not load CXP Clicker.'}</span>
+          </div>
           <button
             type="button"
-            className="btn-primary btn-wide"
+            className="btn-primary btn-wide btn-with-icon"
             onClick={() => void loadInitialState()}
           >
-            ↻ Retry
+            <CyberIcon name="refresh" size={15} />
+            <span>Retry</span>
           </button>
         </section>
       </div>
@@ -765,9 +787,9 @@ export function ClickerGameView({
       localX + (Math.random() - 0.5) * 26,
       localY - 18,
       isCrit
-        ? `✨ JACKPOT +${tapGain} CXP!`
+        ? `JACKPOT +${tapGain} CXP!`
         : feverNow
-          ? `🔥 +${tapGain} CXP!`
+          ? `FEVER +${tapGain} CXP!`
           : `+${tapGain} CXP`,
       isCrit,
     )
@@ -795,7 +817,7 @@ export function ClickerGameView({
     triggerHaptic('success')
     if (!muted) playClickerSynth(state.equipped_sfx, combo + 4, 'crit')
     spawnBurst(lx, ly, 'royal_fireworks', 'mega', '#fde047')
-    pushFloatingPopup(lx, ly - 10, `🌟 DISCO ORB +${orbBonus} CXP!`, true, true)
+    pushFloatingPopup(lx, ly - 10, `DISCO ORB +${orbBonus} CXP!`, true, true)
   }
 
   const handleCollectBank = async () => {
@@ -818,13 +840,13 @@ export function ClickerGameView({
         pushFloatingPopup(
           rect.width / 2,
           52,
-          `🏦 BANK +${res.collected_cxp.toLocaleString()} CXP!`,
+          `BANK +${res.collected_cxp.toLocaleString()} CXP!`,
           true,
         )
       }
       applyServerState(res.state)
       onShowToast(
-        `🏦 Collected +${res.collected_cxp.toLocaleString()} CXP from your Piggy Bank!`,
+        `Collected +${res.collected_cxp.toLocaleString()} CXP from your Piggy Bank!`,
       )
     } catch (e) {
       triggerHaptic('error')
@@ -852,7 +874,7 @@ export function ClickerGameView({
           : prev,
       )
       applyServerState(res.state)
-      onShowToast(`⚡ Upgraded to ${res.tier_name} (Lv.${res.new_level})!`)
+      onShowToast(`Upgraded to ${res.tier_name} (Lv.${res.new_level})!`)
     } catch (e) {
       triggerHaptic('error')
       onShowToast(e instanceof Error ? e.message : 'Upgrade failed.')
@@ -889,7 +911,7 @@ export function ClickerGameView({
       )
       applyServerState(res.state)
       if (res.purchased) {
-        onShowToast(`🎨 Unlocked & equipped new Clicker style!`)
+        onShowToast('Unlocked & equipped new Clicker style!')
       }
     } catch (e) {
       triggerHaptic('error')
@@ -917,8 +939,9 @@ export function ClickerGameView({
             >
               <div className="row-between">
                 <div>
-                  <div className="piggy-title-line">
-                    <span>🏦 Auto-Click Piggy Bank</span>
+                  <div className="piggy-title-line icon-inline-row">
+                    <CyberIcon name="bank" size={16} />
+                    <span>Auto-Click Piggy Bank</span>
                     {state.auto_per_min > 0 ? (
                       <span className="piggy-rate-pill">
                         +{state.auto_per_min}/min
@@ -931,22 +954,27 @@ export function ClickerGameView({
                     <strong>{collectibleBank.toLocaleString()}</strong> /{' '}
                     {state.bank_capacity.toLocaleString()} CXP
                     {isBankFull && (
-                      <span className="bank-full-tag"> • FULL! COLLECT NOW</span>
+                      <span className="bank-full-tag"> &bull; FULL! COLLECT NOW</span>
                     )}
                   </div>
                 </div>
 
                 <button
                   type="button"
-                  className={`btn-compact ${
+                  className={`btn-compact btn-with-icon ${
                     collectibleBank > 0 ? 'btn-primary piggy-collect-pulse' : 'btn-secondary'
                   }`}
                   disabled={collectibleBank <= 0 || busyShop}
                   onClick={() => void handleCollectBank()}
                 >
-                  {collectibleBank > 0
-                    ? `💰 Collect +${collectibleBank.toLocaleString()}`
-                    : 'Empty'}
+                  {collectibleBank > 0 ? (
+                    <>
+                      <CyberIcon name="cxp-coin" size={15} />
+                      <span>Collect +{collectibleBank.toLocaleString()}</span>
+                    </>
+                  ) : (
+                    <span>Empty</span>
+                  )}
                 </button>
               </div>
 
@@ -967,39 +995,51 @@ export function ClickerGameView({
             >
               {/* Top Mini Status Strip */}
               <div className="clicker-hud-strip">
-                <span className="clicker-stat-pill">
-                  👆 <strong>+{hasCharge ? state.tap_power : 1}</strong>/tap
+                <span className="clicker-stat-pill icon-inline-row">
+                  <CyberIcon name="clicker" size={15} />
+                  <strong>+{hasCharge ? state.tap_power : 1}</strong>/tap
                   {state.crit_pct > 0 && hasCharge && (
-                    <em> • {state.crit_pct}% 3×</em>
+                    <em> &bull; {state.crit_pct}% 3x</em>
                   )}
                 </span>
 
-                <span className="clicker-stat-pill">
-                  🎯 <strong>{displayedTaps.toLocaleString()}</strong> taps
+                <span className="clicker-stat-pill icon-inline-row">
+                  <CyberIcon name="crosshair" size={14} />
+                  <strong>{displayedTaps.toLocaleString()}</strong> taps
                 </span>
 
                 <button
                   type="button"
-                  className="sfx-mute-btn"
+                  className="sfx-mute-btn btn-with-icon"
                   onClick={handleToggleMute}
                   aria-label={muted ? 'Unmute clicker sounds' : 'Mute clicker sounds'}
                 >
-                  {muted ? '🔇 Muted' : '🔊 SFX'}
+                  <CyberIcon name={muted ? 'speaker-mute' : 'speaker'} size={14} />
+                  <span>{muted ? 'Muted' : 'SFX'}</span>
                 </button>
               </div>
 
               {/* Disco Fever Banner or Combo Bar */}
               <div className="fever-meter-wrap">
                 <div className="row-between tiny-meter-labels">
-                  <span>
-                    {isFeverActive
-                      ? '🌈 DISCO FEVER OVERDRIVE (+1 BONUS / TAP!)'
-                      : combo > 1
-                        ? `🔥 ${combo}× Tap Combo!`
-                        : '🔥 Mash to fill Disco Fever!'}
+                  <span className="icon-inline-row">
+                    <CyberIcon
+                      name={isFeverActive ? 'disco-orb' : 'flame'}
+                      size={13}
+                    />
+                    <span>
+                      {isFeverActive
+                        ? 'DISCO FEVER OVERDRIVE (+1 BONUS / TAP!)'
+                        : combo > 1
+                          ? `${combo}x Tap Combo!`
+                          : 'Mash to fill Disco Fever!'}
+                    </span>
                   </span>
-                  <span>
-                    🔋 {Math.floor(liveEnergy)}/{state.max_energy}
+                  <span className="icon-inline-row">
+                    <CyberIcon name="bolt" size={13} />
+                    <span>
+                      {Math.floor(liveEnergy)}/{state.max_energy}
+                    </span>
                   </span>
                 </div>
                 <div className="dual-meters-row">
@@ -1067,7 +1107,7 @@ export function ClickerGameView({
                   onClick={handlePopDiscoOrb}
                   aria-label="Pop Golden Disco Orb for bonus CXP"
                 >
-                  🌟
+                  <CyberIcon name="disco-orb" size={26} color="#fde047" />
                 </button>
               )}
 
@@ -1114,8 +1154,8 @@ export function ClickerGameView({
 
               <p className="tiny-hint clicker-footer-hint">
                 {hasCharge
-                  ? `Colorway: ${activeColorway.badge} ${activeColorway.name}`
-                  : '🔋 Capacitor recharging — taps grant classic +1 CXP while charge refills!'}
+                  ? `Colorway: ${activeColorway.name}`
+                  : 'Capacitor recharging — taps grant classic +1 CXP while charge refills!'}
               </p>
             </section>
           </div>
@@ -1130,14 +1170,18 @@ export function ClickerGameView({
       >
         {activePage === 'upgrades' && (
           <div className="tab-panel-inner">
-            <section className="panel-card">
+            <section className="panel-card cyber-bracket-card">
               <div className="row-between">
                 <div>
                   <span className="pill-badge">Balanced Progression</span>
-                  <h2 className="section-heading">⚡ Clicker Upgrades</h2>
+                  <h2 className="section-heading icon-inline-row">
+                    <CyberIcon name="bolt" size={20} />
+                    <span>Clicker Upgrades</span>
+                  </h2>
                 </div>
-                <span className="hud-cxp-pill">
-                  ✨ {displayedCxp.toLocaleString()} CXP
+                <span className="hud-cxp-pill icon-inline-row">
+                  <CyberIcon name="cxp-coin" size={16} />
+                  <span>{displayedCxp.toLocaleString()} CXP</span>
                 </span>
               </div>
 
@@ -1162,7 +1206,9 @@ export function ClickerGameView({
                     <div key={tKey} className="upgrade-track-card">
                       <div className="row-between">
                         <div className="upgrade-track-title">
-                          <span className="upgrade-icon">{track.icon}</span>
+                          <span className="upgrade-icon">
+                            <CyberTokenIcon token={track.icon} size={22} />
+                          </span>
                           <div>
                             <strong>{track.name}</strong>
                             <div className="tiny-hint">
@@ -1204,7 +1250,10 @@ export function ClickerGameView({
                             : `Need ${nextTier.cost.toLocaleString()} CXP • ${nextTier.name}`}
                         </button>
                       ) : (
-                        <div className="maxed-pill-banner">✨ MAX LEVEL UNLOCKED</div>
+                        <div className="maxed-pill-banner icon-inline-row">
+                          <CyberIcon name="sparkle" size={14} />
+                          <span>MAX LEVEL UNLOCKED</span>
+                        </div>
                       )}
                     </div>
                   )
@@ -1223,36 +1272,59 @@ export function ClickerGameView({
       >
         {activePage === 'style' && (
           <div className="tab-panel-inner">
-            <section className="panel-card">
+            <section className="panel-card cyber-bracket-card">
               <div className="row-between">
                 <div>
                   <span className="pill-badge">Purely Decorative Flex</span>
-                  <h2 className="section-heading">🎨 Button Shop &amp; FX</h2>
+                  <h2 className="section-heading icon-inline-row">
+                    <CyberIcon name="palette" size={20} />
+                    <span>Button Shop &amp; FX</span>
+                  </h2>
                 </div>
-                <span className="hud-cxp-pill">
-                  ✨ {displayedCxp.toLocaleString()} CXP
+                <span className="hud-cxp-pill icon-inline-row">
+                  <CyberIcon name="cxp-coin" size={16} />
+                  <span>{displayedCxp.toLocaleString()} CXP</span>
                 </span>
               </div>
 
               <div className="filter-scroll-row">
                 {(
                   [
-                    ['colorway', `🎨 Colorways (${state.unlocked_colorways.length}/${catalog.colorways.length})`],
-                    ['particle', `🎆 Glitter FX (${state.unlocked_particles.length}/${catalog.particles.length})`],
-                    ['sfx', `🔊 Synth SFX (${state.unlocked_sfx.length}/${catalog.sfx.length})`],
-                    ['title', `🏷️ Labels (${state.unlocked_titles.length}/${catalog.titles.length})`],
+                    [
+                      'colorway',
+                      `Colorways (${state.unlocked_colorways.length}/${catalog.colorways.length})`,
+                      'palette',
+                    ],
+                    [
+                      'particle',
+                      `Glitter FX (${state.unlocked_particles.length}/${catalog.particles.length})`,
+                      'sparkle',
+                    ],
+                    [
+                      'sfx',
+                      `Synth SFX (${state.unlocked_sfx.length}/${catalog.sfx.length})`,
+                      'speaker',
+                    ],
+                    [
+                      'title',
+                      `Labels (${state.unlocked_titles.length}/${catalog.titles.length})`,
+                      'ticket',
+                    ],
                   ] as const
-                ).map(([catKey, lbl]) => (
+                ).map(([catKey, lbl, cIcon]) => (
                   <button
                     key={catKey}
                     type="button"
-                    className={`mini-filter-btn ${styleCategory === catKey ? 'active' : ''}`}
+                    className={`mini-filter-btn btn-with-icon ${
+                      styleCategory === catKey ? 'active' : ''
+                    }`}
                     onClick={() => {
                       triggerHaptic('select')
                       setStyleCategory(catKey)
                     }}
                   >
-                    {lbl}
+                    <CyberIcon name={cIcon} size={14} />
+                    <span>{lbl}</span>
                   </button>
                 ))}
               </div>
@@ -1279,9 +1351,7 @@ export function ClickerGameView({
                             aria-hidden="true"
                           />
                           <div className="cosmetic-meta">
-                            <strong>
-                              {cw.badge} {cw.name}
-                            </strong>
+                            <strong>{cw.name}</strong>
                             <span className="tiny-hint">{cw.tagline}</span>
                           </div>
                         </div>
@@ -1299,7 +1369,7 @@ export function ClickerGameView({
                           onClick={() => void handleCosmeticAction('colorway', cw.key)}
                         >
                           {equipped
-                            ? '✓ Equipped'
+                            ? 'Equipped'
                             : owned
                               ? 'Equip Colorway'
                               : `Unlock • ${cw.cost.toLocaleString()} CXP`}
@@ -1323,7 +1393,9 @@ export function ClickerGameView({
                         className={`cosmetic-item-card ${equipped ? 'is-equipped' : ''}`}
                       >
                         <div className="cosmetic-preview-row">
-                          <span className="cosmetic-big-icon">{pk.icon}</span>
+                          <span className="cosmetic-big-icon">
+                            <CyberTokenIcon token={pk.icon} fallback="sparkle" size={24} />
+                          </span>
                           <div className="cosmetic-meta">
                             <strong>{pk.name}</strong>
                             <span className="tiny-hint">{pk.tagline}</span>
@@ -1342,7 +1414,7 @@ export function ClickerGameView({
                           onClick={() => void handleCosmeticAction('particle', pk.key)}
                         >
                           {equipped
-                            ? '✓ Equipped'
+                            ? 'Equipped'
                             : owned
                               ? 'Equip FX'
                               : `Unlock • ${pk.cost.toLocaleString()} CXP`}
@@ -1366,17 +1438,20 @@ export function ClickerGameView({
                         className={`cosmetic-item-card ${equipped ? 'is-equipped' : ''}`}
                       >
                         <div className="cosmetic-preview-row">
-                          <span className="cosmetic-big-icon">{sk.icon}</span>
+                          <span className="cosmetic-big-icon">
+                            <CyberTokenIcon token={sk.icon} fallback="speaker" size={24} />
+                          </span>
                           <div className="cosmetic-meta">
                             <strong>{sk.name}</strong>
                             <span className="tiny-hint">{sk.tagline}</span>
                           </div>
                           <button
                             type="button"
-                            className="btn-secondary btn-xs"
+                            className="btn-secondary btn-xs btn-with-icon"
                             onClick={() => playClickerSynth(sk.key, 3, 'tap')}
                           >
-                            ▶ Test
+                            <CyberIcon name="play" size={12} />
+                            <span>Test</span>
                           </button>
                         </div>
                         <button
@@ -1392,7 +1467,7 @@ export function ClickerGameView({
                           onClick={() => void handleCosmeticAction('sfx', sk.key)}
                         >
                           {equipped
-                            ? '✓ Equipped'
+                            ? 'Equipped'
                             : owned
                               ? 'Equip Sound'
                               : `Unlock • ${sk.cost.toLocaleString()} CXP`}
@@ -1432,7 +1507,7 @@ export function ClickerGameView({
                             onClick={() => void handleCosmeticAction('title', tk.key)}
                           >
                             {equipped
-                              ? '✓ Active'
+                              ? 'Active'
                               : owned
                                 ? 'Equip'
                                 : `${tk.cost.toLocaleString()} CXP`}
@@ -1457,9 +1532,12 @@ export function ClickerGameView({
         {activePage === 'ranks' && (
           <div className="tab-panel-inner">
             {/* Personal Lifetime Stats & Milestones */}
-            <section className="panel-card">
+            <section className="panel-card cyber-bracket-card">
               <span className="pill-badge">Your Button Career</span>
-              <h2 className="section-heading">🏅 Clicker Milestones</h2>
+              <h2 className="section-heading icon-inline-row">
+                <CyberIcon name="medal" size={20} />
+                <span>Clicker Milestones</span>
+              </h2>
               <div className="economy-pulse-grid">
                 <div className="pulse-tile">
                   <span className="pulse-lbl">Total Taps</span>
@@ -1490,12 +1568,11 @@ export function ClickerGameView({
                       key={ms.key}
                       className={`milestone-tile ${unlocked ? 'unlocked' : ''}`}
                     >
-                      <span className="ms-icon">{ms.icon}</span>
+                      <span className="ms-icon">
+                        <CyberTokenIcon token={ms.icon} fallback="medal" size={20} />
+                      </span>
                       <div className="ms-body">
-                        <strong>
-                          {unlocked ? '✓ ' : ''}
-                          {ms.name}
-                        </strong>
+                        <strong>{ms.name}</strong>
                         <span className="tiny-hint">{ms.desc}</span>
                       </div>
                       <span className="ms-reward">+{ms.reward_cxp}</span>
@@ -1508,13 +1585,17 @@ export function ClickerGameView({
             {/* Community Top Button Smashers */}
             <section className="panel-card">
               <div className="row-between">
-                <h3 className="sub-heading">🏆 Top Button Smashers</h3>
+                <h3 className="sub-heading icon-inline-row">
+                  <CyberIcon name="trophy" size={17} />
+                  <span>Top Button Smashers</span>
+                </h3>
                 <button
                   type="button"
-                  className="btn-text"
+                  className="btn-text btn-with-icon"
                   onClick={() => void loadInitialState()}
                 >
-                  ↻ Refresh
+                  <CyberIcon name="refresh" size={14} />
+                  <span>Refresh</span>
                 </button>
               </div>
 
@@ -1537,13 +1618,15 @@ export function ClickerGameView({
                         }`}
                       >
                         <span className="lb-rank">
-                          {row.rank === 1
-                            ? '🥇'
-                            : row.rank === 2
-                              ? '🥈'
-                              : row.rank === 3
-                                ? '🥉'
-                                : `#${row.rank}`}
+                          {row.rank === 1 ? (
+                            <CyberIcon name="rank-1" size={22} />
+                          ) : row.rank === 2 ? (
+                            <CyberIcon name="rank-2" size={22} />
+                          ) : row.rank === 3 ? (
+                            <CyberIcon name="rank-3" size={22} />
+                          ) : (
+                            `#${row.rank}`
+                          )}
                         </span>
                         <div className="clicker-lb-user">
                           <span
@@ -1552,9 +1635,7 @@ export function ClickerGameView({
                             title={cw.name}
                           />
                           <div>
-                            <div className="lb-name">
-                              {row.display_name} <span>{cw.badge}</span>
-                            </div>
+                            <div className="lb-name">{row.display_name}</div>
                             <div className="lb-sub">
                               +{row.total_earned_cxp.toLocaleString()} CXP •{' '}
                               {row.colorways_owned} skins

@@ -21,13 +21,21 @@ from pydantic import BaseModel
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from database import db
+from group_announcer import (
+    announce_triad_legendary_acquisition,
+    announce_triad_story_chapter_clear,
+    schedule_group_announcement,
+)
 from handlers.cxp import calculate_level
+from themes_catalog import APP_THEMES_CATALOG
 from triad_catalog import (
     ALL_CARDS_LIST,
     CARDS_BY_KEY,
     PACK_CATALOG,
     RARITY_LABELS,
     SCRAP_CXP_BY_RARITY,
+    TRIAD_BOARD_SKINS,
+    TRIAD_DECK_COLORS,
 )
 from triad_engine import (
     ANOMALY_DEFINITIONS,
@@ -270,11 +278,11 @@ async def post_open_invite_to_group(
     deep_link = build_group_deep_link(bot_uname, match_id=match_id)
 
     text = (
-        f"🃏 <b>SYMM TRIAD — OPEN DUEL INVITE!</b> 🃏\n\n"
+        f"🃏 <b>SYMM TRIAD — OPEN BEST-OF-3 DUEL INVITE!</b> 🃏\n\n"
         f"👤 <b>{challenger_name}</b> is looking for an opponent! <i>(Match #{match_id})</i>\n"
-        f"🌀 <b>Board Anomaly:</b> {html.escape(anom['name'])} <i>({html.escape(anom['short'])})</i>\n"
-        f"🏆 <b>Stakes:</b> Winner steals <b>1 card for keeps</b> + earns <b>1,200–2,000 CXP</b> "
-        f"<i>(+350 CXP runner-up reward)</i>!"
+        f"🌀 <b>Rule Modifier:</b> {anom.get('badge', '🌀')} {html.escape(anom['name'])} <i>({html.escape(anom['short'])})</i>\n"
+        f"🏆 <b>Stakes (Best of 3):</b> Winner steals <b>1 card for keeps</b> + earns <b>2,650–5,400 CXP</b> "
+        f"<i>(+950 CXP runner-up reward)</i>!"
     )
     kb = InlineKeyboardMarkup(
         [
@@ -375,7 +383,9 @@ async def announce_pvp_settlement(settlement: dict[str, Any]) -> None:
             ms = json.loads(ms)
         except Exception:
             ms = {}
-    scores = (ms.get("outcome") or {}).get("final_scores") or ms.get("scores") or {"A": 5, "B": 5}
+    outcome_obj = ms.get("outcome") or {}
+    scores = outcome_obj.get("final_scores") or ms.get("scores") or {"A": 5, "B": 5}
+    r_wins = outcome_obj.get("round_wins") or ms.get("round_wins") or {"A": 0, "B": 0}
 
     c_id = int(match["challenger_id"])
     o_id = int(match.get("opponent_id") or 0)
@@ -391,17 +401,19 @@ async def announce_pvp_settlement(settlement: dict[str, Any]) -> None:
     stolen_card = settlement.get("stolen_card") or {}
 
     if is_draw or not winner_id:
-        headline = f"🤝 <b>True Symmetry Draw!</b> <b>{c_name}</b> &amp; <b>{o_name}</b> tied <code>5 – 5</code>!"
+        headline = f"🤝 <b>True Symmetry Bo3 Draw!</b> <b>{c_name}</b> &amp; <b>{o_name}</b> split the series (<code>{r_wins.get('A', 1)}–{r_wins.get('B', 1)}</code> rounds)!"
         trophy_line = "🛡️ <b>Trophy:</b> No card stolen in a True Draw."
     else:
         if int(winner_id) == c_id:
             w_name, l_name = c_name, o_name
+            w_rw, l_rw = r_wins.get("A", 2), r_wins.get("B", 0)
             w_sc, l_sc = scores.get("A", 6), scores.get("B", 4)
         else:
             w_name, l_name = o_name, c_name
+            w_rw, l_rw = r_wins.get("B", 2), r_wins.get("A", 0)
             w_sc, l_sc = scores.get("B", 6), scores.get("A", 4)
-        forfeit_note = " <i>(by forfeit)</i>" if (ms.get("outcome") or {}).get("forfeited_by") else ""
-        headline = f"🏆 <b>{w_name}</b> defeated <b>{l_name}</b> (<code>{w_sc} – {l_sc}</code>){forfeit_note}!"
+        forfeit_note = " <i>(by forfeit)</i>" if outcome_obj.get("forfeited_by") else ""
+        headline = f"🏆 <b>{w_name}</b> defeated <b>{l_name}</b> <code>{w_rw}–{l_rw}</code> in rounds (final board <code>{w_sc}–{l_sc}</code>){forfeit_note}!"
         if stolen_cat:
             stars = "★" * int(stolen_cat["rarity"]) if stolen_cat["rarity"] > 0 else "★0"
             foil_tag = " ✨Foil" if stolen_card.get("is_foil") else ""
@@ -470,13 +482,102 @@ async def announce_pvp_settlement(settlement: dict[str, Any]) -> None:
 # =====================================================================
 
 
+def _schedule_triad_achievements(user_id: int, display_name: str | None = None) -> None:
+    if user_id <= 0:
+        return
+
+    async def _runner() -> None:
+        try:
+            from achievements_engine import evaluate_and_unlock_achievements
+
+            await evaluate_and_unlock_achievements(user_id, display_name=display_name)
+        except Exception as exc:
+            logger.debug("Triad achievement check skipped for %s: %s", user_id, exc)
+
+    try:
+        asyncio.get_running_loop().create_task(_runner())
+    except RuntimeError:
+        pass
+
+
+async def _handle_post_settlement_side_effects(settlement: dict[str, Any]) -> None:
+    if not settlement.get("ok") or settlement.get("already_completed"):
+        return
+    match = settlement.get("match") or {}
+    mode = match.get("mode")
+    c_id = int(match.get("challenger_id") or 0)
+    c_name = match.get("challenger_name") or f"User {c_id}"
+    o_id = int(match.get("opponent_id") or 0)
+    o_name = match.get("opponent_name") or f"User {o_id}"
+    winner_id = match.get("winner_id")
+
+    if mode == "story":
+        sr = settlement.get("story_rewards") or {}
+        if winner_id and int(winner_id) == c_id:
+            ch_comp = sr.get("chapter_completed")
+            if ch_comp:
+                card_names = [c.get("name", c.get("card_key", "Card")) for c in (ch_comp.get("bonus_cards") or [])]
+                await db.log_mini_app_activity(
+                    domain="triad",
+                    user_id=c_id,
+                    actor_name=c_name,
+                    event_type="triad_chapter_clear",
+                    summary=f"{c_name} conquered Symm Triad {ch_comp['chapter_title']} (+{ch_comp['bonus_cxp']:,} CXP & bonus cards: {', '.join(card_names)})!",
+                    metadata=ch_comp,
+                    importance=5,
+                )
+                schedule_group_announcement(
+                    announce_triad_story_chapter_clear(
+                        c_id,
+                        c_name,
+                        chapter_num=int(ch_comp["chapter_num"]),
+                        chapter_title=ch_comp["chapter_title"],
+                        bonus_cxp=int(ch_comp["bonus_cxp"]),
+                        bonus_card_names=card_names,
+                        is_final_chapter=bool(ch_comp.get("is_final_chapter")),
+                    )
+                )
+            elif sr.get("first_clear"):
+                await db.log_mini_app_activity(
+                    domain="triad",
+                    user_id=c_id,
+                    actor_name=c_name,
+                    event_type="triad_story_stage",
+                    summary=f"{c_name} cleared Symm Triad Story stage {sr.get('stage_key')} vs {o_name} (+{int(match.get('challenger_cxp_delta') or 0):,} CXP)!",
+                    metadata={"stage_key": sr.get("stage_key"), "opponent": o_name},
+                    importance=3,
+                )
+        _schedule_triad_achievements(c_id, c_name)
+    elif mode == "pvp":
+        stolen_key = match.get("stolen_card_key")
+        stolen_cat = CARDS_BY_KEY.get(stolen_key) if stolen_key else None
+        if winner_id:
+            w_name = c_name if int(winner_id) == c_id else o_name
+            l_name = o_name if int(winner_id) == c_id else c_name
+            card_note = f" and stole {stolen_cat['name']}" if stolen_cat else ""
+            await db.log_mini_app_activity(
+                domain="triad",
+                user_id=int(winner_id),
+                actor_name=w_name,
+                event_type="triad_pvp_win",
+                summary=f"{w_name} defeated {l_name} in a Best-of-3 Symm Triad duel{card_note}!",
+                metadata={"match_id": match.get("id"), "stolen_card_key": stolen_key},
+                importance=4,
+            )
+        _schedule_triad_achievements(c_id, c_name)
+        if o_id > 0:
+            _schedule_triad_achievements(o_id, o_name)
+    else:
+        _schedule_triad_achievements(c_id, c_name)
+
+
 async def _drive_npc_turns_if_needed(match_id: int) -> None:
-    """If `match_id` is an active practice match and it's Side B's (NPC) turn, play after a short beat."""
+    """If `match_id` is an active practice or story match and it's Side B's (NPC) turn, play after a short beat."""
     await asyncio.sleep(0.65)
     lock = _get_match_lock(match_id)
     async with lock:
         m = await db.get_triad_match(match_id)
-        if not m or m["mode"] != "practice" or m["status"] != "active":
+        if not m or m["mode"] not in ("practice", "story") or m["status"] != "active":
             return
         state = (
             json.loads(m["match_state"])
@@ -497,6 +598,7 @@ async def _drive_npc_turns_if_needed(match_id: int) -> None:
                 match_id,
                 {"type": "match_updated", "match": serialize_match_row(settled.get("match"))},
             )
+            asyncio.create_task(_handle_post_settlement_side_effects(settled))
             return
 
         next_deadline = datetime.now(timezone.utc) + timedelta(seconds=TURN_TIMEOUT_SECONDS)
@@ -511,7 +613,7 @@ async def _drive_npc_turns_if_needed(match_id: int) -> None:
             {"type": "match_updated", "match": serialize_match_row(updated)},
         )
 
-        # If Sudden Symmetry Round 2 started with NPC ('B') going first, schedule NPC's opening move!
+        # If next Best-of-3 round started with NPC ('B') going first, schedule NPC's opening move!
         if next_state.get("turn_side") == "B":
             asyncio.create_task(_drive_npc_turns_if_needed(match_id))
 
@@ -560,6 +662,7 @@ async def _watchdog_loop() -> None:
                             {"type": "match_updated", "match": serialize_match_row(settled.get("match"))},
                         )
                         await announce_pvp_settlement(settled)
+                        asyncio.create_task(_handle_post_settlement_side_effects(settled))
 
             for row in expired_turns:
                 mid = int(row["id"])
@@ -617,12 +720,13 @@ async def _persist_post_move_state(
         return ser
 
     winner_side = outcome.get("winner_side")
-    if match_row["mode"] == "practice" or winner_side is None:
+    if match_row["mode"] in ("practice", "story") or winner_side is None:
         settled = await db.settle_triad_match(match_id, final_state=next_state)
         ser = serialize_match_row(settled.get("match"))
         await room_hub.broadcast(match_id, {"type": "match_updated", "match": ser})
         if match_row["mode"] == "pvp":
             await announce_pvp_settlement(settled)
+        asyncio.create_task(_handle_post_settlement_side_effects(settled))
         return ser
 
     # Decisive PvP win -> enter 25-second Trophy Claim window so winner picks 1 of loser's 5 cards!
@@ -683,10 +787,22 @@ class FuseCardRequest(BaseModel):
     card_key: str
 
 
+class CosmeticActionRequest(BaseModel):
+    kind: str  # "board" or "deck"
+    item_key: str
+
+
 class CreateMatchRequest(BaseModel):
-    mode: str = "pvp"  # "pvp" or "practice"
+    mode: str = "pvp"  # "pvp", "practice", or "story"
+    card_instance_ids: list[int]
     npc_difficulty: str | None = "tactician"
+    anomaly: str | None = None
+    story_stage_key: str | None = None
     post_to_group: bool = False
+
+
+class JoinMatchRequest(BaseModel):
+    card_instance_ids: list[int]
 
 
 class PlayMoveRequest(BaseModel):
@@ -713,7 +829,12 @@ async def triad_bootstrap(auth_user: dict = Depends(get_authenticated_user)):
     active_match = await db.get_user_active_triad_match(uid)
     open_matches = await db.list_open_triad_matches(limit=20)
     leaderboard = await db.get_triad_leaderboard(limit=20)
+    story_chapters = await db.get_triad_story_state(uid)
+    theme_state = await db.get_user_app_themes(uid)
     _, _, _, bot_uname = await _get_bot_and_group()
+
+    if init_res.get("just_granted_starter"):
+        _schedule_triad_achievements(uid, auth_user.get("display_name"))
 
     return {
         "ok": True,
@@ -721,6 +842,12 @@ async def triad_bootstrap(auth_user: dict = Depends(get_authenticated_user)):
         "catalog": ALL_CARDS_LIST,
         "packs": list(PACK_CATALOG.values()),
         "anomalies": ANOMALY_DEFINITIONS,
+        "board_skins": TRIAD_BOARD_SKINS,
+        "deck_colors": TRIAD_DECK_COLORS,
+        "app_themes": APP_THEMES_CATALOG,
+        "equipped_app_theme": theme_state["equipped_app_theme"],
+        "unlocked_app_themes": theme_state["unlocked_app_themes"],
+        "story_chapters": story_chapters,
         "scrap_values": SCRAP_CXP_BY_RARITY,
         "profile": {
             "user": init_res["user"],
@@ -734,6 +861,48 @@ async def triad_bootstrap(auth_user: dict = Depends(get_authenticated_user)):
         "open_matches": [serialize_match_row(m) for m in open_matches],
         "leaderboard": leaderboard,
     }
+
+
+@triad_router.get("/story")
+async def triad_get_story(auth_user: dict = Depends(get_authenticated_user)):
+    uid = auth_user["user_id"]
+    return {
+        "ok": True,
+        "story_chapters": await db.get_triad_story_state(uid),
+    }
+
+
+@triad_router.post("/cosmetics")
+async def triad_buy_or_equip_cosmetic(
+    body: CosmeticActionRequest,
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    uid = auth_user["user_id"]
+    await db.ensure_triad_user_initialized(
+        uid,
+        display_name=auth_user.get("display_name"),
+        username=auth_user.get("username"),
+    )
+    res = await db.buy_or_equip_triad_cosmetic(uid, body.kind, body.item_key)
+    if not res.get("ok"):
+        if res.get("reason") == "insufficient_cxp":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Not enough CXP! Need {res['required_cxp']:,} CXP (you have {res['current_cxp']:,} CXP).",
+            )
+        raise HTTPException(status_code=400, detail=res.get("reason", "Cosmetic action failed."))
+    if res.get("purchased"):
+        await db.log_mini_app_activity(
+            domain="triad",
+            user_id=uid,
+            actor_name=auth_user.get("display_name"),
+            event_type="triad_cosmetic",
+            summary=f"{auth_user.get('display_name')} unlocked Symm Triad {body.kind} style '{body.item_key}' ({int(res.get('cost_cxp') or 0):,} CXP).",
+            metadata={"kind": body.kind, "item_key": body.item_key},
+            importance=2,
+        )
+        _schedule_triad_achievements(uid, auth_user.get("display_name"))
+    return res
 
 
 @triad_router.get("/lobby")
@@ -768,12 +937,14 @@ async def triad_buy_pack(
     body: BuyPackRequest,
     auth_user: dict = Depends(get_authenticated_user),
 ):
+    uid = auth_user["user_id"]
+    disp = auth_user.get("display_name") or f"User {uid}"
     await db.ensure_triad_user_initialized(
-        auth_user["user_id"],
-        display_name=auth_user.get("display_name"),
+        uid,
+        display_name=disp,
         username=auth_user.get("username"),
     )
-    res = await db.buy_triad_pack(auth_user["user_id"], body.pack_type)
+    res = await db.buy_triad_pack(uid, body.pack_type)
     if not res.get("ok"):
         if res.get("reason") == "insufficient_cxp":
             raise HTTPException(
@@ -781,6 +952,32 @@ async def triad_buy_pack(
                 detail=f"Not enough CXP! Need {res['required_cxp']:,} CXP (you have {res['current_cxp']:,} CXP).",
             )
         raise HTTPException(status_code=400, detail=res.get("reason", "Could not open pack."))
+
+    pack_info = PACK_CATALOG.get(body.pack_type) or {}
+    pack_label = pack_info.get("name", f"{body.pack_type.title()} Pack")
+    for p in res.get("pulled_cards") or []:
+        cat = CARDS_BY_KEY.get(p["card_key"])
+        if cat and int(cat["rarity"]) == 5:
+            await db.log_mini_app_activity(
+                domain="triad",
+                user_id=uid,
+                actor_name=disp,
+                event_type="triad_legendary_pull",
+                summary=f"{disp} pulled ★5 Legendary '{cat['name']}'{' (Prismatic Foil)' if p.get('is_foil') else ''} from a {pack_label}!",
+                metadata={"card_key": p["card_key"], "is_foil": bool(p.get("is_foil")), "pack_type": body.pack_type},
+                importance=5,
+            )
+            schedule_group_announcement(
+                announce_triad_legendary_acquisition(
+                    uid,
+                    disp,
+                    card_name=cat["name"],
+                    glyph=cat["glyph"],
+                    is_foil=bool(p.get("is_foil")),
+                    source_label=pack_label,
+                )
+            )
+    _schedule_triad_achievements(uid, disp)
     return res
 
 
@@ -800,6 +997,7 @@ async def triad_scrap_card(
             status_code=400,
             detail=reason_map.get(res.get("reason", ""), res.get("reason", "Scrap failed.")),
         )
+    _schedule_triad_achievements(auth_user["user_id"], auth_user.get("display_name"))
     return res
 
 
@@ -808,7 +1006,9 @@ async def triad_fuse_cards(
     body: FuseCardRequest,
     auth_user: dict = Depends(get_authenticated_user),
 ):
-    res = await db.fuse_triad_duplicates(auth_user["user_id"], body.card_key)
+    uid = auth_user["user_id"]
+    disp = auth_user.get("display_name") or f"User {uid}"
+    res = await db.fuse_triad_duplicates(uid, body.card_key)
     if not res.get("ok"):
         reason_map = {
             "in_active_or_open_match": "Finish or cancel your open/active match before fusing cards.",
@@ -819,6 +1019,30 @@ async def triad_fuse_cards(
             status_code=400,
             detail=reason_map.get(res.get("reason", ""), res.get("reason", "Fusion failed.")),
         )
+
+    for created in res.get("created_cards") or []:
+        cat = CARDS_BY_KEY.get(created["card_key"])
+        if cat and int(cat["rarity"]) == 5 and created.get("acquired_via") == "fusion_upgrade":
+            await db.log_mini_app_activity(
+                domain="triad",
+                user_id=uid,
+                actor_name=disp,
+                event_type="triad_legendary_fuse",
+                summary=f"{disp} fused duplicates into ★5 Legendary '{cat['name']}'!",
+                metadata={"card_key": created["card_key"], "is_foil": bool(created.get("is_foil"))},
+                importance=5,
+            )
+            schedule_group_announcement(
+                announce_triad_legendary_acquisition(
+                    uid,
+                    disp,
+                    card_name=cat["name"],
+                    glyph=cat["glyph"],
+                    is_foil=bool(created.get("is_foil")),
+                    source_label="Symmetrize Fusion",
+                )
+            )
+    _schedule_triad_achievements(uid, disp)
     return res
 
 
@@ -833,12 +1057,20 @@ async def triad_create_match(
         display_name=auth_user.get("display_name"),
         username=auth_user.get("username"),
     )
-    mode = "practice" if body.mode == "practice" else "pvp"
+    mode = body.mode if body.mode in ("pvp", "practice", "story") else "pvp"
+    selected_anomaly = (
+        None
+        if (not body.anomaly or body.anomaly == "random")
+        else body.anomaly
+    )
     res = await db.create_triad_match(
         challenger_id=uid,
         challenger_name=auth_user["display_name"],
+        card_instance_ids=body.card_instance_ids,
         mode=mode,
         npc_difficulty=body.npc_difficulty,
+        anomaly=selected_anomaly,
+        story_stage_key=body.story_stage_key,
     )
     if not res.get("ok"):
         if res.get("reason") == "already_in_match":
@@ -848,7 +1080,16 @@ async def triad_create_match(
                 "resumed_existing": True,
                 "match": serialize_match_row(existing),
             }
-        raise HTTPException(status_code=400, detail=res.get("reason", "Could not create match."))
+        reason_map = {
+            "must_select_5_cards": "Select 5 distinct cards from your collection before starting a match!",
+            "cards_not_owned": "One or more selected cards are no longer in your collection.",
+            "story_stage_locked": "Complete the preceding Story match first to unlock this battle!",
+            "invalid_story_stage": "Unknown Story Campaign match.",
+        }
+        raise HTTPException(
+            status_code=400,
+            detail=reason_map.get(res.get("reason", ""), res.get("reason", "Could not create match.")),
+        )
 
     match_row = res["match"]
     mid = int(match_row["id"])
@@ -860,7 +1101,7 @@ async def triad_create_match(
             match_row["group_message_id"] = g_msg_id
             posted_to_group = True
 
-    if mode == "practice":
+    if mode in ("practice", "story"):
         ms = (
             json.loads(match_row["match_state"])
             if isinstance(match_row["match_state"], str)
@@ -869,9 +1110,11 @@ async def triad_create_match(
         if ms.get("turn_side") == "B":
             asyncio.create_task(_drive_npc_turns_if_needed(mid))
 
+    chapter_play_bonus_cards = res.get("chapter_play_bonus_cards") or []
     return {
         "ok": True,
         "posted_to_group": posted_to_group,
+        "chapter_play_bonus_cards": chapter_play_bonus_cards,
         "match": serialize_match_row(match_row),
     }
 
@@ -912,6 +1155,7 @@ async def triad_cancel_match(
 @triad_router.post("/matches/{match_id}/join")
 async def triad_join_match(
     match_id: int,
+    body: JoinMatchRequest,
     auth_user: dict = Depends(get_authenticated_user),
 ):
     uid = auth_user["user_id"]
@@ -926,12 +1170,19 @@ async def triad_join_match(
             if uid in (int(m_existing["challenger_id"]), int(m_existing.get("opponent_id") or 0)):
                 return {"ok": True, "match": serialize_match_row(m_existing)}
 
-        res = await db.join_triad_match(match_id, uid, auth_user["display_name"])
+        res = await db.join_triad_match(
+            match_id,
+            uid,
+            auth_user["display_name"],
+            card_instance_ids=body.card_instance_ids,
+        )
         if not res.get("ok"):
             reason_map = {
                 "cannot_join_own_match": "Waiting for another community member to accept your invite!",
                 "match_not_open": "Someone else already accepted (or cancelled) this duel!",
                 "already_in_active_match": "Finish your current active duel before joining another!",
+                "must_select_5_cards": "Select 5 distinct cards from your collection before joining this duel!",
+                "cards_not_owned": "One or more selected cards are no longer in your collection.",
             }
             raise HTTPException(
                 status_code=400,
@@ -989,7 +1240,7 @@ async def triad_play_move(
 
         ser = await _persist_post_move_state(match_id, m, next_state)
 
-        if m["mode"] == "practice" and ser.get("status") == "active":
+        if m["mode"] in ("practice", "story") and ser.get("status") == "active":
             if (ser.get("match_state") or {}).get("turn_side") == "B":
                 asyncio.create_task(_drive_npc_turns_if_needed(match_id))
 
@@ -1024,6 +1275,7 @@ async def triad_claim_trophy(
         ser = serialize_match_row(settled["match"])
         await room_hub.broadcast(match_id, {"type": "match_updated", "match": ser})
         asyncio.create_task(announce_pvp_settlement(settled))
+        asyncio.create_task(_handle_post_settlement_side_effects(settled))
         return {"ok": True, "match": ser, "stolen_card": settled.get("stolen_card")}
 
 
@@ -1062,6 +1314,8 @@ async def triad_forfeit_match(
                 "is_draw": False,
                 "forfeited_by": forfeit_side,
                 "final_scores": state.get("scores") or {"A": 5, "B": 5},
+                "round_wins": state.get("round_wins") or {"A": 0, "B": 0},
+                "series_points": state.get("series_points") or {"A": 0, "B": 0},
             }
             updated = await db.save_triad_match_progress(
                 match_id,
@@ -1084,6 +1338,7 @@ async def triad_forfeit_match(
         await room_hub.broadcast(match_id, {"type": "match_updated", "match": ser})
         if m["mode"] == "pvp":
             asyncio.create_task(announce_pvp_settlement(settled))
+        asyncio.create_task(_handle_post_settlement_side_effects(settled))
         return {"ok": True, "match": ser}
 
 

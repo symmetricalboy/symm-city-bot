@@ -24,3 +24,12 @@ async def ping_cmd(update: Update, context: CallbackContext):
         f"Pong! 🏓\nLatency: `{latency_ms}ms`\nConnection: `{method}`", 
         parse_mode="Markdown"
     )
+    if update.effective_user and not getattr(update.effective_user, "is_bot", True):
+        try:
+            from achievements_engine import schedule_counter_and_achievement_check
+
+            schedule_counter_and_achievement_check(
+                update.effective_user.id, "cmd_ping", delta=1
+            )
+        except Exception:
+            pass

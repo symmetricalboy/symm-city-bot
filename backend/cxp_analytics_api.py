@@ -28,6 +28,8 @@ KNOWN_CATEGORIES = (
     "trivia",
     "triad",
     "clicker",
+    "curio",
+    "achievement",
     "give",
     "admin_give",
     "legacy",
@@ -528,6 +530,15 @@ async def get_cxp_multi_user_history(
     built = await asyncio.gather(*(_build_single_series(uid) for uid in target_ids))
     series_list = [s for s in built if s is not None]
 
+    try:
+        from achievements_engine import schedule_counter_and_achievement_check
+
+        schedule_counter_and_achievement_check(
+            caller_id, "cmd_history", delta=1, display_name=auth_user.get("display_name")
+        )
+    except Exception:
+        pass
+
     # Compute unified global time bounds across all compared series so multi-user X-axes align!
     if series_list:
         min_t = min(s["trajectory"][0]["t"] for s in series_list if s["trajectory"])
@@ -546,4 +557,241 @@ async def get_cxp_multi_user_history(
         "max_ts": max_t,
         "contest_active": bool(c_start and c_end),
         "series": series_list,
+    }
+
+
+@cxp_analytics_router.get("/game-leaderboards")
+async def get_all_game_leaderboards(
+    limit: int = Query(default=25, ge=5, le=50),
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    """Return leaderboards for every game & feature in the Mini App in a single unified response."""
+    if not db.pool:
+        raise HTTPException(status_code=503, detail="Database unavailable.")
+
+    from achievements_engine import ACHIEVEMENTS_CATALOG, schedule_counter_and_achievement_check
+
+    schedule_counter_and_achievement_check(
+        int(auth_user["user_id"]),
+        "cmd_leaderboard",
+        delta=1,
+        display_name=auth_user.get("display_name"),
+    )
+
+    triad_lb = await db.get_triad_leaderboard(limit=limit)
+
+    async with db.pool.acquire() as conn:
+        # 2. Symm Slots Leaderboard
+        slots_rows = await conn.fetch(
+            """
+            SELECT s.user_id, s.total_pulls, s.total_spins_spent, s.total_wins,
+                   s.total_jackpots, s.total_raids, s.biggest_win_cxp, s.biggest_bet_cxp,
+                   s.total_won_cxp, s.equipped_skin,
+                   u.display_name, u.username, COALESCE(u.cxp, 0) AS cxp
+            FROM slots_user_state s
+            JOIN users u ON u.user_id = s.user_id
+            WHERE s.total_spins_spent > 0
+            ORDER BY s.total_won_cxp DESC, s.biggest_win_cxp DESC
+            LIMIT $1
+            """,
+            limit,
+        )
+        slots_lb = [
+            {
+                "rank": i + 1,
+                "user_id": int(r["user_id"]),
+                "display_name": _display_name_for(dict(r)),
+                "username": r["username"],
+                "level": calculate_level(max(0, int(r["cxp"] or 0))),
+                "total_won_cxp": int(r["total_won_cxp"] or 0),
+                "biggest_win_cxp": int(r["biggest_win_cxp"] or 0),
+                "biggest_bet_cxp": int(r["biggest_bet_cxp"] or 0),
+                "total_jackpots": int(r["total_jackpots"] or 0),
+                "total_raids": int(r["total_raids"] or 0),
+                "total_spins_spent": int(r["total_spins_spent"] or 0),
+            }
+            for i, r in enumerate(slots_rows)
+        ]
+
+        # 3. CXP Clicker Leaderboard
+        clicker_rows = await conn.fetch(
+            """
+            SELECT c.user_id, c.total_taps, c.total_crits, c.total_orbs,
+                   (c.total_tap_cxp + c.total_bank_cxp) AS total_earned_cxp,
+                   c.equipped_colorway,
+                   u.display_name, u.username, COALESCE(u.cxp, 0) AS cxp
+            FROM clicker_user_state c
+            JOIN users u ON u.user_id = c.user_id
+            WHERE c.total_taps > 0 OR c.total_bank_cxp > 0
+            ORDER BY (c.total_tap_cxp + c.total_bank_cxp) DESC, c.total_taps DESC
+            LIMIT $1
+            """,
+            limit,
+        )
+        clicker_lb = [
+            {
+                "rank": i + 1,
+                "user_id": int(r["user_id"]),
+                "display_name": _display_name_for(dict(r)),
+                "username": r["username"],
+                "level": calculate_level(max(0, int(r["cxp"] or 0))),
+                "total_earned_cxp": int(r["total_earned_cxp"] or 0),
+                "total_taps": int(r["total_taps"] or 0),
+                "total_crits": int(r["total_crits"] or 0),
+                "total_orbs": int(r["total_orbs"] or 0),
+            }
+            for i, r in enumerate(clicker_rows)
+        ]
+
+        # 4. Stealing, Shields & Traps Leaderboard
+        steal_rows = await conn.fetch(
+            """
+            SELECT s.user_id, s.steals_succeeded, s.targeted_steals,
+                   s.total_stolen_cxp, s.shields_triggered, s.traps_triggered,
+                   s.trap_reversed_cxp,
+                   u.display_name, u.username, COALESCE(u.cxp, 0) AS cxp
+            FROM steal_user_state s
+            JOIN users u ON u.user_id = s.user_id
+            WHERE s.total_stolen_cxp > 0 OR s.traps_triggered > 0 OR s.shields_triggered > 0 OR s.steals_succeeded > 0
+            ORDER BY (s.total_stolen_cxp + s.trap_reversed_cxp) DESC, s.steals_succeeded DESC
+            LIMIT $1
+            """,
+            limit,
+        )
+        steal_lb = [
+            {
+                "rank": i + 1,
+                "user_id": int(r["user_id"]),
+                "display_name": _display_name_for(dict(r)),
+                "username": r["username"],
+                "level": calculate_level(max(0, int(r["cxp"] or 0))),
+                "combined_haul_cxp": int((r["total_stolen_cxp"] or 0) + (r["trap_reversed_cxp"] or 0)),
+                "total_stolen_cxp": int(r["total_stolen_cxp"] or 0),
+                "steals_succeeded": int(r["steals_succeeded"] or 0),
+                "targeted_steals": int(r["targeted_steals"] or 0),
+                "traps_triggered": int(r["traps_triggered"] or 0),
+                "trap_reversed_cxp": int(r["trap_reversed_cxp"] or 0),
+                "shields_triggered": int(r["shields_triggered"] or 0),
+            }
+            for i, r in enumerate(steal_rows)
+        ]
+        # Fallback to cxp_history steal stats if `steal_user_state` hasn't been populated yet for legacy thieves
+        if not steal_lb:
+            leg_steal = await conn.fetch(
+                """
+                SELECT h.user_id,
+                       COUNT(*) FILTER (WHERE h.sub_type = 'stole' AND h.delta_cxp > 0) AS steals_won,
+                       COALESCE(SUM(CASE WHEN h.delta_cxp > 0 THEN h.delta_cxp ELSE 0 END), 0) AS haul_cxp,
+                       u.display_name, u.username, COALESCE(u.cxp, 0) AS cxp
+                FROM cxp_history h
+                JOIN users u ON u.user_id = h.user_id
+                WHERE h.category = 'steal'
+                GROUP BY h.user_id, u.display_name, u.username, u.cxp
+                HAVING COALESCE(SUM(CASE WHEN h.delta_cxp > 0 THEN h.delta_cxp ELSE 0 END), 0) > 0
+                ORDER BY haul_cxp DESC
+                LIMIT $1
+                """,
+                limit,
+            )
+            steal_lb = [
+                {
+                    "rank": i + 1,
+                    "user_id": int(r["user_id"]),
+                    "display_name": _display_name_for(dict(r)),
+                    "username": r["username"],
+                    "level": calculate_level(max(0, int(r["cxp"] or 0))),
+                    "combined_haul_cxp": int(r["haul_cxp"] or 0),
+                    "total_stolen_cxp": int(r["haul_cxp"] or 0),
+                    "steals_succeeded": int(r["steals_won"] or 0),
+                    "targeted_steals": 0,
+                    "traps_triggered": 0,
+                    "trap_reversed_cxp": 0,
+                    "shields_triggered": 0,
+                }
+                for i, r in enumerate(leg_steal)
+            ]
+
+        # 5. Group Trivia Leaderboard
+        trivia_rows = await conn.fetch(
+            """
+            WITH participants AS (
+                SELECT asker_id AS uid FROM questions WHERE asker_id IS NOT NULL
+                UNION
+                SELECT winner_id AS uid FROM questions WHERE winner_id IS NOT NULL
+            )
+            SELECT p.uid AS user_id,
+                   (SELECT COUNT(*) FROM questions q WHERE q.winner_id = p.uid AND q.status = 'answered') AS wins,
+                   (SELECT COALESCE(SUM(q.prize_cxp), 0) FROM questions q WHERE q.winner_id = p.uid AND q.status = 'answered') AS prize_won_cxp,
+                   (SELECT COUNT(*) FROM questions q WHERE q.asker_id = p.uid) AS hosted,
+                   (SELECT COALESCE(SUM(q.collected_cxp), 0) FROM questions q WHERE q.asker_id = p.uid) AS fees_cxp,
+                   u.display_name, u.username, COALESCE(u.cxp, 0) AS cxp
+            FROM participants p
+            JOIN users u ON u.user_id = p.uid
+            ORDER BY wins DESC, prize_won_cxp DESC, hosted DESC
+            LIMIT $1
+            """,
+            limit,
+        )
+        trivia_lb = [
+            {
+                "rank": i + 1,
+                "user_id": int(r["user_id"]),
+                "display_name": _display_name_for(dict(r)),
+                "username": r["username"],
+                "level": calculate_level(max(0, int(r["cxp"] or 0))),
+                "wins": int(r["wins"] or 0),
+                "prize_won_cxp": int(r["prize_won_cxp"] or 0),
+                "hosted": int(r["hosted"] or 0),
+                "fees_cxp": int(r["fees_cxp"] or 0),
+            }
+            for i, r in enumerate(trivia_rows)
+        ]
+
+        # 6. Achievements & Curios Collector Leaderboard
+        ach_curio_rows = await conn.fetch(
+            """
+            SELECT u.user_id, u.display_name, u.username, COALESCE(u.cxp, 0) AS cxp,
+                   (SELECT COUNT(*) FROM user_achievements ua WHERE ua.user_id = u.user_id) AS ach_count,
+                   (SELECT COALESCE(SUM(ua.reward_cxp), 0) FROM user_achievements ua WHERE ua.user_id = u.user_id) AS ach_cxp,
+                   (SELECT COUNT(DISTINCT uc.curio_key) FROM user_curios uc WHERE uc.owner_user_id = u.user_id) AS unique_curios,
+                   (SELECT COUNT(*) FROM user_curios uc WHERE uc.gifted_by_user_id = u.user_id AND uc.owner_user_id != u.user_id) AS gifts_sent
+            FROM users u
+            LEFT JOIN channel_links cl ON u.user_id = cl.channel_id
+            WHERE cl.channel_id IS NULL AND u.user_id > 0
+            ORDER BY ach_count DESC, unique_curios DESC, gifts_sent DESC, COALESCE(u.cxp, 0) DESC
+            LIMIT $1
+            """,
+            limit,
+        )
+        collectors_lb = [
+            {
+                "rank": i + 1,
+                "user_id": int(r["user_id"]),
+                "display_name": _display_name_for(dict(r)),
+                "username": r["username"],
+                "level": calculate_level(max(0, int(r["cxp"] or 0))),
+                "ach_count": int(r["ach_count"] or 0),
+                "ach_total": len(ACHIEVEMENTS_CATALOG),
+                "ach_cxp": int(r["ach_cxp"] or 0),
+                "unique_curios": int(r["unique_curios"] or 0),
+                "gifts_sent": int(r["gifts_sent"] or 0),
+            }
+            for i, r in enumerate(ach_curio_rows)
+            if int(r["ach_count"] or 0) > 0 or int(r["unique_curios"] or 0) > 0 or int(r["cxp"] or 0) > 0
+        ]
+
+    for i, item in enumerate(triad_lb):
+        item["rank"] = i + 1
+        item["level"] = calculate_level(max(0, int(item.get("cxp") or 0)))
+
+    return {
+        "ok": True,
+        "games": {
+            "triad": triad_lb,
+            "slots": slots_lb,
+            "clicker": clicker_lb,
+            "steal": steal_lb,
+            "trivia": trivia_lb,
+            "collectors": collectors_lb,
+        },
     }

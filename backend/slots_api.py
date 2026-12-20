@@ -16,6 +16,7 @@ Game & Economy Design (Coin Master / Boinkers inspired):
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 import json
 import logging
@@ -27,6 +28,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from database import db
+from group_announcer import (
+    announce_slots_jackpot_or_megawin,
+    schedule_group_announcement,
+)
 from handlers.cxp import calculate_level
 from triad_api import get_authenticated_user
 
@@ -35,6 +40,10 @@ logger = logging.getLogger(__name__)
 slots_router = APIRouter(prefix="/api/slots", tags=["symm_slots"])
 
 BASE_SPIN_STAKE = 100
+DEFAULT_BET_PER_SPIN = 100
+MIN_BET_PER_SPIN = 1
+MAX_BET_PER_SPIN = 100000
+BET_OPTIONS = [10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]
 MULTI_SPIN_OPTIONS = [1, 2, 3, 5, 10, 25]
 
 # ---------------------------------------------------------------------------
@@ -48,10 +57,10 @@ SLOT_SYMBOLS_CATALOG: list[dict[str, Any]] = [
         "name": "Neon Cherries",
         "tier": "common",
         "accent": "#fb7185",
-        "three_mult": 1.0,
-        "pair_mult": 0.20,
+        "three_mult": 1.3,
+        "pair_mult": 0.28,
         "special": None,
-        "desc": "Glossy twin cyber-cherries. Pays on 3-of-a-kind or left pair.",
+        "desc": "Glossy twin cyber-cherries. Pays 1.3× bet on 3-of-a-kind or 0.28× on left pair.",
     },
     {
         "index": 1,
@@ -59,10 +68,10 @@ SLOT_SYMBOLS_CATALOG: list[dict[str, Any]] = [
         "name": "Symm Bullion",
         "tier": "common",
         "accent": "#fbbf24",
-        "three_mult": 1.5,
-        "pair_mult": 0.25,
+        "three_mult": 1.9,
+        "pair_mult": 0.35,
         "special": None,
-        "desc": "24K stamped CXP bullion coin. Pays on 3-of-a-kind or left pair.",
+        "desc": "24K stamped CXP bullion coin. Pays 1.9× bet on 3-of-a-kind or 0.35× on left pair.",
     },
     {
         "index": 2,
@@ -70,10 +79,10 @@ SLOT_SYMBOLS_CATALOG: list[dict[str, Any]] = [
         "name": "Symmetry Clover",
         "tier": "uncommon",
         "accent": "#34d399",
-        "three_mult": 2.2,
+        "three_mult": 2.8,
         "pair_mult": 0.0,
         "special": None,
-        "desc": "Four-leaf emerald neon clover.",
+        "desc": "Four-leaf emerald neon clover (2.8× bet).",
     },
     {
         "index": 3,
@@ -81,10 +90,10 @@ SLOT_SYMBOLS_CATALOG: list[dict[str, Any]] = [
         "name": "Golden Chime",
         "tier": "uncommon",
         "accent": "#f59e0b",
-        "three_mult": 3.5,
+        "three_mult": 4.5,
         "pair_mult": 0.0,
         "special": None,
-        "desc": "Polished arcade liberty bell.",
+        "desc": "Polished arcade liberty bell (4.5× bet).",
     },
     {
         "index": 4,
@@ -92,11 +101,11 @@ SLOT_SYMBOLS_CATALOG: list[dict[str, Any]] = [
         "name": "Spin Capsule",
         "tier": "special",
         "accent": "#22d3ee",
-        "three_mult": 0.8,
-        "pair_mult": 0.30,
+        "three_mult": 1.1,
+        "pair_mult": 0.38,
         "special": "free_spins",
         "free_spins_base": 3,
-        "desc": "3-in-a-row awards +3x Multi FREE SPINS (overflows bank!) + CXP!",
+        "desc": "3-in-a-row awards +3× Multi FREE SPINS (overflows bank!) + 1.1× bet!",
     },
     {
         "index": 5,
@@ -104,10 +113,10 @@ SLOT_SYMBOLS_CATALOG: list[dict[str, Any]] = [
         "name": "Piggy Vault",
         "tier": "special",
         "accent": "#f472b6",
-        "three_mult": 0.8,
-        "pair_mult": 0.35,
+        "three_mult": 1.1,
+        "pair_mult": 0.42,
         "special": "vault_raid",
-        "desc": "3-in-a-row triggers the 3-Hammer Piggy Vault Smash Bonus!",
+        "desc": "3-in-a-row triggers the 3-Hammer Piggy Vault Smash Bonus scaled by your bet!",
     },
     {
         "index": 6,
@@ -115,10 +124,10 @@ SLOT_SYMBOLS_CATALOG: list[dict[str, Any]] = [
         "name": "Prism Diamond",
         "tier": "rare",
         "accent": "#a78bfa",
-        "three_mult": 7.5,
-        "pair_mult": 0.55,
+        "three_mult": 9.5,
+        "pair_mult": 0.70,
         "special": None,
-        "desc": "Holographic cut symmetry gem. Huge CXP + Reel 3 tease!",
+        "desc": "Holographic cut symmetry gem (9.5× bet) + Reel 3 tease!",
     },
     {
         "index": 7,
@@ -126,10 +135,10 @@ SLOT_SYMBOLS_CATALOG: list[dict[str, Any]] = [
         "name": "Triple-7 Jackpot",
         "tier": "jackpot",
         "accent": "#ef4444",
-        "three_mult": 16.0,
-        "pair_mult": 0.90,
+        "three_mult": 22.0,
+        "pair_mult": 1.15,
         "special": "jackpot",
-        "desc": "1,600+ CXP per 1x spin! Blazing Vegas neon jackpot emblem.",
+        "desc": "22× your total wager! Blazing Vegas neon jackpot emblem.",
     },
 ]
 
@@ -187,14 +196,14 @@ UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
         "name": "Reel Juice Multiplier",
         "icon": "💰",
         "unit": "Payline Boost",
-        "description": "Supercharges the 100 CXP base spin value on every winning payline.",
+        "description": "Supercharges your wagered CXP payout value on every winning payline.",
         "tiers": [
-            {"level": 0, "name": "Standard 100-CXP Stake", "mult": 1.00, "value_label": "100 CXP Base", "cost": 0},
-            {"level": 1, "name": "Overvolted Solenoids", "mult": 1.04, "value_label": "+4% Payouts", "cost": 1100},
-            {"level": 2, "name": "Gold-Plated Contacts", "mult": 1.08, "value_label": "+8% Payouts", "cost": 3200},
-            {"level": 3, "name": "High-Limit Chip", "mult": 1.13, "value_label": "+13% Payouts", "cost": 8500},
-            {"level": 4, "name": "VIP Pit Boss Key", "mult": 1.18, "value_label": "+18% Payouts", "cost": 21000},
-            {"level": 5, "name": "Pure Symmetry Overdrive", "mult": 1.24, "value_label": "+24% Payouts", "cost": 48000},
+            {"level": 0, "name": "Standard Paytable", "mult": 1.00, "value_label": "1.00× Payouts", "cost": 0},
+            {"level": 1, "name": "Overvolted Solenoids", "mult": 1.02, "value_label": "+2% Payouts", "cost": 1100},
+            {"level": 2, "name": "Gold-Plated Contacts", "mult": 1.04, "value_label": "+4% Payouts", "cost": 3200},
+            {"level": 3, "name": "High-Limit Chip", "mult": 1.06, "value_label": "+6% Payouts", "cost": 8500},
+            {"level": 4, "name": "VIP Pit Boss Key", "mult": 1.08, "value_label": "+8% Payouts", "cost": 21000},
+            {"level": 5, "name": "Pure Symmetry Overdrive", "mult": 1.10, "value_label": "+10% Payouts", "cost": 48000},
         ],
     },
     "luck": {
@@ -205,11 +214,11 @@ UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
         "description": "Weights reels toward 777s, Diamonds, Spin Capsules & Piggy Vault alignments.",
         "tiers": [
             {"level": 0, "name": "Factory Reel Strips", "align_chance": 0.080, "luck_ratio": 0.0, "value_label": "Base Odds", "cost": 0},
-            {"level": 1, "name": "Weighted Stoppers", "align_chance": 0.088, "luck_ratio": 0.2, "value_label": "Tier I Luck", "cost": 950},
-            {"level": 2, "name": "Magnetic Payline", "align_chance": 0.097, "luck_ratio": 0.4, "value_label": "Tier II Luck", "cost": 2800},
-            {"level": 3, "name": "Quantum RNG Seed", "align_chance": 0.106, "luck_ratio": 0.6, "value_label": "Tier III Luck", "cost": 7500},
-            {"level": 4, "name": "Harmonic Synchronizer", "align_chance": 0.115, "luck_ratio": 0.8, "value_label": "Tier IV Luck", "cost": 18500},
-            {"level": 5, "name": "Miracle Alignment Core", "align_chance": 0.125, "luck_ratio": 1.0, "value_label": "MAX Luck", "cost": 42000},
+            {"level": 1, "name": "Weighted Stoppers", "align_chance": 0.085, "luck_ratio": 0.2, "value_label": "Tier I Luck", "cost": 950},
+            {"level": 2, "name": "Magnetic Payline", "align_chance": 0.090, "luck_ratio": 0.4, "value_label": "Tier II Luck", "cost": 2800},
+            {"level": 3, "name": "Quantum RNG Seed", "align_chance": 0.095, "luck_ratio": 0.6, "value_label": "Tier III Luck", "cost": 7500},
+            {"level": 4, "name": "Harmonic Synchronizer", "align_chance": 0.100, "luck_ratio": 0.8, "value_label": "Tier IV Luck", "cost": 18500},
+            {"level": 5, "name": "Miracle Alignment Core", "align_chance": 0.105, "luck_ratio": 1.0, "value_label": "MAX Luck", "cost": 42000},
         ],
     },
     "raid": {
@@ -404,6 +413,7 @@ MILESTONES: list[dict[str, Any]] = [
 
 class SlotSpinRequest(BaseModel):
     multiplier: int = Field(default=1, ge=1, le=25)
+    bet_per_spin: int = Field(default=DEFAULT_BET_PER_SPIN, ge=MIN_BET_PER_SPIN, le=MAX_BET_PER_SPIN)
 
 
 class VaultRaidPickRequest(BaseModel):
@@ -584,16 +594,47 @@ async def _ensure_user_and_slots_row(
     return u_row, s_row, snap
 
 
+def _schedule_slots_achievements(user_id: int, display_name: str | None = None) -> None:
+    if user_id <= 0:
+        return
+
+    async def _runner() -> None:
+        try:
+            from achievements_engine import evaluate_and_unlock_achievements
+
+            await evaluate_and_unlock_achievements(user_id, display_name=display_name)
+        except Exception as exc:
+            logger.debug("Slots achievement check skipped for %s: %s", user_id, exc)
+
+    try:
+        asyncio.get_running_loop().create_task(_runner())
+    except RuntimeError:
+        pass
+
+
 async def _apply_slots_cxp_delta_in_tx(
     conn,
     user_id: int,
     delta_cxp: int,
     sub_type: str,
     metadata: dict[str, Any] | None = None,
+    *,
+    record_zero: bool = False,
 ) -> int:
     if delta_cxp == 0:
         cur = await conn.fetchval("SELECT cxp FROM users WHERE user_id = $1", user_id)
-        return int(cur or 0)
+        bal = int(cur or 0)
+        if record_zero:
+            await db._record_cxp_history_in_tx(
+                conn,
+                user_id=user_id,
+                delta_cxp=0,
+                balance_after=bal,
+                category="gamble",
+                sub_type=sub_type,
+                metadata=metadata,
+            )
+        return bal
 
     new_cxp = await conn.fetchval(
         """
@@ -667,6 +708,7 @@ def _sanitize_pending_raid_for_client(raid_obj: dict[str, Any] | None) -> dict[s
 
     return {
         "multiplier": int(raid_obj.get("multiplier", 1)),
+        "bet_per_spin": int(raid_obj.get("bet_per_spin", DEFAULT_BET_PER_SPIN)),
         "picks_left": int(raid_obj.get("picks_left", 0)),
         "total_won": int(raid_obj.get("total_won", 0)),
         "safes": slots_view,
@@ -824,8 +866,11 @@ def _serialize_slots_state(
         "regen_interval_min": snap["regen_interval_min"],
         "regen_interval_sec": snap["regen_interval_sec"],
         "next_drop_sec": snap["next_drop_sec"],
-        "base_spin_cxp": BASE_SPIN_STAKE,
-        "effective_spin_cxp": int(round(BASE_SPIN_STAKE * snap["juice_mult"])),
+        "base_spin_cxp": int(s_row.get("last_bet_cxp") or DEFAULT_BET_PER_SPIN),
+        "last_bet_cxp": int(s_row.get("last_bet_cxp") or DEFAULT_BET_PER_SPIN),
+        "biggest_bet_cxp": int(s_row.get("biggest_bet_cxp") or 0),
+        "max_multi_used": int(s_row.get("max_multi_used") or 1),
+        "effective_spin_cxp": int(round(int(s_row.get("last_bet_cxp") or DEFAULT_BET_PER_SPIN) * snap["juice_mult"])),
         "juice_mult": snap["juice_mult"],
         "raid_mult": snap["raid_mult"],
         "regen_level": snap["regen_level"],
@@ -853,6 +898,7 @@ def _serialize_slots_state(
 
 def _execute_slot_spin_math(
     multiplier: int,
+    bet_per_spin: int,
     juice_mult: float,
     luck_ratio: float,
     align_chance: float,
@@ -896,7 +942,7 @@ def _execute_slot_spin_math(
         [SLOT_SYMBOLS_CATALOG[idx]["key"] for idx in row] for row in grid_indices
     ]
 
-    stake_cxp = BASE_SPIN_STAKE * multiplier * juice_mult
+    stake_cxp = bet_per_spin * multiplier * juice_mult
     winning_lines: list[dict[str, Any]] = []
     total_mult = 0.0
     free_spins_won = 0
@@ -998,8 +1044,8 @@ def _execute_slot_spin_math(
     }
 
 
-def _generate_pending_raid(multiplier: int, raid_mult: float) -> dict[str, Any]:
-    """Generate 4 hidden Piggy Vaults (player gets 3 hammer smashes; average 3-pick total ~2.8x * 100 * M * raid_mult)."""
+def _generate_pending_raid(multiplier: int, bet_per_spin: int, raid_mult: float) -> dict[str, Any]:
+    """Generate 4 hidden Piggy Vaults scaled by `bet_per_spin * multiplier * raid_mult`."""
     is_mega_board = random.random() < 0.25
     raw_mults = (
         [0.55, 0.85, 1.15, 2.25]
@@ -1009,12 +1055,13 @@ def _generate_pending_raid(multiplier: int, raid_mult: float) -> dict[str, Any]:
     random.shuffle(raw_mults)
     vaults: list[dict[str, Any]] = []
     for m in raw_mults:
-        amt = max(25, int(round(BASE_SPIN_STAKE * multiplier * raid_mult * m)))
+        amt = max(5, int(round(bet_per_spin * multiplier * raid_mult * m)))
         tier = "mega" if m >= 2.0 else ("gold" if m >= 1.1 else "standard")
         vaults.append({"cxp": amt, "tier": tier})
 
     return {
         "multiplier": multiplier,
+        "bet_per_spin": bet_per_spin,
         "raid_mult": raid_mult,
         "picks_left": 3,
         "opened": [],
@@ -1086,6 +1133,9 @@ async def get_slots_state(auth_user: dict = Depends(get_authenticated_user)):
                 for p in PAYLINE_DEFS
             ],
             "multi_options": MULTI_SPIN_OPTIONS,
+            "bet_options": BET_OPTIONS,
+            "min_bet_per_spin": MIN_BET_PER_SPIN,
+            "max_bet_per_spin": MAX_BET_PER_SPIN,
             "upgrades": UPGRADE_TRACKS,
             "spin_packs": SPIN_PACKS,
             "skins": CABINET_SKINS,
@@ -1110,6 +1160,14 @@ async def post_slots_spin(
             detail=f"Invalid multi-spin multiplier (choose from {MULTI_SPIN_OPTIONS}).",
         )
 
+    bet_per_spin = int(payload.bet_per_spin)
+    if bet_per_spin < MIN_BET_PER_SPIN or bet_per_spin > MAX_BET_PER_SPIN:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Bet per spin must be between {MIN_BET_PER_SPIN:,} and {MAX_BET_PER_SPIN:,} CXP.",
+        )
+    total_bet_cxp = bet_per_spin * mult
+
     uid, disp, uname = _extract_auth_identity(auth_user)
     now_utc = datetime.now(timezone.utc)
 
@@ -1133,11 +1191,22 @@ async def post_slots_spin(
                     detail=f"Not enough spins for {mult}× Multi-Spin (you have {cur_spins} spins).",
                 )
 
+            cur_cxp = int(u_row.get("cxp") or 0)
+            if cur_cxp < total_bet_cxp:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Not enough CXP for a {total_bet_cxp:,} CXP wager "
+                        f"({bet_per_spin:,} CXP × {mult}×) — you have {cur_cxp:,} CXP."
+                    ),
+                )
+
             bank_cap = snap["bank_capacity"]
             was_at_or_above_cap = cur_spins >= bank_cap
 
             outcome = _execute_slot_spin_math(
                 multiplier=mult,
+                bet_per_spin=bet_per_spin,
                 juice_mult=snap["juice_mult"],
                 luck_ratio=snap["luck_ratio"],
                 align_chance=snap["align_chance"],
@@ -1173,8 +1242,6 @@ async def post_slots_spin(
             spins_after_spend = cur_spins - mult
             new_spins = spins_after_spend + int(outcome["free_spins_won"]) + hype_bonus_spins
 
-            # Preserve partial countdown timer unless we just dropped below cap (start fresh cycle)
-            # or re-overflowed back to/above cap!
             if new_spins >= bank_cap:
                 new_regen_anchor = now_utc
             elif was_at_or_above_cap:
@@ -1183,15 +1250,18 @@ async def post_slots_spin(
                 new_regen_anchor = snap["last_regen_at"]
 
             new_pending_raid = (
-                _generate_pending_raid(mult, snap["raid_mult"])
+                _generate_pending_raid(mult, bet_per_spin, snap["raid_mult"])
                 if outcome["triggers_raid"]
                 else None
             )
 
             reel_cxp = int(outcome["payout_cxp"])
+            net_reel_delta = reel_cxp - total_bet_cxp
             total_immediate_cxp = reel_cxp + hype_bonus_cxp
-            is_win = 1 if (reel_cxp > 0 or outcome["free_spins_won"] > 0 or outcome["triggers_raid"]) else 0
+            is_win = 1 if (reel_cxp > total_bet_cxp or outcome["free_spins_won"] > 0 or outcome["triggers_raid"]) else 0
             new_biggest = max(int(s_row["biggest_win_cxp"]), reel_cxp)
+            new_biggest_bet = max(int(s_row.get("biggest_bet_cxp") or 0), total_bet_cxp)
+            new_max_multi = max(int(s_row.get("max_multi_used") or 1), mult)
 
             await conn.execute(
                 """
@@ -1208,7 +1278,11 @@ async def post_slots_spin(
                     total_raids = total_raids + $10,
                     biggest_win_cxp = $11,
                     total_won_cxp = total_won_cxp + $12,
-                    updated_at = $13
+                    total_spent_cxp = total_spent_cxp + $13,
+                    last_bet_cxp = $14,
+                    biggest_bet_cxp = $15,
+                    max_multi_used = $16,
+                    updated_at = $17
                 WHERE user_id = $1
                 """,
                 uid,
@@ -1223,6 +1297,10 @@ async def post_slots_spin(
                 1 if outcome["triggers_raid"] else 0,
                 new_biggest,
                 total_immediate_cxp,
+                total_bet_cxp,
+                bet_per_spin,
+                new_biggest_bet,
+                new_max_multi,
                 now_utc,
             )
 
@@ -1238,22 +1316,37 @@ async def post_slots_spin(
             s_row["total_raids"] = int(s_row["total_raids"]) + (1 if outcome["triggers_raid"] else 0)
             s_row["biggest_win_cxp"] = new_biggest
             s_row["total_won_cxp"] = int(s_row["total_won_cxp"]) + total_immediate_cxp
+            s_row["total_spent_cxp"] = int(s_row["total_spent_cxp"]) + total_bet_cxp
+            s_row["last_bet_cxp"] = bet_per_spin
+            s_row["biggest_bet_cxp"] = new_biggest_bet
+            s_row["max_multi_used"] = new_max_multi
 
-            if reel_cxp > 0:
-                new_bal = await _apply_slots_cxp_delta_in_tx(
-                    conn,
-                    user_id=uid,
-                    delta_cxp=reel_cxp,
-                    sub_type="win",
-                    metadata={
-                        "bet": BASE_SPIN_STAKE * mult,
-                        "spins": mult,
-                        "payout": reel_cxp,
-                        "multiplier": outcome["total_multiplier"],
-                        "winning_lines": len(outcome["winning_lines"]),
-                    },
-                )
-                u_row["cxp"] = new_bal
+            if reel_cxp == 0:
+                spin_sub = "loss"
+            elif net_reel_delta > 0:
+                spin_sub = "win"
+            elif net_reel_delta < 0:
+                spin_sub = "partial"
+            else:
+                spin_sub = "push"
+
+            new_bal = await _apply_slots_cxp_delta_in_tx(
+                conn,
+                user_id=uid,
+                delta_cxp=net_reel_delta,
+                sub_type=spin_sub,
+                metadata={
+                    "bet_per_spin": bet_per_spin,
+                    "bet": total_bet_cxp,
+                    "spins": mult,
+                    "payout": reel_cxp,
+                    "net": net_reel_delta,
+                    "multiplier": outcome["total_multiplier"],
+                    "winning_lines": len(outcome["winning_lines"]),
+                },
+                record_zero=True,
+            )
+            u_row["cxp"] = new_bal
 
             if hype_bonus_cxp > 0:
                 new_bal = await _apply_slots_cxp_delta_in_tx(
@@ -1274,11 +1367,47 @@ async def post_slots_spin(
             if ms_bal is not None:
                 u_row["cxp"] = ms_bal
 
+    is_jackpot = int(outcome["jackpots_hit"]) > 0
+    if is_jackpot or (reel_cxp >= 8000 and reel_cxp > total_bet_cxp):
+        await db.log_mini_app_activity(
+            domain="slots",
+            user_id=uid,
+            actor_name=disp,
+            event_type="slots_jackpot" if is_jackpot else "slots_megawin",
+            summary=(
+                f"{disp} hit a {'777 JACKPOT' if is_jackpot else 'Mega Win'} of +{reel_cxp:,} CXP "
+                f"on Symm Slots ({bet_per_spin:,} CXP × {mult}× wager)!"
+            ),
+            metadata={
+                "payout_cxp": reel_cxp,
+                "bet_per_spin": bet_per_spin,
+                "multiplier": mult,
+                "is_jackpot": is_jackpot,
+            },
+            importance=5 if is_jackpot else 4,
+        )
+        schedule_group_announcement(
+            announce_slots_jackpot_or_megawin(
+                uid,
+                disp,
+                is_jackpot=is_jackpot,
+                payout_cxp=reel_cxp,
+                bet_per_spin=bet_per_spin,
+                multiplier=mult,
+                is_raid=False,
+            )
+        )
+
+    _schedule_slots_achievements(uid, disp)
+
     return {
         "ok": True,
         "spin": {
             "multiplier": mult,
-            "stake_value_cxp": int(round(BASE_SPIN_STAKE * mult * snap["juice_mult"])),
+            "bet_per_spin": bet_per_spin,
+            "total_bet_cxp": total_bet_cxp,
+            "net_cxp_delta": net_reel_delta + hype_bonus_cxp,
+            "stake_value_cxp": int(round(bet_per_spin * mult * snap["juice_mult"])),
             **outcome,
             "hype_chests": hype_chests_opened,
         },
@@ -1394,6 +1523,32 @@ async def post_slots_vault_raid(
                 )
                 if ms_bal is not None:
                     u_row["cxp"] = ms_bal
+
+    if raid_completed and total_won >= 5000:
+        r_bet = int(raid.get("bet_per_spin", DEFAULT_BET_PER_SPIN))
+        r_mult = int(raid.get("multiplier", 1))
+        await db.log_mini_app_activity(
+            domain="slots",
+            user_id=uid,
+            actor_name=disp,
+            event_type="slots_vault_raid",
+            summary=f"{disp} smashed the Symm Slots Piggy Vaults for +{total_won:,} CXP ({r_bet:,} CXP × {r_mult}×)!",
+            metadata={"payout_cxp": total_won, "bet_per_spin": r_bet, "multiplier": r_mult},
+            importance=4,
+        )
+        schedule_group_announcement(
+            announce_slots_jackpot_or_megawin(
+                uid,
+                disp,
+                is_jackpot=False,
+                payout_cxp=total_won,
+                bet_per_spin=r_bet,
+                multiplier=r_mult,
+                is_raid=True,
+            )
+        )
+    if raid_completed:
+        _schedule_slots_achievements(uid, disp)
 
     return {
         "ok": True,
@@ -1695,6 +1850,7 @@ async def buy_or_equip_cabinet_skin(
 
         leaderboard = await _fetch_slots_leaderboard(conn, limit=30)
 
+    _schedule_slots_achievements(uid, disp)
     return {
         "ok": True,
         "purchased": not already_owned,

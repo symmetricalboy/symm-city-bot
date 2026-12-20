@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import { App } from './App'
+import { CyberIcon } from './components/CyberIcon'
 
 interface BoundaryState {
   error: Error | null
@@ -23,15 +24,18 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, BoundaryState>
       return (
         <main className="loading-screen">
           <section className="panel-card auth-gate-card">
-            <div className="logo-big">🏙️</div>
+            <div className="logo-big">
+              <CyberIcon name="city-crest" size={64} />
+            </div>
             <h1>symm.city</h1>
             <p className="muted-copy">{this.state.error.message}</p>
             <button
               type="button"
-              className="btn-primary btn-wide"
+              className="btn-primary btn-wide btn-with-icon"
               onClick={() => window.location.reload()}
             >
-              ↻ Reload Mini App
+              <CyberIcon name="refresh" size={16} />
+              <span>Reload Mini App</span>
             </button>
           </section>
         </main>

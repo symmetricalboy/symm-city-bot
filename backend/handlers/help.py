@@ -21,9 +21,9 @@ async def help_cmd(update: Update, context: CallbackContext):
         "Welcome to **symm.city**! I manage community engagement, CXP games & charts, translation, time zones, and the AI assistant.\n\n"
         "**Features & Quick Commands:**\n"
         "• **CXP & Stats**: Earn CXP by chatting and reacting, gift CXP to others with `/give` (`/gift`, `/donate`, `/send`), and check stats with `/level` (`/lvl`, `/xp`, `/rank`, `/bal`).\n"
-        "• **Leaderboards & Podiums**: View the Top 3 Podium graphic & Top 10 rankings globally or by timeframe with `/leaderboard` (`/lb`, `/top`, `/ranks`) and `/contest` (`/event`).\n"
+        "• **Leaderboards & Podiums**: View the Top 3 Podium graphic & Top 10 rankings globally or by timeframe with `/leaderboard` (`/lb`, `/top`, `/ranks`) and `/contest` (`/event`), plus All-Games Leaderboards in the Mini App.\n"
         "• **CXP History & Charts**: View balance graphs, highs/lows, and source breakdowns with `/history` (`/h`, `/hist`, `/chart`, `/pnl`).\n"
-        "• **Mini App Games & Trivia**: Play **Symm Triad** (`/triad`, `/cards`, `/duel`, `/tt`), spin **Symm Slots** (`/slots`, `/gamble`, `/g`, `/spin`) with regenerating free-bet 100-CXP spins, Multi-Spin (`1×`–`25×`), Piggy Vault Raids & upgrades, smash **CXP Clicker** (`/clicker`, `/button`), raid CXP with `/steal` (`/s`), or DM `/question` (`/trivia`, `/q`) to host group trivia!\n"
+        "• **Mini App Games, Quiz Show, Memory Library, Shop & Profiles**: Play **Symm Triad** (`/triad`, `/cards`, `/duel`, `/tt` — 256 cards, Best-of-3 duels, 12 rule modifiers, 6-Chapter Story Campaign & cosmetics), spin **Symm Slots** (`/slots`, `/gamble`, `/g`, `/spin`) with custom CXP wagers & `1×`–`25×` Multi-Spins, smash **CXP Clicker** (`/clicker`, `/button`), host & solve **Quiz Show** questions in chat or the Mini App (`/quiz` to view active question, `/question` in DM or Mini App to host, `/answer` to guess!), raid CXP with `/steal` (`/steal @user` for 50-CXP targeted heists, upgrades, shields & reversal traps!), search the **AI Memory Library** (everything `@symmcitybot` knows!), browse the **64-Item Curio Gift Shop**, unlock **12 App Themes**, track **100+ Achievements**, and explore **Member Profiles**!\n"
         "• **Translations**: Quick language codes (`/en`, `/es`, `/ru`, `/fa`, `/el` or `/gr`, `/ja` or `/jp`, `/uk` or `/ua`, etc.) and interactive menu (`/translate` or `/tl`).\n"
         "• **Time Zones**: Check worldwide or member times with `/time` (`/tz`, `/now`) and save yours with `/settime` (`/settz`).\n"
         + ai_bullet +
@@ -49,6 +49,15 @@ async def help_cmd(update: Update, context: CallbackContext):
         text=msg,
         parse_mode="Markdown",
     )
+    if update.effective_user and not getattr(update.effective_user, "is_bot", True):
+        try:
+            from achievements_engine import schedule_counter_and_achievement_check
+
+            schedule_counter_and_achievement_check(
+                update.effective_user.id, "cmd_civic", delta=1
+            )
+        except Exception:
+            pass
 
 
 async def commands_cmd(update: Update, context: CallbackContext):
@@ -73,14 +82,15 @@ async def commands_cmd(update: Update, context: CallbackContext):
         "• `/history` (aliases: `/h`, `/hist`, `/chart`, `/charts`, `/graph`, `/ledger`, `/pnl`) — View CXP history charts, highs/lows, and source breakdowns (`/h today`, `/chart @user month` in any order).\n"
         "• `/contest` (aliases: `/event`, `/tourney`) — View the current contest leaderboard.\n"
         "• `/setchannel` (alias: `/linkchannel`) — Link your Telegram channel (DM first) so channel posts earn CXP on your account.\n\n"
-        "**Games & Trivia:**\n"
-        "• `/triad` (aliases: `/cards`, `/duel`, `/tt`) — Launch the **Symm Triad** 3×3 card game Mini App (or use `/duel` / `/triad invite` in chat to post an open PvP match invite!).\n"
-        "• `/slots` (aliases: `/gamble`, `/g`, `/bet`, `/slot`, `/spin`) — Launch the **Symm Slots** Mini App arcade slot machine (regenerating free-bet 100-CXP spins, `1×`–`25×` Multi-Spins, Piggy Vault Raids, Spin Generator/Bank upgrades & Thirsty Spin Packs!).\n"
+        "**Games & Quiz Show:**\n"
+        "• `/triad` (aliases: `/cards`, `/duel`, `/tt`) — Launch **Symm Triad** (256 cards, Best-of-3 duels, 12 rule modifiers, 6-Chapter Story Mode & cosmetics; `/duel` opens the 5-card & modifier invite builder!).\n"
+        "• `/slots` (aliases: `/gamble`, `/g`, `/bet`, `/slot`, `/spin`) — Launch **Symm Slots** (choose your CXP wager per spin, `1×`–`25×` Multi-Spins, 777 Jackpots & Piggy Vault Raids!).\n"
         "• `/clicker` (aliases: `/click`, `/button`) — Launch the **CXP Clicker** Big Dumb Button Mini App.\n"
-        "• `/steal` (aliases: `/s`, `/rob`, `/yoink`, `/heist`, `/mug`) — Steal 25-100 CXP from a random member with available CXP (1-hour cooldown).\n"
-        "• `/question` (aliases: `/trivia`, `/quiz`, `/q`) — DM the bot to create a CXP trivia question (or run in group to view/get a DM button).\n"
-        "• `/answer <guess>` (aliases: `/ans`, `/guess`, `/solve`, `/a`) — Answer the active trivia question (or run with no guess to view it).\n"
-        "• `/cancel` (alias: `/abort`) — Cancel the active trivia question (question author or admins).\n\n"
+        "• `/steal [@user]` (aliases: `/s`, `/rob`, `/yoink`, `/heist`, `/mug`) — Free random heist, or target a specific member/reply for `50 CXP` (watch out for Shields & Reversal Traps!).\n"
+        "• `/quiz` (aliases: `/quizshow`, `/currentquiz`) — Re-send the current active **Quiz Show** question (with 24h expiry timer & Mini App button).\n"
+        "• `/question` (aliases: `/trivia`, `/q`) — Host a **Quiz Show** question via the Mini App or DM wizard (24h expiration; 1 active + queue).\n"
+        "• `/answer <guess>` (aliases: `/ans`, `/guess`, `/solve`, `/a`) — Answer the active **Quiz Show** question in chat (or answer inside the Mini App!).\n"
+        "• `/cancel` (alias: `/abort`) — Cancel the active **Quiz Show** question and reveal its answer(s) (or cancel queued/active questions from the Mini App!).\n\n"
         "**AI & Utilities:**\n"
         + ask_desc +
         "• `/time [location | @user]` (aliases: `/tz`, `/clock`, `/now`) — Check current time anywhere or for a member (defaults to symm.city UTC).\n"
@@ -105,6 +115,15 @@ async def commands_cmd(update: Update, context: CallbackContext):
         text=msg,
         parse_mode="Markdown",
     )
+    if update.effective_user and not getattr(update.effective_user, "is_bot", True):
+        try:
+            from achievements_engine import schedule_counter_and_achievement_check
+
+            schedule_counter_and_achievement_check(
+                update.effective_user.id, "cmd_civic", delta=1
+            )
+        except Exception:
+            pass
 
 
 async def rules_cmd(update: Update, context: CallbackContext):
@@ -127,3 +146,12 @@ async def rules_cmd(update: Update, context: CallbackContext):
         text=msg_text,
         parse_mode="HTML",
     )
+    if update.effective_user and not getattr(update.effective_user, "is_bot", True):
+        try:
+            from achievements_engine import schedule_counter_and_achievement_check
+
+            schedule_counter_and_achievement_check(
+                update.effective_user.id, "cmd_civic", delta=1
+            )
+        except Exception:
+            pass

@@ -8,6 +8,7 @@ import type {
   CxpTimeframeKey,
   CxpUserHistorySeries,
 } from '../types'
+import { CyberIcon, type CyberIconName } from './CyberIcon'
 
 export type CxpGraphsTab = 'balance' | 'race' | 'daily' | 'sources'
 
@@ -22,19 +23,21 @@ export const SERIES_PALETTE = [
 
 export const CATEGORY_META: Record<
   CxpCategoryKey,
-  { label: string; short: string; icon: string; color: string }
+  { label: string; short: string; iconName: CyberIconName; color: string }
 > = {
-  message: { label: 'Chat Messages', short: 'Chat', icon: '💬', color: '#38bdf8' },
-  reaction: { label: 'Emoji Reactions', short: 'Reacts', icon: '👍', color: '#a78bfa' },
-  gamble: { label: 'Slot Machine', short: 'Slots', icon: '🎰', color: '#f59e0b' },
-  steal: { label: 'CXP Heists', short: 'Steal', icon: '🥷', color: '#fb7185' },
-  trivia: { label: 'Community Trivia', short: 'Trivia', icon: '❓', color: '#34d399' },
-  triad: { label: 'Symm Triad', short: 'Triad', icon: '🃏', color: '#22d3ee' },
-  clicker: { label: 'CXP Clicker', short: 'Clicker', icon: '🔘', color: '#fb7185' },
-  give: { label: 'Member Gifts', short: 'Gifts', icon: '🎁', color: '#f472b6' },
-  admin_give: { label: 'Admin Grants', short: 'Admin', icon: '⚡', color: '#facc15' },
-  legacy: { label: 'Early History', short: 'Legacy', icon: '📜', color: '#94a3b8' },
-  other: { label: 'Other Adjustments', short: 'Other', icon: '🔹', color: '#64748b' },
+  message: { label: 'Chat Messages', short: 'Chat', iconName: 'chat', color: '#38bdf8' },
+  reaction: { label: 'Karma Reactions', short: 'Reacts', iconName: 'heart', color: '#a78bfa' },
+  gamble: { label: 'Symm Slots', short: 'Slots', iconName: 'slots', color: '#f59e0b' },
+  steal: { label: 'CXP Heists', short: 'Steal', iconName: 'steal', color: '#fb7185' },
+  trivia: { label: 'Quiz Show', short: 'Quiz Show', iconName: 'quiz', color: '#34d399' },
+  triad: { label: 'Symm Triad', short: 'Triad', iconName: 'triad', color: '#22d3ee' },
+  clicker: { label: 'CXP Clicker', short: 'Clicker', iconName: 'clicker', color: '#fb7185' },
+  curio: { label: 'Curio Gift Shop', short: 'Curios', iconName: 'shop', color: '#e879f9' },
+  achievement: { label: 'Achievement Bonuses', short: 'Achiev.', iconName: 'achievements', color: '#fde047' },
+  give: { label: 'Member Gifts', short: 'Gifts', iconName: 'gift', color: '#f472b6' },
+  admin_give: { label: 'Admin Grants', short: 'Admin', iconName: 'bolt', color: '#facc15' },
+  legacy: { label: 'Early History', short: 'Legacy', iconName: 'history', color: '#94a3b8' },
+  other: { label: 'Other Adjustments', short: 'Other', iconName: 'diamond', color: '#64748b' },
 }
 
 const ALL_CATEGORY_KEYS: CxpCategoryKey[] = [
@@ -45,6 +48,8 @@ const ALL_CATEGORY_KEYS: CxpCategoryKey[] = [
   'trivia',
   'triad',
   'clicker',
+  'curio',
+  'achievement',
   'give',
   'admin_give',
   'legacy',
@@ -376,9 +381,9 @@ export function CxpGraphsView({
     ['week', 'Week'],
     ['month', 'Month'],
     ['year', 'Year'],
-    ...(contestActive ? ([['contest', '🏁 Contest']] as Array<[CxpTimeframeKey, string]>) : []),
+    ...(contestActive ? ([['contest', 'Contest']] as Array<[CxpTimeframeKey, string]>) : []),
     ['all', 'All-Time'],
-    ['custom', '📅 Custom'],
+    ['custom', 'Custom'],
   ]
 
   const renderSourceFilterBar = () => (
@@ -406,11 +411,12 @@ export function CxpGraphsView({
               key={ck}
               type="button"
               aria-pressed={on}
-              className={`mini-filter-btn ${on ? 'active' : ''}`}
+              className={`mini-filter-btn btn-with-icon ${on ? 'active' : ''}`}
               onClick={() => toggleCategory(ck)}
               onDoubleClick={() => soloCategory(ck)}
             >
-              {meta.icon} {meta.short}
+              <CyberIcon name={meta.iconName} size={14} />
+              <span>{meta.short}</span>
             </button>
           )
         })}
@@ -429,15 +435,22 @@ export function CxpGraphsView({
     return (
       <div className="chart-canvas-box">
         <div className="chart-scrub-readout">
-          <span className="scrub-date-tag">
-            {scrubFraction !== null
-              ? `📍 ${new Date(activeTs).toLocaleString([], {
-                  month: 'short',
-                  day: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}`
-              : 'Touch / drag chart to inspect any moment:'}
+          <span className="scrub-date-tag icon-inline-row">
+            {scrubFraction !== null ? (
+              <>
+                <CyberIcon name="location" size={13} />
+                <span>
+                  {new Date(activeTs).toLocaleString([], {
+                    month: 'short',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </span>
+              </>
+            ) : (
+              'Touch / drag chart to inspect any moment:'
+            )}
           </span>
           <div className="scrub-values-wrap">
             {linePlotData.curves.map((c) => {
@@ -687,8 +700,11 @@ export function CxpGraphsView({
   const renderComparisonSummaryCards = () => {
     if (!payload || payload.series.length === 0) return null
     return (
-      <section className="panel-card">
-        <h3 className="sub-heading">📋 Period Comparison ({payload.window_label})</h3>
+      <section className="panel-card cyber-bracket-card">
+        <h3 className="sub-heading icon-inline-row">
+          <CyberIcon name="table" size={16} />
+          <span>Period Comparison ({payload.window_label})</span>
+        </h3>
         <div className="compare-summary-grid">
           {payload.series.map((s: CxpUserHistorySeries, idx: number) => {
             const color = SERIES_PALETTE[idx % SERIES_PALETTE.length]
@@ -728,21 +744,26 @@ export function CxpGraphsView({
                   {s.summary.pct_change}%)
                 </div>
                 <div className="cmp-hi-lo">
-                  <span>▲ {formatCompactCxp(s.summary.high_balance)}</span>
-                  <span>▼ {formatCompactCxp(s.summary.low_balance)}</span>
-                  <span>⚡ {s.summary.event_count}</span>
+                  <span>Hi: {formatCompactCxp(s.summary.high_balance)}</span>
+                  <span>Lo: {formatCompactCxp(s.summary.low_balance)}</span>
+                  <span className="icon-inline-row">
+                    <CyberIcon name="bolt" size={12} />
+                    <span>{s.summary.event_count}</span>
+                  </span>
                 </div>
                 <div className="cmp-sources-mini">
                   {bestCat && bestCat[1] > 0 && (
-                    <span className="pos-txt">
-                      Top: {CATEGORY_META[bestCat[0]].icon}{' '}
-                      {formatCompactCxp(bestCat[1], true)}
+                    <span className="pos-txt icon-inline-row">
+                      <span>Top:</span>
+                      <CyberIcon name={CATEGORY_META[bestCat[0]].iconName} size={13} />
+                      <span>{formatCompactCxp(bestCat[1], true)}</span>
                     </span>
                   )}
                   {worstCat && worstCat[1] < 0 && (
-                    <span className="neg-txt">
-                      Leak: {CATEGORY_META[worstCat[0]].icon}{' '}
-                      {formatCompactCxp(worstCat[1], true)}
+                    <span className="neg-txt icon-inline-row">
+                      <span>Leak:</span>
+                      <CyberIcon name={CATEGORY_META[worstCat[0]].iconName} size={13} />
+                      <span>{formatCompactCxp(worstCat[1], true)}</span>
                     </span>
                   )}
                 </div>
@@ -755,29 +776,33 @@ export function CxpGraphsView({
   }
 
   return (
-    <div className="tab-panel-inner">
+    <div className="tab-panel-inner cyber-view-enter">
       {/* Shared Top Control Card: Plotted Members & Timeframe */}
-      <section className="panel-card">
+      <section className="panel-card cyber-bracket-card">
         <div className="row-between">
           <div>
-            <span className="pill-badge">Compare 1–6 Members</span>
-            <h2 className="section-heading">
-              {activePage === 'balance' && '📈 Balance & Growth'}
-              {activePage === 'race' && '🏁 Net CXP Race (Δ 0)'}
-              {activePage === 'daily' && '📊 Daily Activity Bars'}
-              {activePage === 'sources' && '🧩 CXP Economy Sources'}
+            <span className="pill-badge">Compare 1&ndash;6 Members</span>
+            <h2 className="section-heading icon-inline-row">
+              <CyberIcon name="graphs" size={24} />
+              <span>
+                {activePage === 'balance' && 'Balance & Growth'}
+                {activePage === 'race' && 'Net CXP Race'}
+                {activePage === 'daily' && 'Daily Activity Bars'}
+                {activePage === 'sources' && 'CXP Economy Sources'}
+              </span>
             </h2>
           </div>
           <button
             type="button"
-            className="btn-secondary btn-compact"
+            className="btn-secondary btn-compact btn-with-icon"
             aria-expanded={showPicker}
             onClick={() => {
               triggerHaptic('select')
               setShowPicker((v) => !v)
             }}
           >
-            {showPicker ? '✕ Done' : '➕ Add User'}
+            <CyberIcon name={showPicker ? 'close' : 'user'} size={14} />
+            <span>{showPicker ? 'Done' : 'Add User'}</span>
           </button>
         </div>
 
@@ -785,7 +810,7 @@ export function CxpGraphsView({
         <div className="filter-scroll-row">
           <button
             type="button"
-            className={`mini-filter-btn ${
+            className={`mini-filter-btn btn-with-icon ${
               comparedUserIds.length === 1 && comparedUserIds[0] === myUserId
                 ? 'active'
                 : ''
@@ -795,37 +820,41 @@ export function CxpGraphsView({
               onChangeComparedUserIds([myUserId])
             }}
           >
-            👤 Just Me
+            <CyberIcon name="user" size={14} />
+            <span>Just Me</span>
           </button>
           <button
             type="button"
-            className="mini-filter-btn"
+            className="mini-filter-btn btn-with-icon"
             onClick={() => {
               triggerHaptic('select')
               void loadHistory({ preset: 'me_top3' })
             }}
           >
-            🥇 Me vs Top 3
+            <CyberIcon name="rank-1" size={14} />
+            <span>Me vs Top 3</span>
           </button>
           <button
             type="button"
-            className="mini-filter-btn"
+            className="mini-filter-btn btn-with-icon"
             onClick={() => {
               triggerHaptic('select')
               void loadHistory({ preset: 'rivals' })
             }}
           >
-            ⚔️ Nearest Rivals
+            <CyberIcon name="crossed-swords" size={14} />
+            <span>Nearest Rivals</span>
           </button>
           <button
             type="button"
-            className="mini-filter-btn"
+            className="mini-filter-btn btn-with-icon"
             onClick={() => {
               triggerHaptic('select')
               void loadHistory({ preset: 'top5' })
             }}
           >
-            🏆 Top 5 Leaders
+            <CyberIcon name="trophy" size={14} />
+            <span>Top 5 Leaders</span>
           </button>
         </div>
 
@@ -850,7 +879,7 @@ export function CxpGraphsView({
                 <span className="series-chip-name">{s.user.display_name}</span>
                 {comparedUserIds.length > 1 && (
                   <span className="series-chip-x" aria-hidden="true">
-                    ✕
+                    <CyberIcon name="close" size={11} />
                   </span>
                 )}
               </button>
@@ -884,7 +913,7 @@ export function CxpGraphsView({
                     onClick={() => handleToggleUser(m.user_id)}
                   >
                     <span className="picker-m-name">
-                      {active ? '✓ ' : '+ '}
+                      {active ? '* ' : '+ '}
                       {m.display_name}
                     </span>
                     <span className="picker-m-cxp">
@@ -954,24 +983,30 @@ export function CxpGraphsView({
                 <button
                   type="button"
                   aria-pressed={balanceMetric === 'balance'}
-                  className={`micro-toggle-chip ${balanceMetric === 'balance' ? 'on' : ''}`}
+                  className={`micro-toggle-chip btn-with-icon ${
+                    balanceMetric === 'balance' ? 'on' : ''
+                  }`}
                   onClick={() => {
                     triggerHaptic('select')
                     setBalanceMetric('balance')
                   }}
                 >
-                  💰 CXP Balance
+                  <CyberIcon name="cxp-coin" size={13} />
+                  <span>CXP Balance</span>
                 </button>
                 <button
                   type="button"
                   aria-pressed={balanceMetric === 'pct'}
-                  className={`micro-toggle-chip ${balanceMetric === 'pct' ? 'on' : ''}`}
+                  className={`micro-toggle-chip btn-with-icon ${
+                    balanceMetric === 'pct' ? 'on' : ''
+                  }`}
                   onClick={() => {
                     triggerHaptic('select')
                     setBalanceMetric('pct')
                   }}
                 >
-                  📐 % Growth
+                  <CyberIcon name="chart-up" size={13} />
+                  <span>% Growth</span>
                 </button>
                 <button
                   type="button"
@@ -1016,12 +1051,17 @@ export function CxpGraphsView({
                       setShowPeakPins((v) => !v)
                     }}
                   >
-                    Peaks: {showPeakPins ? '▲/▼ On' : 'Off'}
+                    Peaks: {showPeakPins ? 'On' : 'Off'}
                   </button>
                 )}
               </div>
 
-              {err && <div className="error-note">⚠️ {err}</div>}
+              {err && (
+                <div className="error-note icon-inline-row">
+                  <CyberIcon name="warning" size={15} />
+                  <span>{err}</span>
+                </div>
+              )}
               {renderLineChartStage()}
               {loading && <div className="tiny-hint">Updating CXP trajectories...</div>}
             </section>
@@ -1084,7 +1124,12 @@ export function CxpGraphsView({
                 </button>
               </div>
 
-              {err && <div className="error-note">⚠️ {err}</div>}
+              {err && (
+                <div className="error-note icon-inline-row">
+                  <CyberIcon name="warning" size={15} />
+                  <span>{err}</span>
+                </div>
+              )}
               {renderLineChartStage()}
               {loading && <div className="tiny-hint">Updating net race curves...</div>}
             </section>
@@ -1107,24 +1152,35 @@ export function CxpGraphsView({
                 <button
                   type="button"
                   aria-pressed={dailySplitMode === 'net'}
-                  className={`micro-toggle-chip ${dailySplitMode === 'net' ? 'on' : ''}`}
+                  className={`micro-toggle-chip btn-with-icon ${
+                    dailySplitMode === 'net' ? 'on' : ''
+                  }`}
                   onClick={() => setDailySplitMode('net')}
                 >
-                  📊 Daily Net (Δ)
+                  <CyberIcon name="chart-up" size={13} />
+                  <span>Daily Net</span>
                 </button>
                 <button
                   type="button"
                   aria-pressed={dailySplitMode === 'diverging'}
-                  className={`micro-toggle-chip ${dailySplitMode === 'diverging' ? 'on' : ''}`}
+                  className={`micro-toggle-chip btn-with-icon ${
+                    dailySplitMode === 'diverging' ? 'on' : ''
+                  }`}
                   onClick={() => setDailySplitMode('diverging')}
                 >
-                  ⚖️ +Earned vs -Spent
+                  <CyberIcon name="mirror" size={13} />
+                  <span>+Earned vs -Spent</span>
                 </button>
               </div>
 
               {renderSourceFilterBar()}
 
-              {err && <div className="error-note">⚠️ {err}</div>}
+              {err && (
+                <div className="error-note icon-inline-row">
+                  <CyberIcon name="warning" size={15} />
+                  <span>{err}</span>
+                </div>
+              )}
 
               <div className="daily-bars-stage">
                 {dailyBarData.length === 0 ? (
@@ -1247,7 +1303,12 @@ export function CxpGraphsView({
           <div className="tab-panel-inner">
             <section className="panel-card">
               {renderSourceFilterBar()}
-              {err && <div className="error-note">⚠️ {err}</div>}
+              {err && (
+                <div className="error-note icon-inline-row">
+                  <CyberIcon name="warning" size={15} />
+                  <span>{err}</span>
+                </div>
+              )}
 
               {payload && (
                 <div className="sources-breakdown-list">
@@ -1275,8 +1336,9 @@ export function CxpGraphsView({
                     return (
                       <div key={ck} className="source-cat-card">
                         <div className="source-cat-header">
-                          <strong>
-                            {meta.icon} {meta.label}
+                          <strong className="icon-inline-row">
+                            <CyberIcon name={meta.iconName} size={16} />
+                            <span>{meta.label}</span>
                           </strong>
                         </div>
                         <div className="source-users-stack">

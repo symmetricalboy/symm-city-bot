@@ -1,3 +1,5 @@
+import asyncio
+from datetime import datetime, timezone
 import html
 import logging
 import math
@@ -270,11 +272,11 @@ async def gamble_cmd(update: Update, context: CallbackContext):
             )
 
     text = (
-        "🎰 <b>Symm Slots — Arcade Slot Machine</b>\n"
+        "🎰 <b>Symm Slots — High-Stakes Arcade Slot Machine</b>\n"
         f"{bank_line}\n"
-        "• <b>Free-Bet Spins:</b> Zero CXP bet cost — every <code>1×</code> spin plays as a <b>100 CXP</b> stake!\n"
-        "• <b>Multi-Spin Gears:</b> Rip <code>1×</code> to <code>25×</code> pulls with custom neon icons, synth audio &amp; Reel 3 suspense\n"
-        "• <b>Bonus Features:</b> Hit ⚡ <b>Spin Capsules</b> for Free Spins, 🐷 <b>Piggy Vaults</b> for 3-Hammer Vault Raids, &amp; fill the <b>Hype Frenzy Bar</b>\n"
+        "• <b>Custom CXP Wagers:</b> Choose your own <b>Bet Per Spin</b> (from <code>10</code> up to <code>100,000 CXP</code>) — each pull deducts your wager &amp; consumes spin(s)!\n"
+        "• <b>Multi-Spin Gears:</b> Rip <code>1×</code> to <code>25×</code> pulls with custom neon icons, synth audio &amp; <b>22× 777 Jackpots</b>\n"
+        "• <b>Bonus Features:</b> Hit ⚡ <b>Spin Capsules</b> for Free Spins, 🐷 <b>Piggy Vaults</b> for bet-scaled 3-Hammer Vault Raids, &amp; fill the <b>Hype Frenzy Bar</b>\n"
         "• <b>Upgrades &amp; Refills:</b> Level up your Spin Generator, Spin Bank, Reel Juice, Luck &amp; grab Thirsty Spin Packs!"
     )
 
@@ -311,8 +313,67 @@ async def gamble_cmd(update: Update, context: CallbackContext):
 
 
 # =====================================================================
-# 2. GROUP TRIVIA QUESTIONS (/question, /answer, /cancel)
+# 2. QUIZ SHOW (/quiz, /question, /answer, /cancel + 24h Expiration)
 # =====================================================================
+
+_quiz_expiry_task: asyncio.Task | None = None
+
+
+def _build_quiz_group_url(bot_username: str | None) -> str:
+    uname = (bot_username or "symmcitybot").lstrip("@")
+    short_name = (os.getenv("MINI_APP_SHORT_NAME") or "").strip().strip("/")
+    if short_name:
+        return f"https://t.me/{uname}/{short_name}?startapp=quiz"
+    return f"https://t.me/{uname}?startapp=quiz"
+
+
+def build_quiz_miniapp_keyboard(
+    bot_username: str | None,
+    *,
+    is_private: bool = False,
+    label: str = "🎙️ Open Quiz Show",
+) -> InlineKeyboardMarkup:
+    if is_private:
+        from triad_api import build_mini_app_launch_url
+
+        base = build_mini_app_launch_url(match_id=None)
+        sep = "&" if "?" in base else "?"
+        return InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton(
+                        label,
+                        web_app=WebAppInfo(url=f"{base}{sep}startapp=quiz"),
+                    )
+                ]
+            ]
+        )
+    return InlineKeyboardMarkup(
+        [[InlineKeyboardButton(label, url=_build_quiz_group_url(bot_username))]]
+    )
+
+
+def format_remaining_duration(expires_at) -> str:
+    if not expires_at:
+        return "24h 00m"
+    if isinstance(expires_at, str):
+        try:
+            expires_at = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+        except ValueError:
+            return "24h 00m"
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    rem = max(0, int((expires_at - datetime.now(timezone.utc)).total_seconds()))
+    if rem <= 0:
+        return "Expiring now"
+    hours = rem // 3600
+    mins = (rem % 3600) // 60
+    secs = rem % 60
+    if hours > 0:
+        return f"{hours}h {mins:02d}m"
+    if mins > 0:
+        return f"{mins}m {secs:02d}s"
+    return f"{secs}s"
 
 
 def _clear_question_flow(context: CallbackContext):
@@ -330,78 +391,134 @@ async def _resolve_asker_display_name(asker_id: int, cached_name: str | None, bo
             return user_row["display_name"]
         if user_row.get("username"):
             return f"@{user_row['username']}"
-    try:
-        chat = await bot.get_chat(asker_id)
-        if chat.first_name:
-            return chat.first_name + (f" {chat.last_name}" if chat.last_name else "")
-        if chat.title:
-            return chat.title
-    except Exception:
-        pass
+    if bot is not None:
+        try:
+            chat = await bot.get_chat(asker_id)
+            if chat.first_name:
+                return chat.first_name + (f" {chat.last_name}" if chat.last_name else "")
+            if chat.title:
+                return chat.title
+        except Exception:
+            pass
     return f"User {asker_id}"
 
 
-def _build_group_question_html(question: dict, asker_name: str) -> str:
+def _build_group_question_html(
+    question: dict,
+    asker_name: str,
+    *,
+    is_reminder: bool = False,
+    queued_count: int = 0,
+) -> str:
     safe_asker = html.escape(asker_name)
     safe_q = html.escape(question["question_text"])
-    prize = question["prize_cxp"]
-    cost = question["guess_cost"]
+    prize = int(question["prize_cxp"] or 0)
+    cost = int(question["guess_cost"] or 0)
+    guesses = int(question.get("guess_count") or 0)
+    collected = int(question.get("collected_cxp") or 0)
     cost_str = f"{cost:,} CXP" if cost > 0 else "FREE (0 CXP)"
+    time_left = format_remaining_duration(question.get("expires_at"))
+
+    heading = (
+        "🎙️ <b>ACTIVE QUIZ SHOW QUESTION</b> 🎙️"
+        if is_reminder
+        else "🎙️ <b>NEW QUIZ SHOW QUESTION!</b> 🎙️"
+    )
+    extra_lines = ""
+    if is_reminder or guesses > 0:
+        pot_note = f" (<code>{collected:,} CXP</code> fees collected)" if collected > 0 else ""
+        extra_lines += f"\n🔢 <b>Guesses So Far:</b> <code>{guesses}</code>{pot_note}"
+    extra_lines += f"\n⏳ <b>Expires In:</b> <code>{time_left}</code>"
+    if queued_count > 0:
+        extra_lines += f"\n📚 <b>In Queue Next:</b> <code>{queued_count}</code>"
 
     return (
-        f"❓ <b>NEW TRIVIA QUESTION!</b> ❓\n\n"
-        f"👤 <b>Asked by:</b> {safe_asker}\n"
+        f"{heading}\n\n"
+        f"👤 <b>Host:</b> {safe_asker}\n"
         f"🏆 <b>Prize:</b> <code>{prize:,} CXP</code>\n"
-        f"🎟️ <b>Cost to Guess:</b> <code>{cost_str}</code>\n\n"
+        f"🎟️ <b>Cost to Guess:</b> <code>{cost_str}</code>"
+        f"{extra_lines}\n\n"
         f"💬 <b>Question:</b>\n{safe_q}\n\n"
-        f"👉 Guess with <code>/answer &lt;your guess&gt;</code>!\n"
+        f"👉 Guess with <code>/answer &lt;your guess&gt;</code> or tap below to play in <b>Quiz Show</b>!\n"
         f"<i>(Case-insensitive • letters a-z, numbers 0-9 &amp; spaces only)</i>"
     )
 
 
-async def _post_question_to_group(bot, question: dict) -> int | None:
-    """Post a newly activated question to the main group (in cxp_topic_id if configured)."""
+async def _send_to_main_group(
+    bot,
+    text_html: str,
+    *,
+    reply_markup: InlineKeyboardMarkup | None = None,
+    target_chat_id: int | None = None,
+    target_thread_id: int | None = None,
+    use_target_thread: bool = False,
+):
+    if bot is None:
+        return None
     config = await db.get_config()
-    if not config or not config.get("main_group_id"):
+    main_group_id = (
+        int(target_chat_id)
+        if target_chat_id is not None
+        else (int(config["main_group_id"]) if config and config.get("main_group_id") else None)
+    )
+    if not main_group_id:
         return None
 
-    main_group_id = config["main_group_id"]
-    cxp_topic_id = config.get("cxp_topic_id")
-    asker_name = await _resolve_asker_display_name(
-        question["asker_id"], question.get("asker_name"), bot
+    cxp_topic_id = config.get("cxp_topic_id") if config else None
+    thread_id = (
+        target_thread_id
+        if use_target_thread
+        else (int(cxp_topic_id) if cxp_topic_id else None)
     )
-    text = _build_group_question_html(question, asker_name)
 
     sent_msg = None
-    if cxp_topic_id:
+    if thread_id is not None:
         try:
             sent_msg = await bot.send_message(
                 chat_id=main_group_id,
-                message_thread_id=cxp_topic_id,
-                text=text,
+                message_thread_id=thread_id,
+                text=text_html,
                 parse_mode=ParseMode.HTML,
+                reply_markup=reply_markup,
             )
         except Exception as e:
             logger.warning(
-                "Failed sending question to cxp_topic_id %s, retrying without thread: %s",
-                cxp_topic_id,
+                "Failed sending Quiz Show msg to thread %s, retrying without thread: %s",
+                thread_id,
                 e,
             )
-
     if sent_msg is None:
         sent_msg = await bot.send_message(
             chat_id=main_group_id,
-            text=text,
+            text=text_html,
             parse_mode=ParseMode.HTML,
+            reply_markup=reply_markup,
         )
+    return sent_msg
 
+
+async def _post_question_to_group(bot, question: dict) -> int | None:
+    """Post a newly activated Quiz Show question to the main group (in cxp_topic_id if configured)."""
+    if bot is None:
+        return None
+    queued_count = await db.get_queued_questions_count()
+    asker_name = await _resolve_asker_display_name(
+        question["asker_id"], question.get("asker_name"), bot
+    )
+    text = _build_group_question_html(
+        question, asker_name, is_reminder=False, queued_count=queued_count
+    )
+    kb = build_quiz_miniapp_keyboard(getattr(bot, "username", None), is_private=False)
+    sent_msg = await _send_to_main_group(bot, text, reply_markup=kb)
+    if sent_msg is None:
+        return None
     await db.set_question_message_id(question["id"], sent_msg.message_id)
     return sent_msg.message_id
 
 
 async def _activate_and_announce_next_question(bot, next_question: dict | None):
     """If a queued question was promoted to active, post it to the group and notify its author."""
-    if not next_question:
+    if not next_question or bot is None:
         return
 
     try:
@@ -414,17 +531,292 @@ async def _activate_and_announce_next_question(bot, next_question: dict | None):
         await bot.send_message(
             chat_id=next_question["asker_id"],
             text=(
-                "🚀 <b>Your queued trivia question is now LIVE in the group chat!</b>\n\n"
+                "🚀 <b>Your queued Quiz Show question is now LIVE in the group chat!</b>\n"
+                "⏳ It will remain active for <b>24 hours</b> unless answered or cancelled.\n\n"
                 f"❓ {html.escape(next_question['question_text'])}"
             ),
             parse_mode=ParseMode.HTML,
+            reply_markup=build_quiz_miniapp_keyboard(
+                getattr(bot, "username", None), is_private=True
+            ),
         )
     except Exception:
         pass
 
 
+async def settle_and_announce_expired_quiz_if_any(bot) -> int:
+    """
+    Check for any active Quiz Show question that has passed its 24-hour expiration,
+    refund the host, reveal the correct answer(s) in the group chat, and promote the next queued question.
+    """
+    expired_total = 0
+    while True:
+        exp_res = await db.expire_overdue_active_question()
+        if not exp_res:
+            break
+        expired_total += 1
+        expired_q = exp_res["expired_question"]
+        asker_id = int(expired_q["asker_id"])
+        asker_name = await _resolve_asker_display_name(
+            asker_id, expired_q.get("asker_name"), bot
+        )
+        safe_asker = html.escape(asker_name)
+        safe_q = html.escape(expired_q["question_text"])
+        _, formatted_answers = _format_answers_html(expired_q.get("answer_text") or "")
+        prize_returned = int(exp_res["prize_returned"] or 0)
+        collected_paid = int(exp_res["collected_paid"] or 0)
+        guess_count = int(exp_res["guess_count"] or 0)
+
+        exp_msg = (
+            f"⌛ <b>QUIZ SHOW QUESTION EXPIRED (24H)</b> ⌛\n\n"
+            f"24 hours elapsed with no winning guess on <b>{safe_asker}</b>'s question!\n\n"
+            f"💬 <b>Question:</b> {safe_q}\n"
+            f"🔑 <b>Correct Answer(s):</b> {formatted_answers}\n"
+            f"↩️ <b>Prize Refunded:</b> <code>+{prize_returned:,} CXP</code> returned to <b>{safe_asker}</b>\n"
+            f"🏦 <b>Paid Guesses:</b> <code>+{collected_paid:,} CXP</code> ({guess_count} guess(es)) paid to <b>{safe_asker}</b>"
+        )
+
+        if bot is not None:
+            try:
+                kb = build_quiz_miniapp_keyboard(
+                    getattr(bot, "username", None),
+                    is_private=False,
+                    label="🎙️ Host Next in Quiz Show",
+                )
+                await _send_to_main_group(bot, exp_msg, reply_markup=kb)
+            except Exception as e:
+                logger.warning("Failed sending Quiz Show expiry announcement: %s", e)
+
+            try:
+                await bot.send_message(
+                    chat_id=asker_id,
+                    text=(
+                        f"⌛ <b>Your Quiz Show question expired after 24 hours!</b>\n\n"
+                        f"❓ {safe_q}\n"
+                        f"🔑 <b>Answer(s) Revealed:</b> {formatted_answers}\n"
+                        f"↩️ <b>Prize Refunded:</b> <code>+{prize_returned:,} CXP</code>\n"
+                        f"🏦 <b>Guess Fees Paid:</b> <code>+{collected_paid:,} CXP</code> ({guess_count} guess(es))"
+                    ),
+                    parse_mode=ParseMode.HTML,
+                )
+            except Exception:
+                pass
+
+            await _activate_and_announce_next_question(bot, exp_res.get("next_question"))
+
+    return expired_total
+
+
+async def announce_quiz_cancelled_to_group(
+    bot,
+    cancel_res: dict,
+    actor_name: str,
+    *,
+    target_chat_id: int | None = None,
+    target_thread_id: int | None = None,
+    use_target_thread: bool = False,
+):
+    """Announce active question cancellation in the group chat (revealing the answer) and promote next question."""
+    if not cancel_res.get("was_active", True):
+        return
+    cancelled_q = cancel_res["cancelled_question"]
+    asker_id = int(cancelled_q["asker_id"])
+    asker_name = await _resolve_asker_display_name(
+        asker_id, cancelled_q.get("asker_name"), bot
+    )
+    safe_asker = html.escape(asker_name)
+    safe_actor = html.escape(actor_name)
+    safe_q = html.escape(cancelled_q["question_text"])
+    _, formatted_answers = _format_answers_html(cancelled_q.get("answer_text") or "")
+    prize_returned = int(cancel_res["prize_returned"] or 0)
+    collected_paid = int(cancel_res["collected_paid"] or 0)
+    guess_count = int(cancel_res["guess_count"] or 0)
+
+    cancel_msg = (
+        f"🛑 <b>QUIZ SHOW QUESTION CANCELLED</b> 🛑\n\n"
+        f"The active question by <b>{safe_asker}</b> was cancelled by <b>{safe_actor}</b>.\n\n"
+        f"💬 <b>Question:</b> {safe_q}\n"
+        f"🔑 <b>Correct Answer(s):</b> {formatted_answers}\n"
+        f"↩️ <b>Prize Returned:</b> <code>+{prize_returned:,} CXP</code> refunded to <b>{safe_asker}</b>.\n"
+        f"🏦 <b>Paid Guesses:</b> <code>+{collected_paid:,} CXP</code> ({guess_count} guess(es)) paid to <b>{safe_asker}</b>."
+    )
+
+    if bot is not None:
+        kb = build_quiz_miniapp_keyboard(getattr(bot, "username", None), is_private=False)
+        await _send_to_main_group(
+            bot,
+            cancel_msg,
+            reply_markup=kb,
+            target_chat_id=target_chat_id,
+            target_thread_id=target_thread_id,
+            use_target_thread=use_target_thread,
+        )
+        await _activate_and_announce_next_question(bot, cancel_res.get("next_question"))
+
+
+async def announce_quiz_win_to_group(
+    bot,
+    win_res: dict,
+    guesser_id: int,
+    guesser_name: str,
+    *,
+    via_mini_app: bool = False,
+    target_chat_id: int | None = None,
+    target_thread_id: int | None = None,
+    use_target_thread: bool = False,
+):
+    """Announce a correct Quiz Show answer in the group chat, DM the host, and promote next queued question."""
+    question = win_res["question"]
+    asker_id = int(question["asker_id"])
+    asker_name = await _resolve_asker_display_name(
+        asker_id, question.get("asker_name"), bot
+    )
+    safe_guesser = html.escape(guesser_name)
+    safe_asker = html.escape(asker_name)
+    cost = int(win_res["guess_cost"] or 0)
+    prize = int(win_res["prize_cxp"] or 0)
+    collected = int(win_res["collected_cxp"] or 0)
+    guesses = int(win_res["guess_count"] or 0)
+    cost_paid_note = f" (paid <code>{cost:,} CXP</code> to guess)" if cost > 0 else ""
+    matched_answer = win_res.get("matched_answer") or ""
+    all_answers, formatted_all_answers = _format_answers_html(question["answer_text"])
+    also_accepted_line = (
+        f"🔑 <b>All Accepted Answers:</b> {formatted_all_answers}\n"
+        if len(all_answers) > 1
+        else ""
+    )
+    source_tag = " <i>(in Quiz Show Mini App)</i>" if via_mini_app else ""
+
+    win_msg = (
+        f"🎉 <b>QUIZ SHOW WINNER!</b> 🎉\n\n"
+        f"🏆 <b>{safe_guesser}</b> answered correctly{source_tag}: <code>{html.escape(matched_answer)}</code>!\n"
+        f"{also_accepted_line}"
+        f"💰 <b>Prize Won:</b> <code>+{prize:,} CXP</code>{cost_paid_note}\n"
+        f"🏦 <b>{safe_asker}</b> collected <code>{collected:,} CXP</code> across <code>{guesses}</code> guess(es)!"
+    )
+
+    if bot is not None:
+        kb = build_quiz_miniapp_keyboard(getattr(bot, "username", None), is_private=False)
+        await _send_to_main_group(
+            bot,
+            win_msg,
+            reply_markup=kb,
+            target_chat_id=target_chat_id,
+            target_thread_id=target_thread_id,
+            use_target_thread=use_target_thread,
+        )
+        try:
+            await bot.send_message(
+                chat_id=asker_id,
+                text=(
+                    f"🎉 <b>Your Quiz Show question was answered!</b>\n\n"
+                    f"🏆 <b>Winner:</b> {safe_guesser}\n"
+                    f"🔑 <b>Winning Guess:</b> <code>{html.escape(matched_answer)}</code>\n"
+                    f"🏦 <b>Guess Fees Earned:</b> <code>+{collected:,} CXP</code> ({guesses} guess(es))"
+                ),
+                parse_mode=ParseMode.HTML,
+            )
+        except Exception:
+            pass
+        await _activate_and_announce_next_question(bot, win_res.get("next_question"))
+
+
+async def _quiz_expiry_loop(app):
+    while True:
+        try:
+            await asyncio.sleep(20)
+            bot = getattr(app, "bot", None)
+            if bot is not None:
+                await settle_and_announce_expired_quiz_if_any(bot)
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            logger.debug("Quiz Show expiry watchdog error: %s", e)
+
+
+def start_quiz_expiration_worker(app) -> None:
+    global _quiz_expiry_task
+    if _quiz_expiry_task is None or _quiz_expiry_task.done():
+        _quiz_expiry_task = asyncio.create_task(_quiz_expiry_loop(app))
+
+
+async def stop_quiz_expiration_worker() -> None:
+    global _quiz_expiry_task
+    if _quiz_expiry_task is not None and not _quiz_expiry_task.done():
+        _quiz_expiry_task.cancel()
+        try:
+            await _quiz_expiry_task
+        except asyncio.CancelledError:
+            pass
+    _quiz_expiry_task = None
+
+
+async def quiz_cmd(update: Update, context: CallbackContext):
+    """
+    /quiz command: sends the current active Quiz Show question message again
+    (with remaining time out of 24h, guess count, queue count, and Mini App button).
+    """
+    if not update.effective_chat or not update.message:
+        return
+
+    is_priv = update.effective_chat.type == "private"
+    if not is_priv:
+        config = await db.get_config()
+        main_group_id = config.get("main_group_id") if config else None
+        if main_group_id and update.effective_chat.id != main_group_id:
+            return
+
+    await settle_and_announce_expired_quiz_if_any(context.bot)
+
+    active_q = await db.get_active_question()
+    queued_count = await db.get_queued_questions_count()
+    bot_uname = getattr(context.bot, "username", None)
+    kb = build_quiz_miniapp_keyboard(
+        bot_uname,
+        is_private=is_priv,
+        label="🎙️ Answer or Host in Quiz Show" if active_q else "🎙️ Host a Question in Quiz Show",
+    )
+
+    if not active_q:
+        empty_text = (
+            "🎙️ <b>Quiz Show — Stage Open!</b>\n\n"
+            "There is currently <b>no active question</b> on the stage.\n"
+            "Tap below to host a new question right inside the <b>Mini App</b> (or DM me <code>/question</code>)!"
+        )
+        if is_priv:
+            await update.message.reply_text(
+                empty_text, parse_mode=ParseMode.HTML, reply_markup=kb
+            )
+        else:
+            await context.bot.send_message(
+                chat_id=update.effective_chat.id,
+                message_thread_id=update.message.message_thread_id,
+                text=empty_text,
+                parse_mode=ParseMode.HTML,
+                reply_markup=kb,
+            )
+        return
+
+    asker_name = await _resolve_asker_display_name(
+        active_q["asker_id"], active_q.get("asker_name"), context.bot
+    )
+    text = _build_group_question_html(
+        active_q, asker_name, is_reminder=True, queued_count=queued_count
+    )
+    if is_priv:
+        await update.message.reply_text(text, parse_mode=ParseMode.HTML, reply_markup=kb)
+    else:
+        await context.bot.send_message(
+            chat_id=update.effective_chat.id,
+            message_thread_id=update.message.message_thread_id,
+            text=text,
+            parse_mode=ParseMode.HTML,
+            reply_markup=kb,
+        )
+
+
 async def question_group_cmd(update: Update, context: CallbackContext):
-    """If a user types /question in the group chat, direct them to DM the bot privately."""
+    """If a user types /question in the group chat, direct them to the Quiz Show Mini App or private DM."""
     if not update.effective_chat or not update.message:
         return
     if update.effective_chat.type == "private":
@@ -436,27 +828,33 @@ async def question_group_cmd(update: Update, context: CallbackContext):
         return
 
     bot_username = context.bot.username
-    keyboard = (
-        InlineKeyboardMarkup(
+    rows = []
+    if bot_username:
+        rows.append(
             [
-                [
-                    InlineKeyboardButton(
-                        "💬 DM Bot to Ask a Question",
-                        url=f"https://t.me/{bot_username}?start=question",
-                    )
-                ]
+                InlineKeyboardButton(
+                    "🎙️ Host in Quiz Show (Mini App)",
+                    url=_build_quiz_group_url(bot_username),
+                )
             ]
         )
-        if bot_username
-        else None
-    )
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    "💬 Or DM Bot to Ask via Chat",
+                    url=f"https://t.me/{bot_username}?start=question",
+                )
+            ]
+        )
+    keyboard = InlineKeyboardMarkup(rows) if rows else None
 
     await context.bot.send_message(
         chat_id=update.effective_chat.id,
         message_thread_id=update.message.message_thread_id,
         text=(
-            "🤫 To keep your answer secret, send <code>/question</code> to me in a "
-            "<b>Direct Message</b>!"
+            "🤫 To keep your answer secret, host your <b>Quiz Show</b> question inside the "
+            "<b>Mini App</b> or send <code>/question</code> to me in a <b>Direct Message</b>!\n"
+            "<i>(Want to see the current live question again? Type <code>/quiz</code>!)</i>"
         ),
         parse_mode=ParseMode.HTML,
         reply_markup=keyboard,
@@ -536,10 +934,10 @@ async def question_start_dm(update: Update, context: CallbackContext) -> int:
     }
 
     await update.message.reply_text(
-        f"❓ <b>Create a Group Trivia Question (Step 1/4)</b>\n\n"
+        f"🎙️ <b>Create a Quiz Show Question (Step 1/4)</b>\n\n"
         f"💰 <b>Your Balance:</b> <code>{current_cxp:,} CXP</code>{queue_note}\n\n"
         f"Please send the <b>question</b> you want to ask the group chat:\n"
-        f"<i>(Type /cancel at any time to abort)</i>",
+        f"<i>(Active questions expire after 24 hours • Type /cancel at any time to abort)</i>",
         parse_mode=ParseMode.HTML,
     )
     return Q_STATE_QUESTION
@@ -762,6 +1160,12 @@ async def _finalize_question_submission(
 
     question = res["question"]
     remaining_cxp = res["remaining_cxp"]
+    try:
+        from achievements_engine import schedule_achievement_check
+
+        schedule_achievement_check(draft["asker_id"], draft.get("asker_name"))
+    except Exception:
+        pass
 
     if res["became_active"]:
         try:
@@ -880,7 +1284,7 @@ def get_question_conversation_handler() -> ConversationHandler:
     return ConversationHandler(
         entry_points=[
             CommandHandler(
-                ["question", "trivia", "quiz", "q"],
+                ["question", "trivia", "q"],
                 question_start_dm,
                 filters=filters.ChatType.PRIVATE,
             ),
@@ -888,7 +1292,7 @@ def get_question_conversation_handler() -> ConversationHandler:
                 "start",
                 question_start_dm,
                 filters=filters.ChatType.PRIVATE
-                & filters.Regex(r"^/start(?:@\w+)?\s+(?:question|trivia)\s*$"),
+                & filters.Regex(r"^/start(?:@\w+)?\s+(?:question|trivia|quiz)\s*$"),
             ),
         ],
         states={
@@ -988,44 +1392,11 @@ async def answer_cmd(update: Update, context: CallbackContext):
         )
         return
 
+    await settle_and_announce_expired_quiz_if_any(context.bot)
+
     # If invoked without arguments, display the current live question
     if not context.args:
-        active_q = await db.get_active_question()
-        if not active_q:
-            await context.bot.send_message(
-                chat_id=update.effective_chat.id,
-                message_thread_id=thread_id,
-                text="ℹ️ There is no active trivia question right now! DM me <code>/question</code> to ask one.",
-                parse_mode=ParseMode.HTML,
-            )
-            return
-
-        queued_count = await db.get_queued_questions_count()
-        asker_name = await _resolve_asker_display_name(
-            active_q["asker_id"], active_q.get("asker_name"), context.bot
-        )
-        cost = active_q["guess_cost"]
-        cost_str = f"{cost:,} CXP" if cost > 0 else "FREE (0 CXP)"
-        queue_line = (
-            f"\n📚 <b>Queued Next:</b> <code>{queued_count}</code>"
-            if queued_count
-            else ""
-        )
-
-        await context.bot.send_message(
-            chat_id=update.effective_chat.id,
-            message_thread_id=thread_id,
-            text=(
-                f"❓ <b>Active Trivia Question</b>\n\n"
-                f"👤 <b>Asked by:</b> {html.escape(asker_name)}\n"
-                f"🏆 <b>Prize:</b> <code>{active_q['prize_cxp']:,} CXP</code>\n"
-                f"🎟️ <b>Cost to Guess:</b> <code>{cost_str}</code>\n"
-                f"🔢 <b>Guesses So Far:</b> <code>{active_q.get('guess_count') or 0}</code>{queue_line}\n\n"
-                f"💬 <b>Question:</b>\n{html.escape(active_q['question_text'])}\n\n"
-                f"👉 Submit a guess with <code>/answer &lt;your guess&gt;</code>!"
-            ),
-            parse_mode=ParseMode.HTML,
-        )
+        await quiz_cmd(update, context)
         return
 
     if actor_id < 0:
@@ -1050,21 +1421,32 @@ async def answer_cmd(update: Update, context: CallbackContext):
         )
         return
 
-    res = await db.submit_question_answer(actor_id, normalized_guess)
+    res = await db.submit_question_answer(
+        actor_id, normalized_guess, guesser_name=actor_name
+    )
     if not res.get("ok"):
         reason = res.get("reason")
+        if reason == "question_expired":
+            await settle_and_announce_expired_quiz_if_any(context.bot)
+            await context.bot.send_message(
+                chat_id=update.effective_chat.id,
+                message_thread_id=thread_id,
+                text="⌛ That Quiz Show question just hit its 24-hour expiration! You were not charged.",
+                parse_mode=ParseMode.HTML,
+            )
+            return
         if reason == "no_active_question":
             await context.bot.send_message(
                 chat_id=update.effective_chat.id,
                 message_thread_id=thread_id,
-                text="ℹ️ There is currently no active trivia question! DM me <code>/question</code> to ask one.",
+                text="ℹ️ There is currently no active Quiz Show question! Host one in the Mini App or DM me <code>/question</code>.",
                 parse_mode=ParseMode.HTML,
             )
         elif reason == "self_answer":
             await context.bot.send_message(
                 chat_id=update.effective_chat.id,
                 message_thread_id=thread_id,
-                text="🚫 You can't answer your own trivia question! (Use <code>/cancel</code> if you want to cancel it.)",
+                text="🚫 You can't answer your own Quiz Show question! (Use <code>/cancel</code> or cancel in the Mini App.)",
                 parse_mode=ParseMode.HTML,
             )
         elif reason == "insufficient_cxp":
@@ -1123,31 +1505,16 @@ async def answer_cmd(update: Update, context: CallbackContext):
         )
         return
 
-    # Correct answer!
-    prize = res["prize_cxp"]
-    collected = res["collected_cxp"]
-    guesses = res["guess_count"]
-    cost_paid_note = f" (paid <code>{cost:,} CXP</code> to guess)" if cost > 0 else ""
-    matched_answer = res.get("matched_answer") or normalized_guess
-    all_answers, formatted_all_answers = _format_answers_html(question["answer_text"])
-    also_accepted_line = (
-        f"🔑 <b>All Accepted Answers:</b> {formatted_all_answers}\n"
-        if len(all_answers) > 1
-        else ""
-    )
-
-    win_msg = (
-        f"🎉 <b>CORRECT ANSWER!</b> 🎉\n\n"
-        f"🏆 <b>{safe_guesser}</b> answered correctly: <code>{html.escape(matched_answer)}</code>!\n"
-        f"{also_accepted_line}"
-        f"💰 <b>Prize Won:</b> <code>+{prize:,} CXP</code>{cost_paid_note}\n"
-        f"🏦 <b>{safe_asker}</b> collected <code>{collected:,} CXP</code> across <code>{guesses}</code> guess(es)!"
-    )
-    await context.bot.send_message(
-        chat_id=update.effective_chat.id,
-        message_thread_id=thread_id,
-        text=win_msg,
-        parse_mode=ParseMode.HTML,
+    # Correct answer! Announce in group, DM host, and advance queue
+    await announce_quiz_win_to_group(
+        context.bot,
+        res,
+        actor_id,
+        actor_name,
+        via_mini_app=False,
+        target_chat_id=update.effective_chat.id,
+        target_thread_id=thread_id,
+        use_target_thread=True,
     )
 
     # Check level-ups for both the winner and the question creator
@@ -1158,31 +1525,20 @@ async def answer_cmd(update: Update, context: CallbackContext):
         res["guesser_new_cxp"],
         fallback_user_obj=user_obj,
     )
-    if collected > 0:
+    if res["collected_cxp"] > 0:
         await _maybe_announce_level_up(
             context,
             asker_id,
             res["asker_old_cxp"],
             res["asker_new_cxp"],
         )
-
-    # Notify question creator in DM
     try:
-        await context.bot.send_message(
-            chat_id=asker_id,
-            text=(
-                f"🎉 <b>Your trivia question was answered!</b>\n\n"
-                f"🏆 <b>Winner:</b> {safe_guesser}\n"
-                f"🔑 <b>Winning Guess:</b> <code>{html.escape(matched_answer)}</code>\n"
-                f"🏦 <b>Guess Fees Earned:</b> <code>+{collected:,} CXP</code> ({guesses} guess(es))"
-            ),
-            parse_mode=ParseMode.HTML,
-        )
+        from achievements_engine import schedule_achievement_check
+
+        schedule_achievement_check(actor_id, actor_name)
+        schedule_achievement_check(asker_id, asker_name)
     except Exception:
         pass
-
-    # Advance queue if another question is waiting
-    await _activate_and_announce_next_question(context.bot, res.get("next_question"))
 
 
 async def cancel_question_cmd(update: Update, context: CallbackContext):
@@ -1224,6 +1580,8 @@ async def cancel_question_cmd(update: Update, context: CallbackContext):
         or await is_user_admin(actor_id, main_group_id, context)
     )
 
+    await settle_and_announce_expired_quiz_if_any(context.bot)
+
     res = await db.cancel_active_question(actor_id=actor_id, is_admin=is_admin)
     if not res.get("ok"):
         reason = res.get("reason")
@@ -1234,13 +1592,13 @@ async def cancel_question_cmd(update: Update, context: CallbackContext):
             await context.bot.send_message(
                 chat_id=update.effective_chat.id,
                 message_thread_id=reply_thread,
-                text="ℹ️ There is currently no active trivia question to cancel.",
+                text="ℹ️ There is currently no active Quiz Show question to cancel. (To cancel a queued question, open Quiz Show in the Mini App!)",
             )
         elif reason == "forbidden":
             await context.bot.send_message(
                 chat_id=update.effective_chat.id,
                 message_thread_id=reply_thread,
-                text="❌ Only group admins or the person who asked the current question can use /cancel.",
+                text="❌ Only group admins or the person who hosted the current question can use /cancel.",
             )
         else:
             await context.bot.send_message(
@@ -1252,49 +1610,30 @@ async def cancel_question_cmd(update: Update, context: CallbackContext):
 
     cancelled_q = res["cancelled_question"]
     asker_id = cancelled_q["asker_id"]
-    asker_name = await _resolve_asker_display_name(
-        asker_id, cancelled_q.get("asker_name"), context.bot
-    )
-    safe_asker = html.escape(asker_name)
-    safe_actor = html.escape(actor_name)
     prize_returned = res["prize_returned"]
     collected_paid = res["collected_paid"]
-    guess_count = res["guess_count"]
-
-    cancel_msg = (
-        f"🛑 <b>Trivia Question Cancelled</b>\n\n"
-        f"The active question by <b>{safe_asker}</b> was cancelled by <b>{safe_actor}</b>.\n"
-        f"↩️ <b>Prize Returned:</b> <code>+{prize_returned:,} CXP</code> refunded to <b>{safe_asker}</b>.\n"
-        f"🏦 <b>Paid Guesses:</b> <code>+{collected_paid:,} CXP</code> ({guess_count} guess(es)) paid to <b>{safe_asker}</b>."
-    )
+    _, formatted_answers = _format_answers_html(cancelled_q.get("answer_text") or "")
 
     if chat_type == "private":
-        # Confirm in DM and also announce in the main group
         await update.message.reply_text(
-            f"✅ Cancelled the active trivia question! <code>{prize_returned:,} CXP</code> prize refunded "
-            f"(plus <code>{collected_paid:,} CXP</code> from guesses).",
+            f"✅ Cancelled the active Quiz Show question!\n"
+            f"🔑 <b>Revealed Answer(s):</b> {formatted_answers}\n"
+            f"↩️ <code>{prize_returned:,} CXP</code> prize refunded (plus <code>{collected_paid:,} CXP</code> from guesses).",
             parse_mode=ParseMode.HTML,
         )
-        cxp_topic_id = config.get("cxp_topic_id")
-        try:
-            await context.bot.send_message(
-                chat_id=main_group_id,
-                message_thread_id=cxp_topic_id if cxp_topic_id else None,
-                text=cancel_msg,
-                parse_mode=ParseMode.HTML,
-            )
-        except Exception:
-            await context.bot.send_message(
-                chat_id=main_group_id,
-                text=cancel_msg,
-                parse_mode=ParseMode.HTML,
-            )
+        await announce_quiz_cancelled_to_group(
+            context.bot,
+            res,
+            actor_name,
+        )
     else:
-        await context.bot.send_message(
-            chat_id=update.effective_chat.id,
-            message_thread_id=update.message.message_thread_id,
-            text=cancel_msg,
-            parse_mode=ParseMode.HTML,
+        await announce_quiz_cancelled_to_group(
+            context.bot,
+            res,
+            actor_name,
+            target_chat_id=update.effective_chat.id,
+            target_thread_id=update.message.message_thread_id,
+            use_target_thread=True,
         )
 
     if collected_paid > 0:
@@ -1304,6 +1643,3 @@ async def cancel_question_cmd(update: Update, context: CallbackContext):
             res["asker_old_cxp"],
             res["asker_new_cxp"],
         )
-
-    # Move onto the next queued question if one exists
-    await _activate_and_announce_next_question(context.bot, res.get("next_question"))

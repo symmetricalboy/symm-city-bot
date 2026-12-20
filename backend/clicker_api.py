@@ -939,6 +939,14 @@ async def sync_clicker_taps(
             if ms_bal is not None:
                 u_row["cxp"] = ms_bal
 
+    if new_milestones or orb_awarded > 0 or int(c_row["total_taps"]) >= 100:
+        try:
+            from achievements_engine import schedule_achievement_check
+
+            schedule_achievement_check(uid, disp)
+        except Exception:
+            pass
+
     return {
         "ok": True,
         "earned_cxp": earned_cxp,
@@ -1005,6 +1013,13 @@ async def collect_clicker_bank(auth_user: dict = Depends(get_authenticated_user)
             )
             if ms_bal is not None:
                 u_row["cxp"] = ms_bal
+
+    try:
+        from achievements_engine import schedule_achievement_check
+
+        schedule_achievement_check(uid, disp)
+    except Exception:
+        pass
 
     return {
         "ok": True,
@@ -1105,6 +1120,13 @@ async def buy_clicker_upgrade(
 
         leaderboard = await _fetch_clicker_leaderboard(conn, limit=30)
 
+    try:
+        from achievements_engine import schedule_achievement_check
+
+        schedule_achievement_check(uid, disp)
+    except Exception:
+        pass
+
     return {
         "ok": True,
         "upgraded_track": payload.track,
@@ -1190,6 +1212,13 @@ async def buy_or_equip_cosmetic(
                 u_row["cxp"] = ms_bal
 
         leaderboard = await _fetch_clicker_leaderboard(conn, limit=30)
+
+    try:
+        from achievements_engine import schedule_achievement_check
+
+        schedule_achievement_check(uid, disp)
+    except Exception:
+        pass
 
     return {
         "ok": True,

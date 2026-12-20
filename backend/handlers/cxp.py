@@ -490,6 +490,14 @@ async def _process_db_message_and_cxp(
         new_level = calculate_level(current_cxp + MESSAGE_CXP)
         if new_level > old_level:
             await _announce_level_up(context, user, new_level)
+        try:
+            from achievements_engine import schedule_counter_and_achievement_check
+
+            schedule_counter_and_achievement_check(
+                user.id, "chat_messages", delta=1, display_name=display_name
+            )
+        except Exception:
+            pass
 
 
 async def track_message_activity(update: Update, context: CallbackContext):
@@ -769,6 +777,20 @@ async def evaluate_reaction(update: Update, context: CallbackContext):
                     e,
                 )
 
+        if total_delta > 0:
+            try:
+                from achievements_engine import (
+                    schedule_achievement_check,
+                    schedule_counter_and_achievement_check,
+                )
+
+                schedule_counter_and_achievement_check(
+                    reactor_id, "pos_reactions_given", delta=1
+                )
+                schedule_achievement_check(author_id)
+            except Exception:
+                pass
+
 
 async def _delete_message_job(context: CallbackContext):
     """Job to automatically delete a message."""
@@ -917,6 +939,15 @@ async def user_stats_cmd(update: Update, context: CallbackContext):
         text=msg,
         parse_mode="Markdown",
     )
+    if update.effective_user and not getattr(update.effective_user, "is_bot", True):
+        try:
+            from achievements_engine import schedule_counter_and_achievement_check
+
+            schedule_counter_and_achievement_check(
+                update.effective_user.id, "cmd_level", delta=1
+            )
+        except Exception:
+            pass
 
 
 def parse_leaderboard_args(args, config):
@@ -1114,6 +1145,15 @@ async def leaderboard_cmd(update: Update, context: CallbackContext):
             text=caption_html,
             parse_mode=ParseMode.HTML,
         )
+    if update.effective_user and not getattr(update.effective_user, "is_bot", True):
+        try:
+            from achievements_engine import schedule_counter_and_achievement_check
+
+            schedule_counter_and_achievement_check(
+                update.effective_user.id, "cmd_leaderboard", delta=1
+            )
+        except Exception:
+            pass
 
 
 async def get_id_cmd(update: Update, context: CallbackContext):
@@ -1643,6 +1683,13 @@ async def give_cxp_cmd(update: Update, context: CallbackContext):
         text=msg,
         parse_mode=ParseMode.HTML,
     )
+    try:
+        from achievements_engine import schedule_achievement_check
+
+        schedule_achievement_check(sender_id, sender_name)
+        schedule_achievement_check(target_id, target_name)
+    except Exception:
+        pass
 
 
 async def admin_give_cxp_cmd(update: Update, context: CallbackContext):
@@ -1853,16 +1900,22 @@ async def set_admin_cmd(update: Update, context: CallbackContext):
 
 
 async def steal_cxp_cmd(update: Update, context: CallbackContext):
-    """Member command: /steal. Steal up to 25-100 CXP from a random user with >= 1 CXP (1-hour cooldown)."""
+    """
+    Member command: `/steal` (random, 0 CXP fee) or `/steal @username` / reply to a message
+    (targeted steal, 50 CXP fee). Respects upgraded steal floor/ceiling/cooldown and target's
+    Reversal Traps, Single-Use Aegis Shields, and Multi-Use Timed 50% Dampener Shields!
+    """
     if not update.effective_user or not update.message:
         return
 
-    # Check if we are in the main group
     config = await db.get_config()
     main_group_id = config.get("main_group_id") if config else None
 
     if not main_group_id or update.effective_chat.id != main_group_id:
         return
+
+    chat_id = update.effective_chat.id
+    thread_id = update.message.message_thread_id
 
     if getattr(update.effective_user, "is_bot", True):
         if not update.message.sender_chat:
@@ -1916,45 +1969,113 @@ async def steal_cxp_cmd(update: Update, context: CallbackContext):
         )
         user_obj = update.effective_user
 
-    desired_amount = random.randint(25, 100)
-    shielded = random.random() < 0.10
+    # Check for optional explicit target (`@username`, text mention, or explicit message reply — ignoring implicit topic roots!)
+    text_mention_user = None
+    entities = update.message.parse_entities(["text_mention"])
+    for ent in entities:
+        if ent.user:
+            text_mention_user = ent.user
+            break
+
+    raw_args = [t.strip() for t in (context.args or []) if t and t.strip()]
+    target_user_id: int | None = None
+    explicit_target_name: str | None = None
+
+    has_reply_candidate = bool(
+        update.message.reply_to_message
+        and not getattr(update.message, "is_automatic_forward", False)
+    )
+    if text_mention_user is not None or raw_args or has_reply_candidate:
+        t_id, t_name, _, t_err = await _resolve_transfer_target(
+            update,
+            context,
+            raw_args,
+            text_mention_user,
+            forbid_unlinked_channels=True,
+        )
+        if t_err:
+            # Replace "give CXP to" phrasing with "steal from" if needed
+            clean_err = t_err.replace("give CXP to", "steal from").replace("receive CXP", "be stolen from")
+            await context.bot.send_message(
+                chat_id=chat_id,
+                message_thread_id=thread_id,
+                text=clean_err,
+                parse_mode=ParseMode.HTML,
+            )
+            return
+        if t_id is not None:
+            target_user_id = int(t_id)
+            explicit_target_name = t_name
 
     res = await db.attempt_steal(
         thief_id=user_id,
-        desired_amount=desired_amount,
-        shielded=shielded,
+        target_user_id=target_user_id,
+        target_fee_cxp=50,
     )
 
     if not res.get("ok"):
         reason = res.get("reason")
+        safe_thief = html.escape(user_name)
         if reason == "cooldown":
-            remaining_seconds = res.get("remaining_seconds", 0)
-            minutes = int(remaining_seconds // 60)
-            seconds = int(remaining_seconds % 60)
-            safe_user_name = escape_markdown(user_name, version=1)
+            remaining_seconds = int(res.get("remaining_seconds") or 0)
+            minutes = remaining_seconds // 60
+            seconds = remaining_seconds % 60
             await context.bot.send_message(
-                chat_id=update.effective_chat.id,
-                message_thread_id=update.message.message_thread_id,
-                text=f"⏳ {safe_user_name}, you are on cooldown! Please wait `{minutes}m {seconds}s` before trying again.",
-                parse_mode="Markdown",
+                chat_id=chat_id,
+                message_thread_id=thread_id,
+                text=f"⏳ <b>{safe_thief}</b>, you are on getaway cooldown! Wait <code>{minutes}m {seconds}s</code> before stealing again.",
+                parse_mode=ParseMode.HTML,
+            )
+        elif reason == "self_target":
+            await context.bot.send_message(
+                chat_id=chat_id,
+                message_thread_id=thread_id,
+                text="❌ You cannot steal from yourself!",
+                parse_mode=ParseMode.HTML,
+            )
+        elif reason == "insufficient_fee_cxp":
+            cur_c = int(res.get("current_cxp") or 0)
+            await context.bot.send_message(
+                chat_id=chat_id,
+                message_thread_id=thread_id,
+                text=(
+                    f"❌ Targeted steals cost <code>50 CXP</code> (you currently have <code>{cur_c:,} CXP</code>). "
+                    f"Use plain <code>/steal</code> for a free random heist!"
+                ),
+                parse_mode=ParseMode.HTML,
+            )
+        elif reason == "target_broke":
+            t_disp = html.escape(explicit_target_name or "That user")
+            await context.bot.send_message(
+                chat_id=chat_id,
+                message_thread_id=thread_id,
+                text=f"❌ <b>{t_disp}</b> doesn't have at least <code>1 CXP</code> to steal! <i>(No 50 CXP targeting fee charged.)</i>",
+                parse_mode=ParseMode.HTML,
+            )
+        elif reason == "target_not_found":
+            await context.bot.send_message(
+                chat_id=chat_id,
+                message_thread_id=thread_id,
+                text="❌ That user isn't in the CXP database yet! <i>(No 50 CXP targeting fee charged.)</i>",
+                parse_mode=ParseMode.HTML,
             )
         elif reason == "no_valid_target":
             await context.bot.send_message(
-                chat_id=update.effective_chat.id,
-                message_thread_id=update.message.message_thread_id,
+                chat_id=chat_id,
+                message_thread_id=thread_id,
                 text="❌ Nobody in the group currently has at least 1 CXP available to steal from!",
             )
         else:
             await context.bot.send_message(
-                chat_id=update.effective_chat.id,
-                message_thread_id=update.message.message_thread_id,
+                chat_id=chat_id,
+                message_thread_id=thread_id,
                 text="❌ Could not perform steal right now. Please try again.",
             )
         return
 
     target_data = res["target"]
-    target_id = target_data.get("user_id")
-    target_name = target_data.get("display_name")
+    target_id = int(target_data.get("user_id"))
+    target_name = target_data.get("display_name") or explicit_target_name
 
     if not target_name:
         username = target_data.get("username")
@@ -1972,30 +2093,72 @@ async def steal_cxp_cmd(update: Update, context: CallbackContext):
             except Exception:
                 target_name = f"User {target_id}"
 
-    if res.get("shielded"):
+    safe_thief = html.escape(user_name)
+    safe_target = html.escape(target_name)
+    fee_badge = " <i>(🎯 Targeted Heist • -50 CXP fee)</i>" if res.get("targeted") else ""
+
+    if res.get("trapped"):
+        rev_amt = int(res.get("reversed_amount") or 0)
         await context.bot.send_message(
-            chat_id=update.effective_chat.id,
-            message_thread_id=update.message.message_thread_id,
-            text=f"🛡️ Shield detected! {user_name} failed to steal!",
+            chat_id=chat_id,
+            message_thread_id=thread_id,
+            text=(
+                f"🪤 <b>REVERSAL TRAP SPRUNG!!</b> ⚡{fee_badge}\n"
+                f"<b>{safe_thief}</b> tried to rob <b>{safe_target}</b>, but walked straight into a <b>Reversal Trap</b> — "
+                f"<b>{safe_target}</b> Uno-reversed <code>+{rev_amt:,} CXP</code> from {safe_thief}!"
+            ),
+            parse_mode=ParseMode.HTML,
         )
-        return
+        t_old_lvl = calculate_level(int(res.get("target_old_cxp") or 0))
+        t_new_lvl = calculate_level(int(res.get("target_new_cxp") or 0))
+        if t_new_lvl > t_old_lvl:
+            try:
+                t_chat = await context.bot.get_chat(target_id)
+                await _announce_level_up(context, t_chat, t_new_lvl)
+            except Exception:
+                pass
+    elif res.get("shielded"):
+        await context.bot.send_message(
+            chat_id=chat_id,
+            message_thread_id=thread_id,
+            text=(
+                f"🛡️ <b>Aegis Shield Activated!</b>{fee_badge}\n"
+                f"<b>{safe_thief}</b> tried to steal from <b>{safe_target}</b>, "
+                f"but {safe_target}'s Single-Use Shield shattered the heist for <code>0 CXP</code>!"
+            ),
+            parse_mode=ParseMode.HTML,
+        )
+    else:
+        stolen_amount = int(res["stolen_amount"])
+        capped_note = " <i>(all the CXP they had left)</i>" if res.get("capped") else ""
+        half_note = (
+            f" 🔰 <i>(50% protected by {safe_target}'s Timed Dampener Shield!)</i>"
+            if res.get("half_shielded")
+            else ""
+        )
+        await context.bot.send_message(
+            chat_id=chat_id,
+            message_thread_id=thread_id,
+            text=(
+                f"🥷 <b>{safe_thief}</b> stole <code>{stolen_amount:,} CXP</code> from "
+                f"<b>{safe_target}</b>{capped_note}!{fee_badge}{half_note}"
+            ),
+            parse_mode=ParseMode.HTML,
+        )
 
-    stolen_amount = res["stolen_amount"]
-    safe_user_name = escape_markdown(user_name, version=1)
-    safe_target_name = escape_markdown(target_name, version=1)
-    capped_note = " (all the CXP they had left)" if res.get("capped") else ""
+        old_level = calculate_level(res["thief_old_cxp"])
+        new_level = calculate_level(res["thief_new_cxp"])
+        if new_level > old_level:
+            await _announce_level_up(context, user_obj, new_level)
 
-    await context.bot.send_message(
-        chat_id=update.effective_chat.id,
-        message_thread_id=update.message.message_thread_id,
-        text=f"🎯 **{safe_user_name}** stole `{stolen_amount}` CXP from **{safe_target_name}**{capped_note}!",
-        parse_mode="Markdown",
-    )
+    # Trigger achievement checks in background for both thief and target
+    try:
+        from achievements_engine import schedule_achievement_check
 
-    old_level = calculate_level(res["thief_old_cxp"])
-    new_level = calculate_level(res["thief_new_cxp"])
-    if new_level > old_level:
-        await _announce_level_up(context, user_obj, new_level)
+        schedule_achievement_check(user_id, user_name)
+        schedule_achievement_check(target_id, target_name)
+    except Exception:
+        pass
 
 
 async def contest_cmd(update: Update, context: CallbackContext):

@@ -50,6 +50,7 @@ class Database:
                 ALTER TABLE bot_config ADD COLUMN IF NOT EXISTS rules_message TEXT;
                 ALTER TABLE bot_config ADD COLUMN IF NOT EXISTS image_gen_enabled BOOLEAN NOT NULL DEFAULT TRUE;
                 ALTER TABLE bot_config ADD COLUMN IF NOT EXISTS app_pinned_message_id BIGINT;
+                ALTER TABLE bot_config ADD COLUMN IF NOT EXISTS negative_users_wiped_v1 BOOLEAN NOT NULL DEFAULT FALSE;
                 
                 CREATE TABLE IF NOT EXISTS users (
                     user_id BIGINT PRIMARY KEY,
@@ -437,9 +438,462 @@ class Database:
 
                 CREATE INDEX IF NOT EXISTS idx_slots_total_won
                     ON slots_user_state (total_won_cxp DESC, biggest_win_cxp DESC);
+
+                ALTER TABLE triad_cards_catalog ADD COLUMN IF NOT EXISTS series SMALLINT NOT NULL DEFAULT 1;
+
+                ALTER TABLE triad_user_stats ADD COLUMN IF NOT EXISTS story_wins INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE triad_user_stats ADD COLUMN IF NOT EXISTS story_losses INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE triad_user_stats ADD COLUMN IF NOT EXISTS cards_scrapped INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE triad_user_stats ADD COLUMN IF NOT EXISTS cards_fused INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE triad_user_stats ADD COLUMN IF NOT EXISTS bluesky_pity INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE triad_user_stats ADD COLUMN IF NOT EXISTS equipped_board_skin VARCHAR(48) NOT NULL DEFAULT 'obsidian_nexus';
+                ALTER TABLE triad_user_stats ADD COLUMN IF NOT EXISTS unlocked_board_skins TEXT[] NOT NULL DEFAULT ARRAY['obsidian_nexus']::TEXT[];
+                ALTER TABLE triad_user_stats ADD COLUMN IF NOT EXISTS equipped_deck_color VARCHAR(48) NOT NULL DEFAULT 'cyber_cyan';
+                ALTER TABLE triad_user_stats ADD COLUMN IF NOT EXISTS unlocked_deck_colors TEXT[] NOT NULL DEFAULT ARRAY['cyber_cyan']::TEXT[];
+
+                ALTER TABLE triad_matches ADD COLUMN IF NOT EXISTS story_stage_key VARCHAR(48);
+
+                CREATE TABLE IF NOT EXISTS triad_story_progress (
+                    user_id BIGINT NOT NULL,
+                    stage_key VARCHAR(48) NOT NULL,
+                    chapter_num SMALLINT NOT NULL,
+                    stage_num SMALLINT NOT NULL,
+                    wins INTEGER NOT NULL DEFAULT 0,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    best_margin SMALLINT NOT NULL DEFAULT 0,
+                    first_cleared_at TIMESTAMPTZ,
+                    last_played_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (user_id, stage_key)
+                );
+
+                CREATE TABLE IF NOT EXISTS triad_story_chapter_claims (
+                    user_id BIGINT NOT NULL,
+                    chapter_num SMALLINT NOT NULL,
+                    play_bonus_claimed BOOLEAN NOT NULL DEFAULT FALSE,
+                    clear_bonus_claimed BOOLEAN NOT NULL DEFAULT FALSE,
+                    granted_card_keys TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (user_id, chapter_num)
+                );
+
+                ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS last_bet_cxp INTEGER NOT NULL DEFAULT 100;
+                ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS biggest_bet_cxp INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS max_multi_used SMALLINT NOT NULL DEFAULT 1;
+
+                CREATE TABLE IF NOT EXISTS steal_user_state (
+                    user_id BIGINT PRIMARY KEY,
+                    max_steal_level SMALLINT NOT NULL DEFAULT 0,
+                    min_steal_level SMALLINT NOT NULL DEFAULT 0,
+                    cooldown_level SMALLINT NOT NULL DEFAULT 0,
+                    single_shields INTEGER NOT NULL DEFAULT 0,
+                    traps INTEGER NOT NULL DEFAULT 0,
+                    half_shield_until TIMESTAMPTZ,
+                    steals_succeeded INTEGER NOT NULL DEFAULT 0,
+                    steals_failed INTEGER NOT NULL DEFAULT 0,
+                    targeted_steals INTEGER NOT NULL DEFAULT 0,
+                    total_stolen_cxp BIGINT NOT NULL DEFAULT 0,
+                    total_lost_to_thieves_cxp BIGINT NOT NULL DEFAULT 0,
+                    shields_triggered INTEGER NOT NULL DEFAULT 0,
+                    half_shields_triggered INTEGER NOT NULL DEFAULT 0,
+                    traps_triggered INTEGER NOT NULL DEFAULT 0,
+                    trap_reversed_cxp BIGINT NOT NULL DEFAULT 0,
+                    total_spent_upgrades_cxp BIGINT NOT NULL DEFAULT 0,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_steal_total_stolen
+                    ON steal_user_state (total_stolen_cxp DESC, steals_succeeded DESC);
+
+                CREATE TABLE IF NOT EXISTS user_curios (
+                    id BIGSERIAL PRIMARY KEY,
+                    owner_user_id BIGINT NOT NULL,
+                    curio_key VARCHAR(64) NOT NULL,
+                    color_variant VARCHAR(32) NOT NULL DEFAULT 'symm_lime',
+                    purchased_by_user_id BIGINT NOT NULL,
+                    gifted_by_user_id BIGINT,
+                    gift_message VARCHAR(180),
+                    cost_cxp INTEGER NOT NULL DEFAULT 0,
+                    acquired_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    gifted_at TIMESTAMPTZ
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_user_curios_owner
+                    ON user_curios (owner_user_id, acquired_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_user_curios_gifter
+                    ON user_curios (gifted_by_user_id, gifted_at DESC);
+
+                CREATE TABLE IF NOT EXISTS user_activity_counters (
+                    user_id BIGINT NOT NULL,
+                    counter_key VARCHAR(64) NOT NULL,
+                    val BIGINT NOT NULL DEFAULT 0,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (user_id, counter_key)
+                );
+
+                CREATE TABLE IF NOT EXISTS user_achievements (
+                    user_id BIGINT NOT NULL,
+                    achievement_key VARCHAR(64) NOT NULL,
+                    reward_cxp INTEGER NOT NULL DEFAULT 0,
+                    unlocked_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (user_id, achievement_key)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_user_achievements_unlocked
+                    ON user_achievements (unlocked_at DESC);
+
+                CREATE TABLE IF NOT EXISTS mini_app_activity_log (
+                    id BIGSERIAL PRIMARY KEY,
+                    user_id BIGINT,
+                    actor_name VARCHAR(255),
+                    target_user_id BIGINT,
+                    target_name VARCHAR(255),
+                    domain VARCHAR(32) NOT NULL,
+                    event_type VARCHAR(48) NOT NULL,
+                    summary TEXT NOT NULL,
+                    metadata JSONB DEFAULT '{}'::jsonb,
+                    importance SMALLINT NOT NULL DEFAULT 3,
+                    memory_digested BOOLEAN NOT NULL DEFAULT FALSE,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_miniapp_log_created
+                    ON mini_app_activity_log (created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_miniapp_log_user
+                    ON mini_app_activity_log (user_id, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_miniapp_log_target
+                    ON mini_app_activity_log (target_user_id, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_miniapp_log_undigested
+                    ON mini_app_activity_log (created_at ASC, id ASC)
+                    WHERE memory_digested = FALSE;
+
+                ALTER TABLE questions ADD COLUMN IF NOT EXISTS activated_at TIMESTAMPTZ;
+                ALTER TABLE questions ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
+                ALTER TABLE questions ADD COLUMN IF NOT EXISTS winner_name VARCHAR(255);
+                ALTER TABLE questions ADD COLUMN IF NOT EXISTS winning_answer TEXT;
+
+                UPDATE questions
+                SET activated_at = COALESCE(activated_at, CURRENT_TIMESTAMP),
+                    expires_at = COALESCE(expires_at, CURRENT_TIMESTAMP + INTERVAL '24 hours')
+                WHERE status = 'active' AND (activated_at IS NULL OR expires_at IS NULL);
+
+                ALTER TABLE users ADD COLUMN IF NOT EXISTS equipped_app_theme VARCHAR(40) NOT NULL DEFAULT 'cyber_nexus';
+                ALTER TABLE users ADD COLUMN IF NOT EXISTS unlocked_app_themes TEXT[] NOT NULL DEFAULT ARRAY['cyber_nexus']::TEXT[];
                 """
             )
             await self._sync_triad_catalog(conn)
+            already_wiped = await conn.fetchval(
+                "SELECT COALESCE(negative_users_wiped_v1, FALSE) FROM bot_config WHERE id = 1"
+            )
+            if not already_wiped:
+                wiped_info = await self.wipe_negative_cxp_users(conn=conn)
+                await conn.execute(
+                    "UPDATE bot_config SET negative_users_wiped_v1 = TRUE WHERE id = 1"
+                )
+                self._config_cache = None
+                logger.info("One-time negative CXP user wipe executed: %s", wiped_info)
+
+    async def wipe_negative_cxp_users(self, conn=None) -> dict:
+        """
+        Completely purge all users with negative CXP balances (`cxp < 0`) from the CXP database
+        and associated user/game tables.
+        """
+        async def _run(c) -> dict:
+            neg_rows = await c.fetch(
+                "SELECT user_id, username, display_name, cxp FROM users WHERE cxp < 0"
+            )
+            neg_ids = [int(r["user_id"]) for r in neg_rows]
+            if not neg_ids:
+                return {"wiped_count": 0, "wiped_user_ids": []}
+
+            await c.execute("DELETE FROM user_daily_cxp WHERE user_id = ANY($1::bigint[])", neg_ids)
+            await c.execute("DELETE FROM cxp_history WHERE user_id = ANY($1::bigint[])", neg_ids)
+            await c.execute(
+                "UPDATE cxp_history SET counterparty_id = NULL WHERE counterparty_id = ANY($1::bigint[])",
+                neg_ids,
+            )
+            await c.execute("DELETE FROM messages WHERE user_id = ANY($1::bigint[])", neg_ids)
+            await c.execute("DELETE FROM triad_user_cards WHERE owner_user_id = ANY($1::bigint[])", neg_ids)
+            await c.execute("DELETE FROM triad_user_stats WHERE user_id = ANY($1::bigint[])", neg_ids)
+            await c.execute("DELETE FROM triad_story_progress WHERE user_id = ANY($1::bigint[])", neg_ids)
+            await c.execute("DELETE FROM triad_story_chapter_claims WHERE user_id = ANY($1::bigint[])", neg_ids)
+            await c.execute("DELETE FROM clicker_user_state WHERE user_id = ANY($1::bigint[])", neg_ids)
+            await c.execute("DELETE FROM slots_user_state WHERE user_id = ANY($1::bigint[])", neg_ids)
+            await c.execute("DELETE FROM steal_user_state WHERE user_id = ANY($1::bigint[])", neg_ids)
+            await c.execute("DELETE FROM user_curios WHERE owner_user_id = ANY($1::bigint[])", neg_ids)
+            await c.execute("DELETE FROM user_achievements WHERE user_id = ANY($1::bigint[])", neg_ids)
+            await c.execute("DELETE FROM user_activity_counters WHERE user_id = ANY($1::bigint[])", neg_ids)
+            await c.execute("DELETE FROM users WHERE user_id = ANY($1::bigint[])", neg_ids)
+            return {
+                "wiped_count": len(neg_ids),
+                "wiped_user_ids": neg_ids,
+            }
+
+        if conn is not None:
+            return await _run(conn)
+        if not self.pool:
+            return {"wiped_count": 0, "wiped_user_ids": []}
+        async with self.pool.acquire() as c:
+            async with c.transaction():
+                return await _run(c)
+
+    async def increment_activity_counter(
+        self,
+        user_id: int,
+        counter_key: str,
+        delta: int = 1,
+        *,
+        conn=None,
+    ) -> int:
+        if not user_id or user_id <= 0 or delta == 0:
+            return 0
+        sql = """
+            INSERT INTO user_activity_counters (user_id, counter_key, val, updated_at)
+            VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
+            ON CONFLICT (user_id, counter_key) DO UPDATE
+            SET val = user_activity_counters.val + EXCLUDED.val,
+                updated_at = CURRENT_TIMESTAMP
+            RETURNING val
+        """
+        if conn is not None:
+            val = await conn.fetchval(sql, int(user_id), counter_key[:64], int(delta))
+            return int(val or 0)
+        if not self.pool:
+            return 0
+        try:
+            async with self.pool.acquire() as c:
+                val = await c.fetchval(sql, int(user_id), counter_key[:64], int(delta))
+                return int(val or 0)
+        except Exception as exc:
+            logger.debug("increment_activity_counter skipped (%s): %s", counter_key, exc)
+            return 0
+
+    async def log_mini_app_activity(
+        self,
+        *,
+        domain: str,
+        event_type: str,
+        summary: str,
+        user_id: int | None = None,
+        actor_name: str | None = None,
+        target_user_id: int | None = None,
+        target_name: str | None = None,
+        metadata: dict | None = None,
+        importance: int = 3,
+        conn=None,
+    ) -> int | None:
+        sql = """
+            INSERT INTO mini_app_activity_log (
+                user_id, actor_name, target_user_id, target_name,
+                domain, event_type, summary, metadata, importance
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
+            RETURNING id
+        """
+        meta_json = json.dumps(metadata or {}, default=str)
+        args = (
+            int(user_id) if user_id else None,
+            (actor_name or "")[:255] or None,
+            int(target_user_id) if target_user_id else None,
+            (target_name or "")[:255] or None,
+            domain[:32],
+            event_type[:48],
+            summary[:1000],
+            meta_json,
+            max(1, min(10, int(importance))),
+        )
+        try:
+            if conn is not None:
+                rid = await conn.fetchval(sql, *args)
+            elif self.pool:
+                async with self.pool.acquire() as c:
+                    rid = await c.fetchval(sql, *args)
+            else:
+                return None
+            if importance >= 4:
+                try:
+                    from memory_engine import memory_engine
+                    memory_engine.notify_new_message()
+                except Exception:
+                    pass
+            return int(rid) if rid else None
+        except Exception as exc:
+            logger.debug("log_mini_app_activity skipped: %s", exc)
+            return None
+
+    async def get_recent_mini_app_activities(
+        self,
+        *,
+        limit: int = 25,
+        user_id: int | None = None,
+        domain: str | None = None,
+    ) -> list[dict]:
+        if not self.pool:
+            return []
+        lim = max(1, min(100, int(limit)))
+        async with self.pool.acquire() as conn:
+            if user_id and domain:
+                rows = await conn.fetch(
+                    """
+                    SELECT * FROM mini_app_activity_log
+                    WHERE (user_id = $1 OR target_user_id = $1) AND domain = $2
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT $3
+                    """,
+                    int(user_id),
+                    domain,
+                    lim,
+                )
+            elif user_id:
+                rows = await conn.fetch(
+                    """
+                    SELECT * FROM mini_app_activity_log
+                    WHERE (user_id = $1 OR target_user_id = $1)
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT $2
+                    """,
+                    int(user_id),
+                    lim,
+                )
+            elif domain:
+                rows = await conn.fetch(
+                    """
+                    SELECT * FROM mini_app_activity_log
+                    WHERE domain = $1
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT $2
+                    """,
+                    domain,
+                    lim,
+                )
+            else:
+                rows = await conn.fetch(
+                    """
+                    SELECT * FROM mini_app_activity_log
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT $1
+                    """,
+                    lim,
+                )
+            return [dict(r) for r in rows]
+
+    async def count_undigested_mini_app_activities(self) -> dict:
+        if not self.pool:
+            return {"count": 0, "oldest_ts": None}
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT COUNT(*) AS cnt, MIN(created_at) AS oldest_ts
+                FROM mini_app_activity_log
+                WHERE memory_digested = FALSE AND importance >= 4
+                """
+            )
+            return {
+                "count": int(row["cnt"] or 0) if row else 0,
+                "oldest_ts": row["oldest_ts"] if row else None,
+            }
+
+    async def get_undigested_mini_app_activity_batch(
+        self, limit: int = 50, *, batch_size: int | None = None
+    ) -> list[dict]:
+        if not self.pool:
+            return []
+        eff_lim = batch_size if batch_size is not None else limit
+        async with self.pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT * FROM mini_app_activity_log
+                WHERE memory_digested = FALSE AND importance >= 4
+                ORDER BY created_at ASC, id ASC
+                LIMIT $1
+                """,
+                max(1, min(120, int(eff_lim))),
+            )
+            return [dict(r) for r in rows]
+
+    async def mark_mini_app_activities_digested(self, ids: list[int]) -> None:
+        if not self.pool or not ids:
+            return
+        async with self.pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE mini_app_activity_log SET memory_digested = TRUE WHERE id = ANY($1::bigint[])",
+                [int(x) for x in ids],
+            )
+
+    async def execute_readonly_query(self, sql: str, max_rows: int = 50) -> dict:
+        """
+        Execute a strictly read-only SQL `SELECT` / `WITH ... SELECT` query across public tables
+        inside a PostgreSQL `READ ONLY` transaction with a 3-second statement timeout.
+        Cannot mutate any table, sequence, or database state under any circumstance.
+        """
+        if not self.pool:
+            return {"ok": False, "error": "Database unavailable."}
+        import re as _re
+
+        cleaned = (sql or "").strip()
+        # Strip leading/inline SQL comments safely for prefix & semicolon checks
+        no_comments = _re.sub(r"--[^\n]*", " ", cleaned)
+        no_comments = _re.sub(r"/\*.*?\*/", " ", no_comments, flags=_re.DOTALL).strip()
+        if no_comments.endswith(";"):
+            no_comments = no_comments[:-1].strip()
+        if not no_comments:
+            return {"ok": False, "error": "Empty SQL query."}
+        if ";" in no_comments:
+            return {"ok": False, "error": "Only a single read-only SELECT statement is allowed."}
+        if not _re.match(r"^(?:SELECT|WITH)\b", no_comments, flags=_re.IGNORECASE):
+            return {"ok": False, "error": "Only SELECT or WITH ... SELECT queries are allowed."}
+
+        forbidden = _re.search(
+            r"\b(?:INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE|COPY|CALL|DO|EXECUTE|PREPARE|DEALLOCATE|SET|RESET|LOCK|VACUUM|ANALYZE|REINDEX|CLUSTER|REFRESH|COMMENT|SECURITY|PG_SLEEP|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|LO_IMPORT|LO_EXPORT)\b",
+            no_comments,
+            flags=_re.IGNORECASE,
+        )
+        if forbidden:
+            return {
+                "ok": False,
+                "error": f"Forbidden keyword '{forbidden.group(0)}' in read-only query.",
+            }
+        if _re.search(r"\banswer_text\b", no_comments, flags=_re.IGNORECASE):
+            return {
+                "ok": False,
+                "error": "Direct selection of `questions.answer_text` is restricted to prevent spoiling active trivia; query other `questions` columns instead.",
+            }
+
+        cap = max(1, min(100, int(max_rows)))
+        wrapped_sql = f"SELECT * FROM ({no_comments}) AS _ro_q LIMIT {cap}"
+
+        async with self.pool.acquire() as conn:
+            tx = conn.transaction(readonly=True)
+            await tx.start()
+            try:
+                await conn.execute("SET LOCAL statement_timeout = '3000ms'")
+                rows = await conn.fetch(wrapped_sql)
+                serialized: list[dict] = []
+                for r in rows:
+                    item: dict = {}
+                    for k, v in dict(r).items():
+                        if k == "embedding":
+                            item[k] = "<768d_vector>" if v is not None else None
+                        elif isinstance(v, datetime):
+                            item[k] = v.astimezone(timezone.utc).isoformat()
+                        elif isinstance(v, (bytes, bytearray)):
+                            item[k] = f"<{len(v)} bytes>"
+                        else:
+                            s_val = v
+                            if isinstance(s_val, str) and len(s_val) > 500:
+                                s_val = s_val[:497] + "..."
+                            item[k] = s_val
+                    serialized.append(item)
+                return {
+                    "ok": True,
+                    "row_count": len(serialized),
+                    "truncated": len(serialized) >= cap,
+                    "rows": serialized,
+                }
+            except Exception as exc:
+                return {"ok": False, "error": str(exc)}
+            finally:
+                await tx.rollback()
 
     async def update_user_steal_time(self, user_id: int):
         if not self.pool:
@@ -1251,29 +1705,47 @@ class Database:
                 if active_id is None:
                     status = "active"
                     queue_position = 0
+                    q_row = await conn.fetchrow(
+                        """
+                        INSERT INTO questions (
+                            asker_id, asker_name, question_text, answer_text,
+                            prize_cxp, guess_cost, status, activated_at, expires_at
+                        )
+                        VALUES (
+                            $1, $2, $3, $4, $5, $6, 'active',
+                            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '24 hours'
+                        )
+                        RETURNING *
+                        """,
+                        asker_id,
+                        (asker_name or "")[:255],
+                        question_text,
+                        answer_text,
+                        prize_cxp,
+                        guess_cost,
+                    )
                 else:
                     status = "queued"
                     queued_count = await conn.fetchval(
                         "SELECT COUNT(*) FROM questions WHERE status = 'queued'"
                     )
                     queue_position = (queued_count or 0) + 1
-
-                q_row = await conn.fetchrow(
-                    """
-                    INSERT INTO questions (
-                        asker_id, asker_name, question_text, answer_text, prize_cxp, guess_cost, status
+                    q_row = await conn.fetchrow(
+                        """
+                        INSERT INTO questions (
+                            asker_id, asker_name, question_text, answer_text,
+                            prize_cxp, guess_cost, status
+                        )
+                        VALUES ($1, $2, $3, $4, $5, $6, 'queued')
+                        RETURNING *
+                        """,
+                        asker_id,
+                        (asker_name or "")[:255],
+                        question_text,
+                        answer_text,
+                        prize_cxp,
+                        guess_cost,
                     )
-                    VALUES ($1, $2, $3, $4, $5, $6, $7)
-                    RETURNING *
-                    """,
-                    asker_id,
-                    (asker_name or "")[:255],
-                    question_text,
-                    answer_text,
-                    prize_cxp,
-                    guess_cost,
-                    status,
-                )
                 await self._record_cxp_history_in_tx(
                     conn,
                     user_id=asker_id,
@@ -1320,13 +1792,36 @@ class Database:
             )
             return count or 0
 
+    async def _promote_next_queued_question_in_tx(self, conn) -> dict | None:
+        next_row = await conn.fetchrow(
+            "SELECT * FROM questions WHERE status = 'queued' ORDER BY id ASC LIMIT 1 FOR UPDATE"
+        )
+        if not next_row:
+            return None
+        updated_next = await conn.fetchrow(
+            """
+            UPDATE questions
+            SET status = 'active',
+                activated_at = CURRENT_TIMESTAMP,
+                expires_at = CURRENT_TIMESTAMP + INTERVAL '24 hours'
+            WHERE id = $1
+            RETURNING *
+            """,
+            next_row["id"],
+        )
+        return dict(updated_next) if updated_next else None
+
     async def submit_question_answer(
-        self, guesser_id: int, normalized_guess: str
+        self,
+        guesser_id: int,
+        normalized_guess: str,
+        guesser_name: str | None = None,
     ) -> dict:
         if not self.pool:
             return {"ok": False, "reason": "db_unavailable"}
 
-        utc_date = datetime.now(timezone.utc).date()
+        now_utc = datetime.now(timezone.utc)
+        utc_date = now_utc.date()
         async with self.pool.acquire() as conn:
             async with conn.transaction():
                 await conn.execute("SELECT pg_advisory_xact_lock(777001)")
@@ -1337,6 +1832,17 @@ class Database:
                     return {"ok": False, "reason": "no_active_question"}
 
                 q_dict = dict(q)
+                exp_at = q_dict.get("expires_at")
+                if exp_at is not None:
+                    if exp_at.tzinfo is None:
+                        exp_at = exp_at.replace(tzinfo=timezone.utc)
+                    if exp_at <= now_utc:
+                        return {
+                            "ok": False,
+                            "reason": "question_expired",
+                            "question": q_dict,
+                        }
+
                 asker_id = q_dict["asker_id"]
                 if asker_id == guesser_id:
                     return {
@@ -1441,6 +1947,8 @@ class Database:
                         collected_cxp = $2,
                         guess_count = $3,
                         winner_id = $4,
+                        winner_name = COALESCE($5, winner_name),
+                        winning_answer = $6,
                         closed_at = CURRENT_TIMESTAMP
                     WHERE id = $1
                     """,
@@ -1448,18 +1956,11 @@ class Database:
                     new_collected,
                     new_guess_count,
                     guesser_id,
+                    (guesser_name or "")[:255] or None,
+                    normalized_guess,
                 )
 
-                next_row = await conn.fetchrow(
-                    "SELECT * FROM questions WHERE status = 'queued' ORDER BY id ASC LIMIT 1 FOR UPDATE"
-                )
-                next_q = None
-                if next_row:
-                    updated_next = await conn.fetchrow(
-                        "UPDATE questions SET status = 'active' WHERE id = $1 RETURNING *",
-                        next_row["id"],
-                    )
-                    next_q = dict(updated_next)
+                next_q = await self._promote_next_queued_question_in_tx(conn)
 
                 return {
                     "ok": True,
@@ -1532,20 +2033,18 @@ class Database:
                     q_dict["id"],
                 )
 
-                next_row = await conn.fetchrow(
-                    "SELECT * FROM questions WHERE status = 'queued' ORDER BY id ASC LIMIT 1 FOR UPDATE"
-                )
-                next_q = None
-                if next_row:
-                    updated_next = await conn.fetchrow(
-                        "UPDATE questions SET status = 'active' WHERE id = $1 RETURNING *",
-                        next_row["id"],
-                    )
-                    next_q = dict(updated_next)
+                next_q = await self._promote_next_queued_question_in_tx(conn)
+                accepted_answers = [
+                    a.strip()
+                    for a in (q_dict["answer_text"] or "").split(",")
+                    if a.strip()
+                ]
 
                 return {
                     "ok": True,
+                    "was_active": True,
                     "cancelled_question": q_dict,
+                    "accepted_answers": accepted_answers,
                     "prize_returned": prize_cxp,
                     "collected_paid": collected_cxp,
                     "guess_count": q_dict["guess_count"] or 0,
@@ -1554,9 +2053,11 @@ class Database:
                     "next_question": next_q,
                 }
 
-
-    async def attempt_steal(
-        self, thief_id: int, desired_amount: int, shielded: bool
+    async def cancel_question_by_id(
+        self,
+        question_id: int,
+        actor_id: int,
+        is_admin: bool = False,
     ) -> dict:
         if not self.pool:
             return {"ok": False, "reason": "db_unavailable"}
@@ -1564,10 +2065,545 @@ class Database:
         utc_date = datetime.now(timezone.utc).date()
         async with self.pool.acquire() as conn:
             async with conn.transaction():
+                await conn.execute("SELECT pg_advisory_xact_lock(777001)")
+                q = await conn.fetchrow(
+                    "SELECT * FROM questions WHERE id = $1 FOR UPDATE",
+                    int(question_id),
+                )
+                if not q:
+                    return {"ok": False, "reason": "not_found"}
+
+                q_dict = dict(q)
+                q_status = q_dict["status"]
+                if q_status not in ("active", "queued"):
+                    return {
+                        "ok": False,
+                        "reason": "already_closed",
+                        "status": q_status,
+                    }
+
+                asker_id = int(q_dict["asker_id"])
+                if not is_admin and asker_id != int(actor_id):
+                    return {
+                        "ok": False,
+                        "reason": "forbidden",
+                        "question": q_dict,
+                    }
+
+                await conn.execute(
+                    "INSERT INTO users (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+                    asker_id,
+                )
+                await conn.fetchrow(
+                    "SELECT cxp FROM users WHERE user_id = $1 FOR UPDATE", asker_id
+                )
+
+                prize_cxp = int(q_dict["prize_cxp"] or 0)
+                collected_cxp = int(q_dict["collected_cxp"] or 0)
+                total_return = prize_cxp + collected_cxp
+                asker_old_cxp, asker_new_cxp = await self._adjust_cxp_in_tx(
+                    conn,
+                    asker_id,
+                    total_return,
+                    utc_date,
+                    category="trivia",
+                    sub_type="cancel_refund",
+                    reference_id=q_dict["id"],
+                    metadata={
+                        "prize_returned": prize_cxp,
+                        "collected_paid": collected_cxp,
+                        "guess_count": q_dict["guess_count"] or 0,
+                        "was_active": q_status == "active",
+                    },
+                )
+
+                await conn.execute(
+                    "UPDATE questions SET status = 'cancelled', closed_at = CURRENT_TIMESTAMP WHERE id = $1",
+                    q_dict["id"],
+                )
+
+                was_active = q_status == "active"
+                next_q = (
+                    await self._promote_next_queued_question_in_tx(conn)
+                    if was_active
+                    else None
+                )
+                accepted_answers = [
+                    a.strip()
+                    for a in (q_dict["answer_text"] or "").split(",")
+                    if a.strip()
+                ]
+
+                return {
+                    "ok": True,
+                    "was_active": was_active,
+                    "cancelled_question": q_dict,
+                    "accepted_answers": accepted_answers,
+                    "prize_returned": prize_cxp,
+                    "collected_paid": collected_cxp,
+                    "guess_count": q_dict["guess_count"] or 0,
+                    "asker_old_cxp": asker_old_cxp,
+                    "asker_new_cxp": asker_new_cxp,
+                    "next_question": next_q,
+                }
+
+    async def expire_overdue_active_question(self) -> dict | None:
+        if not self.pool:
+            return None
+
+        utc_date = datetime.now(timezone.utc).date()
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute("SELECT pg_advisory_xact_lock(777001)")
+                q = await conn.fetchrow(
+                    """
+                    SELECT *
+                    FROM questions
+                    WHERE status = 'active'
+                      AND expires_at IS NOT NULL
+                      AND expires_at <= CURRENT_TIMESTAMP
+                    ORDER BY id ASC
+                    LIMIT 1
+                    FOR UPDATE
+                    """
+                )
+                if not q:
+                    return None
+
+                q_dict = dict(q)
+                asker_id = int(q_dict["asker_id"])
+                await conn.execute(
+                    "INSERT INTO users (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+                    asker_id,
+                )
+                await conn.fetchrow(
+                    "SELECT cxp FROM users WHERE user_id = $1 FOR UPDATE", asker_id
+                )
+
+                prize_cxp = int(q_dict["prize_cxp"] or 0)
+                collected_cxp = int(q_dict["collected_cxp"] or 0)
+                total_return = prize_cxp + collected_cxp
+                asker_old_cxp, asker_new_cxp = await self._adjust_cxp_in_tx(
+                    conn,
+                    asker_id,
+                    total_return,
+                    utc_date,
+                    category="trivia",
+                    sub_type="expire_refund",
+                    reference_id=q_dict["id"],
+                    metadata={
+                        "prize_returned": prize_cxp,
+                        "collected_paid": collected_cxp,
+                        "guess_count": q_dict["guess_count"] or 0,
+                        "expired_after_hours": 24,
+                    },
+                )
+
+                await conn.execute(
+                    "UPDATE questions SET status = 'expired', closed_at = CURRENT_TIMESTAMP WHERE id = $1",
+                    q_dict["id"],
+                )
+
+                next_q = await self._promote_next_queued_question_in_tx(conn)
+                accepted_answers = [
+                    a.strip()
+                    for a in (q_dict["answer_text"] or "").split(",")
+                    if a.strip()
+                ]
+
+                return {
+                    "ok": True,
+                    "expired_question": q_dict,
+                    "accepted_answers": accepted_answers,
+                    "prize_returned": prize_cxp,
+                    "collected_paid": collected_cxp,
+                    "guess_count": q_dict["guess_count"] or 0,
+                    "asker_old_cxp": asker_old_cxp,
+                    "asker_new_cxp": asker_new_cxp,
+                    "next_question": next_q,
+                }
+
+    async def get_quiz_show_state(self, caller_id: int) -> dict:
+        if not self.pool:
+            return {
+                "active_question": None,
+                "total_queued": 0,
+                "my_queued_questions": [],
+                "queue_lineup": [],
+                "recent_history": [],
+                "leaderboard": [],
+            }
+
+        now_utc = datetime.now(timezone.utc)
+        async with self.pool.acquire() as conn:
+            active_row = await conn.fetchrow(
+                """
+                SELECT q.*,
+                       COALESCE(NULLIF(u.display_name, ''), NULLIF(q.asker_name, ''), u.username, 'User ' || q.asker_id::text) AS resolved_asker_name,
+                       u.username AS asker_username
+                FROM questions q
+                LEFT JOIN users u ON u.user_id = q.asker_id
+                WHERE q.status = 'active'
+                ORDER BY q.id ASC
+                LIMIT 1
+                """
+            )
+            active_obj = None
+            if active_row:
+                exp_at = active_row["expires_at"]
+                if exp_at is not None and exp_at.tzinfo is None:
+                    exp_at = exp_at.replace(tzinfo=timezone.utc)
+                act_at = active_row["activated_at"] or active_row["created_at"]
+                if act_at is not None and act_at.tzinfo is None:
+                    act_at = act_at.replace(tzinfo=timezone.utc)
+                rem_sec = (
+                    max(0, int((exp_at - now_utc).total_seconds()))
+                    if exp_at is not None
+                    else 86400
+                )
+                is_mine = int(active_row["asker_id"]) == int(caller_id)
+                active_obj = {
+                    "id": int(active_row["id"]),
+                    "asker_id": int(active_row["asker_id"]),
+                    "asker_name": active_row["resolved_asker_name"],
+                    "asker_username": active_row["asker_username"],
+                    "question_text": active_row["question_text"],
+                    "prize_cxp": int(active_row["prize_cxp"] or 0),
+                    "guess_cost": int(active_row["guess_cost"] or 0),
+                    "collected_cxp": int(active_row["collected_cxp"] or 0),
+                    "guess_count": int(active_row["guess_count"] or 0),
+                    "activated_at": act_at.isoformat() if act_at else None,
+                    "expires_at": exp_at.isoformat() if exp_at else None,
+                    "remaining_seconds": rem_sec,
+                    "is_mine": is_mine,
+                    "my_accepted_answers": (
+                        [
+                            a.strip()
+                            for a in (active_row["answer_text"] or "").split(",")
+                            if a.strip()
+                        ]
+                        if is_mine
+                        else None
+                    ),
+                }
+
+            queued_rows = await conn.fetch(
+                """
+                SELECT q.*,
+                       ROW_NUMBER() OVER (ORDER BY q.id ASC) AS queue_position,
+                       COALESCE(NULLIF(u.display_name, ''), NULLIF(q.asker_name, ''), u.username, 'User ' || q.asker_id::text) AS resolved_asker_name,
+                       u.username AS asker_username
+                FROM questions q
+                LEFT JOIN users u ON u.user_id = q.asker_id
+                WHERE q.status = 'queued'
+                ORDER BY q.id ASC
+                """
+            )
+            my_queued: list[dict] = []
+            queue_lineup: list[dict] = []
+            for qr in queued_rows:
+                pos = int(qr["queue_position"])
+                is_mine = int(qr["asker_id"]) == int(caller_id)
+                c_at = qr["created_at"]
+                if c_at is not None and c_at.tzinfo is None:
+                    c_at = c_at.replace(tzinfo=timezone.utc)
+                c_iso = c_at.isoformat() if c_at else None
+                if is_mine:
+                    ans_list = [
+                        a.strip()
+                        for a in (qr["answer_text"] or "").split(",")
+                        if a.strip()
+                    ]
+                    my_queued.append(
+                        {
+                            "id": int(qr["id"]),
+                            "queue_position": pos,
+                            "question_text": qr["question_text"],
+                            "prize_cxp": int(qr["prize_cxp"] or 0),
+                            "guess_cost": int(qr["guess_cost"] or 0),
+                            "accepted_answers": ans_list,
+                            "created_at": c_iso,
+                        }
+                    )
+                queue_lineup.append(
+                    {
+                        "id": int(qr["id"]),
+                        "queue_position": pos,
+                        "asker_id": int(qr["asker_id"]),
+                        "asker_name": qr["resolved_asker_name"],
+                        "asker_username": qr["asker_username"],
+                        "prize_cxp": int(qr["prize_cxp"] or 0),
+                        "guess_cost": int(qr["guess_cost"] or 0),
+                        "is_mine": is_mine,
+                        "question_text": qr["question_text"] if is_mine else None,
+                        "created_at": c_iso,
+                    }
+                )
+
+            history_rows = await conn.fetch(
+                """
+                SELECT q.*,
+                       COALESCE(NULLIF(ua.display_name, ''), NULLIF(q.asker_name, ''), ua.username, 'User ' || q.asker_id::text) AS resolved_asker_name,
+                       COALESCE(NULLIF(uw.display_name, ''), NULLIF(q.winner_name, ''), uw.username, CASE WHEN q.winner_id IS NOT NULL THEN 'User ' || q.winner_id::text ELSE NULL END) AS resolved_winner_name
+                FROM questions q
+                LEFT JOIN users ua ON ua.user_id = q.asker_id
+                LEFT JOIN users uw ON uw.user_id = q.winner_id
+                WHERE q.status IN ('answered', 'cancelled', 'expired')
+                ORDER BY q.closed_at DESC NULLS LAST, q.id DESC
+                LIMIT 20
+                """
+            )
+            recent_history: list[dict] = []
+            for hr in history_rows:
+                cl_at = hr["closed_at"] or hr["created_at"]
+                if cl_at is not None and cl_at.tzinfo is None:
+                    cl_at = cl_at.replace(tzinfo=timezone.utc)
+                revealed = [
+                    a.strip()
+                    for a in (hr["answer_text"] or "").split(",")
+                    if a.strip()
+                ]
+                recent_history.append(
+                    {
+                        "id": int(hr["id"]),
+                        "status": hr["status"],
+                        "asker_id": int(hr["asker_id"]),
+                        "asker_name": hr["resolved_asker_name"],
+                        "question_text": hr["question_text"],
+                        "prize_cxp": int(hr["prize_cxp"] or 0),
+                        "guess_cost": int(hr["guess_cost"] or 0),
+                        "collected_cxp": int(hr["collected_cxp"] or 0),
+                        "guess_count": int(hr["guess_count"] or 0),
+                        "winner_id": int(hr["winner_id"]) if hr["winner_id"] is not None else None,
+                        "winner_name": hr["resolved_winner_name"],
+                        "winning_answer": hr["winning_answer"],
+                        "revealed_answers": revealed,
+                        "closed_at": cl_at.isoformat() if cl_at else None,
+                    }
+                )
+
+            lb_rows = await conn.fetch(
+                """
+                WITH wins AS (
+                    SELECT winner_id AS user_id,
+                           COUNT(*)::int AS questions_won,
+                           COALESCE(SUM(prize_cxp), 0)::bigint AS prize_cxp_won
+                    FROM questions
+                    WHERE status = 'answered' AND winner_id IS NOT NULL AND winner_id > 0
+                    GROUP BY winner_id
+                ),
+                hosted AS (
+                    SELECT asker_id AS user_id,
+                           COUNT(*)::int AS questions_hosted,
+                           COALESCE(SUM(collected_cxp), 0)::bigint AS fees_collected_cxp
+                    FROM questions
+                    WHERE status IN ('answered', 'cancelled', 'expired', 'active') AND asker_id > 0
+                    GROUP BY asker_id
+                ),
+                combined AS (
+                    SELECT COALESCE(w.user_id, h.user_id) AS user_id,
+                           COALESCE(w.questions_won, 0) AS questions_won,
+                           COALESCE(w.prize_cxp_won, 0) AS prize_cxp_won,
+                           COALESCE(h.questions_hosted, 0) AS questions_hosted,
+                           COALESCE(h.fees_collected_cxp, 0) AS fees_collected_cxp
+                    FROM wins w
+                    FULL OUTER JOIN hosted h ON h.user_id = w.user_id
+                )
+                SELECT c.user_id,
+                       COALESCE(NULLIF(u.display_name, ''), u.username, 'User ' || c.user_id::text) AS display_name,
+                       u.username,
+                       COALESCE(u.cxp, 0) AS cxp,
+                       c.questions_won,
+                       c.prize_cxp_won,
+                       c.questions_hosted,
+                       c.fees_collected_cxp
+                FROM combined c
+                LEFT JOIN users u ON u.user_id = c.user_id
+                WHERE (c.questions_won > 0 OR c.questions_hosted > 0)
+                ORDER BY c.questions_won DESC, c.prize_cxp_won DESC, c.questions_hosted DESC, c.fees_collected_cxp DESC
+                LIMIT 20
+                """
+            )
+
+            return {
+                "active_question": active_obj,
+                "total_queued": len(queued_rows),
+                "my_queued_questions": my_queued,
+                "queue_lineup": queue_lineup,
+                "recent_history": recent_history,
+                "leaderboard": [
+                    {
+                        "rank": idx + 1,
+                        "user_id": int(r["user_id"]),
+                        "display_name": r["display_name"],
+                        "username": r["username"],
+                        "cxp": int(r["cxp"] or 0),
+                        "questions_won": int(r["questions_won"] or 0),
+                        "prize_cxp_won": int(r["prize_cxp_won"] or 0),
+                        "questions_hosted": int(r["questions_hosted"] or 0),
+                        "fees_collected_cxp": int(r["fees_collected_cxp"] or 0),
+                    }
+                    for idx, r in enumerate(lb_rows)
+                ],
+            }
+
+    async def get_user_app_themes(self, user_id: int) -> dict:
+        if not self.pool:
+            return {
+                "equipped_app_theme": "cyber_nexus",
+                "unlocked_app_themes": ["cyber_nexus"],
+                "cxp": 0,
+            }
+        async with self.pool.acquire() as conn:
+            await conn.execute(
+                "INSERT INTO users (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+                int(user_id),
+            )
+            row = await conn.fetchrow(
+                """
+                SELECT COALESCE(cxp, 0) AS cxp,
+                       COALESCE(equipped_app_theme, 'cyber_nexus') AS equipped_app_theme,
+                       COALESCE(unlocked_app_themes, ARRAY['cyber_nexus']::TEXT[]) AS unlocked_app_themes
+                FROM users
+                WHERE user_id = $1
+                """,
+                int(user_id),
+            )
+            unlocked = list(row["unlocked_app_themes"] or ["cyber_nexus"])
+            if "cyber_nexus" not in unlocked:
+                unlocked.insert(0, "cyber_nexus")
+            return {
+                "cxp": int(row["cxp"] or 0),
+                "equipped_app_theme": row["equipped_app_theme"] or "cyber_nexus",
+                "unlocked_app_themes": unlocked,
+            }
+
+    async def select_user_app_theme(
+        self,
+        user_id: int,
+        theme_key: str,
+        cost_cxp: int,
+    ) -> dict:
+        if not self.pool:
+            return {"ok": False, "reason": "db_unavailable"}
+        utc_date = datetime.now(timezone.utc).date()
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    "INSERT INTO users (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+                    int(user_id),
+                )
+                row = await conn.fetchrow(
+                    """
+                    SELECT COALESCE(cxp, 0) AS cxp,
+                           COALESCE(equipped_app_theme, 'cyber_nexus') AS equipped_app_theme,
+                           COALESCE(unlocked_app_themes, ARRAY['cyber_nexus']::TEXT[]) AS unlocked_app_themes
+                    FROM users
+                    WHERE user_id = $1
+                    FOR UPDATE
+                    """,
+                    int(user_id),
+                )
+                cur_cxp = int(row["cxp"] or 0)
+                unlocked = list(row["unlocked_app_themes"] or ["cyber_nexus"])
+                if "cyber_nexus" not in unlocked:
+                    unlocked.insert(0, "cyber_nexus")
+
+                purchased = False
+                new_cxp = cur_cxp
+                if theme_key not in unlocked:
+                    if cost_cxp > 0 and cur_cxp < cost_cxp:
+                        return {
+                            "ok": False,
+                            "reason": "insufficient_cxp",
+                            "current_cxp": cur_cxp,
+                            "cost_cxp": cost_cxp,
+                        }
+                    if cost_cxp > 0:
+                        _, new_cxp = await self._adjust_cxp_in_tx(
+                            conn,
+                            int(user_id),
+                            -int(cost_cxp),
+                            utc_date,
+                            category="curio",
+                            sub_type="app_theme_buy",
+                            metadata={"theme_key": theme_key, "cost_cxp": int(cost_cxp)},
+                        )
+                    unlocked.append(theme_key)
+                    purchased = True
+
+                await conn.execute(
+                    """
+                    UPDATE users
+                    SET equipped_app_theme = $2,
+                        unlocked_app_themes = $3
+                    WHERE user_id = $1
+                    """,
+                    int(user_id),
+                    theme_key,
+                    unlocked,
+                )
+                return {
+                    "ok": True,
+                    "purchased": purchased,
+                    "cost_cxp": int(cost_cxp) if purchased else 0,
+                    "old_cxp": cur_cxp,
+                    "new_cxp": new_cxp,
+                    "equipped_app_theme": theme_key,
+                    "unlocked_app_themes": unlocked,
+                }
+
+
+    async def attempt_steal(
+        self,
+        thief_id: int,
+        *,
+        target_user_id: int | None = None,
+        target_fee_cxp: int = 50,
+    ) -> dict:
+        """
+        Execute a random steal (0 CXP fee) or targeted steal (`target_fee_cxp` = 50 CXP fee),
+        applying the thief's permanent upgrades (`min_steal` 25..50, `max_steal` 100..200,
+        `cooldown` 60m..30m) and evaluating the target's defenses in priority order:
+          1. Single-Use Reversal Trap (`traps > 0`): reverses steal so target earns CXP from thief!
+          2. Single-Use Aegis Shield (`single_shields > 0`): blocks 100% of 1 steal attempt!
+          3. Multi-Use Timed 50% Dampener Shield (`half_shield_until > NOW()`): protects 50%!
+          4. Undefended: steals `min(desired_amount, target_cxp)`.
+        """
+        if not self.pool:
+            return {"ok": False, "reason": "db_unavailable"}
+
+        import random as _rnd
+
+        now_utc = datetime.now(timezone.utc)
+        utc_date = now_utc.date()
+        is_targeted = target_user_id is not None
+
+        if is_targeted:
+            if int(target_user_id) == int(thief_id):
+                return {"ok": False, "reason": "self_target"}
+            if int(target_user_id) <= 0 or int(target_user_id) in (777000, 136817688, 1087968824):
+                return {"ok": False, "reason": "invalid_target"}
+
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
                 await conn.execute(
                     "INSERT INTO users (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
                     thief_id,
                 )
+                await conn.execute(
+                    "INSERT INTO steal_user_state (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+                    thief_id,
+                )
+
+                thief_st_pre = await conn.fetchrow(
+                    "SELECT * FROM steal_user_state WHERE user_id = $1",
+                    thief_id,
+                )
+                max_lvl_pre = min(10, max(0, int((thief_st_pre["max_steal_level"] if thief_st_pre else 0) or 0)))
+                min_lvl_pre = min(5, max(0, int((thief_st_pre["min_steal_level"] if thief_st_pre else 0) or 0)))
+                cd_lvl_pre = min(6, max(0, int((thief_st_pre["cooldown_level"] if thief_st_pre else 0) or 0)))
+                cooldown_sec = (60 - 5 * cd_lvl_pre) * 60
 
                 elapsed = await conn.fetchval(
                     """
@@ -1577,94 +2613,366 @@ class Database:
                     """,
                     thief_id,
                 )
-                if elapsed is not None and elapsed < 3600:
+                if elapsed is not None and elapsed < cooldown_sec:
                     return {
                         "ok": False,
                         "reason": "cooldown",
-                        "remaining_seconds": max(1, int(3600 - elapsed)),
+                        "remaining_seconds": max(1, int(cooldown_sec - elapsed)),
+                        "cooldown_seconds": cooldown_sec,
                     }
 
-                locked_target = None
+                locked_target: dict | None = None
                 thief_old_cxp = 0
-                for _ in range(3):
-                    candidate_id = await conn.fetchval(
-                        """
-                        SELECT u.user_id
-                        FROM users u
-                        LEFT JOIN channel_links cl ON u.user_id = cl.channel_id
-                        WHERE u.user_id != $1
-                          AND u.user_id > 0
-                          AND u.user_id NOT IN (777000, 136817688, 1087968824)
-                          AND cl.channel_id IS NULL
-                          AND u.cxp >= 1
-                        ORDER BY RANDOM()
-                        LIMIT 1
-                        """,
-                        thief_id,
-                    )
-                    if candidate_id is None:
-                        return {"ok": False, "reason": "no_valid_target"}
+                users_by_id: dict[int, Any] = {}
+                steal_by_id: dict[int, Any] = {}
 
-                    rows_by_id = {}
-                    for uid in sorted({thief_id, candidate_id}):
-                        rows_by_id[uid] = await conn.fetchrow(
+                if is_targeted:
+                    cand_id = int(target_user_id)
+                    unlinked_chan = await conn.fetchval(
+                        "SELECT channel_id FROM channel_links WHERE channel_id = $1",
+                        cand_id,
+                    )
+                    if unlinked_chan is not None:
+                        return {"ok": False, "reason": "invalid_target"}
+
+                    cand_exists = await conn.fetchval(
+                        "SELECT user_id FROM users WHERE user_id = $1", cand_id
+                    )
+                    if not cand_exists:
+                        return {"ok": False, "reason": "target_not_found"}
+
+                    await conn.execute(
+                        "INSERT INTO steal_user_state (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+                        cand_id,
+                    )
+                    for uid in sorted({int(thief_id), cand_id}):
+                        users_by_id[uid] = await conn.fetchrow(
                             "SELECT * FROM users WHERE user_id = $1 FOR UPDATE", uid
                         )
+                        steal_by_id[uid] = await conn.fetchrow(
+                            "SELECT * FROM steal_user_state WHERE user_id = $1 FOR UPDATE", uid
+                        )
 
-                    thief_row = rows_by_id[thief_id]
+                    thief_row = users_by_id[int(thief_id)]
+                    thief_st = steal_by_id[int(thief_id)]
+                    cd_lvl = min(6, max(0, int((thief_st["cooldown_level"] if thief_st else 0) or 0)))
+                    cooldown_sec = (60 - 5 * cd_lvl) * 60
+
                     if thief_row and thief_row["last_steal_time"] is not None:
                         elapsed_locked = await conn.fetchval(
                             "SELECT EXTRACT(EPOCH FROM (LOCALTIMESTAMP - $1::timestamp))",
                             thief_row["last_steal_time"],
                         )
-                        if elapsed_locked is not None and elapsed_locked < 3600:
+                        if elapsed_locked is not None and elapsed_locked < cooldown_sec:
                             return {
                                 "ok": False,
                                 "reason": "cooldown",
-                                "remaining_seconds": max(1, int(3600 - elapsed_locked)),
+                                "remaining_seconds": max(1, int(cooldown_sec - elapsed_locked)),
+                                "cooldown_seconds": cooldown_sec,
                             }
 
-                    cand_row = rows_by_id[candidate_id]
-                    if cand_row and (cand_row["cxp"] or 0) >= 1:
-                        locked_target = dict(cand_row)
-                        thief_old_cxp = (thief_row["cxp"] or 0) if thief_row else 0
-                        break
+                    thief_old_cxp = int((thief_row["cxp"] or 0) if thief_row else 0)
+                    if thief_old_cxp < target_fee_cxp:
+                        return {
+                            "ok": False,
+                            "reason": "insufficient_fee_cxp",
+                            "required_cxp": target_fee_cxp,
+                            "current_cxp": thief_old_cxp,
+                        }
+
+                    cand_row = users_by_id[cand_id]
+                    if not cand_row or int(cand_row["cxp"] or 0) < 1:
+                        return {"ok": False, "reason": "target_broke"}
+                    locked_target = dict(cand_row)
+                else:
+                    for _ in range(3):
+                        candidate_id = await conn.fetchval(
+                            """
+                            SELECT u.user_id
+                            FROM users u
+                            LEFT JOIN channel_links cl ON u.user_id = cl.channel_id
+                            WHERE u.user_id != $1
+                              AND u.user_id > 0
+                              AND u.user_id NOT IN (777000, 136817688, 1087968824)
+                              AND cl.channel_id IS NULL
+                              AND u.cxp >= 1
+                            ORDER BY RANDOM()
+                            LIMIT 1
+                            """,
+                            thief_id,
+                        )
+                        if candidate_id is None:
+                            return {"ok": False, "reason": "no_valid_target"}
+
+                        await conn.execute(
+                            "INSERT INTO steal_user_state (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+                            int(candidate_id),
+                        )
+                        users_by_id = {}
+                        steal_by_id = {}
+                        for uid in sorted({int(thief_id), int(candidate_id)}):
+                            users_by_id[uid] = await conn.fetchrow(
+                                "SELECT * FROM users WHERE user_id = $1 FOR UPDATE", uid
+                            )
+                            steal_by_id[uid] = await conn.fetchrow(
+                                "SELECT * FROM steal_user_state WHERE user_id = $1 FOR UPDATE", uid
+                            )
+
+                        thief_row = users_by_id[int(thief_id)]
+                        thief_st = steal_by_id[int(thief_id)]
+                        cd_lvl = min(6, max(0, int((thief_st["cooldown_level"] if thief_st else 0) or 0)))
+                        cooldown_sec = (60 - 5 * cd_lvl) * 60
+
+                        if thief_row and thief_row["last_steal_time"] is not None:
+                            elapsed_locked = await conn.fetchval(
+                                "SELECT EXTRACT(EPOCH FROM (LOCALTIMESTAMP - $1::timestamp))",
+                                thief_row["last_steal_time"],
+                            )
+                            if elapsed_locked is not None and elapsed_locked < cooldown_sec:
+                                return {
+                                    "ok": False,
+                                    "reason": "cooldown",
+                                    "remaining_seconds": max(1, int(cooldown_sec - elapsed_locked)),
+                                    "cooldown_seconds": cooldown_sec,
+                                }
+
+                        cand_row = users_by_id[int(candidate_id)]
+                        if cand_row and int(cand_row["cxp"] or 0) >= 1:
+                            locked_target = dict(cand_row)
+                            thief_old_cxp = int((thief_row["cxp"] or 0) if thief_row else 0)
+                            break
 
                 if not locked_target:
                     return {"ok": False, "reason": "no_valid_target"}
 
-                if shielded:
-                    await conn.execute(
-                        "UPDATE users SET last_steal_time = LOCALTIMESTAMP WHERE user_id = $1",
+                target_id = int(locked_target["user_id"])
+                thief_st = steal_by_id[int(thief_id)]
+                target_st = steal_by_id[target_id]
+
+                max_lvl = min(10, max(0, int((thief_st["max_steal_level"] if thief_st else max_lvl_pre) or 0)))
+                min_lvl = min(5, max(0, int((thief_st["min_steal_level"] if thief_st else min_lvl_pre) or 0)))
+                max_steal = 100 + 10 * max_lvl
+                min_steal = 25 + 5 * min_lvl
+                desired_amount = _rnd.randint(min_steal, max(min_steal, max_steal))
+
+                fee_paid = 0
+                thief_cxp_after_fee = thief_old_cxp
+                if is_targeted and target_fee_cxp > 0:
+                    fee_paid = int(target_fee_cxp)
+                    _, thief_cxp_after_fee = await self._adjust_cxp_in_tx(
+                        conn,
                         thief_id,
+                        -fee_paid,
+                        utc_date,
+                        category="steal",
+                        sub_type="target_fee",
+                        counterparty_id=target_id,
+                        metadata={"fee_cxp": fee_paid},
+                    )
+
+                await conn.execute(
+                    "UPDATE users SET last_steal_time = LOCALTIMESTAMP WHERE user_id = $1",
+                    thief_id,
+                )
+                targeted_inc = 1 if is_targeted else 0
+
+                target_traps = int((target_st["traps"] or 0) if target_st else 0)
+                target_shields = int((target_st["single_shields"] or 0) if target_st else 0)
+                half_until = target_st["half_shield_until"] if target_st else None
+                if half_until is not None and half_until.tzinfo is None:
+                    half_until = half_until.replace(tzinfo=timezone.utc)
+                half_active = bool(half_until and half_until > now_utc)
+
+                # 1. Single-Use Reversal Trap
+                if target_traps > 0:
+                    reversed_amount = min(desired_amount, max(0, int(thief_cxp_after_fee)))
+                    await conn.execute(
+                        """
+                        UPDATE steal_user_state
+                        SET traps = GREATEST(0, traps - 1),
+                            traps_triggered = traps_triggered + 1,
+                            trap_reversed_cxp = trap_reversed_cxp + $2,
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE user_id = $1
+                        """,
+                        target_id,
+                        reversed_amount,
+                    )
+                    await conn.execute(
+                        """
+                        UPDATE steal_user_state
+                        SET steals_failed = steals_failed + 1,
+                            targeted_steals = targeted_steals + $2,
+                            total_lost_to_thieves_cxp = total_lost_to_thieves_cxp + $3,
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE user_id = $1
+                        """,
+                        thief_id,
+                        targeted_inc,
+                        reversed_amount,
+                    )
+                    if reversed_amount > 0:
+                        _, thief_new_cxp = await self._adjust_cxp_in_tx(
+                            conn,
+                            thief_id,
+                            -reversed_amount,
+                            utc_date,
+                            category="steal",
+                            sub_type="trapped_loss",
+                            counterparty_id=target_id,
+                            metadata={"desired_amount": desired_amount, "targeted": is_targeted},
+                        )
+                        target_old_cxp, target_new_cxp = await self._adjust_cxp_in_tx(
+                            conn,
+                            target_id,
+                            reversed_amount,
+                            utc_date,
+                            category="steal",
+                            sub_type="trap_reversal",
+                            counterparty_id=thief_id,
+                            metadata={"desired_amount": desired_amount, "targeted": is_targeted},
+                        )
+                    else:
+                        thief_new_cxp = thief_cxp_after_fee
+                        target_old_cxp = int(locked_target["cxp"] or 0)
+                        target_new_cxp = target_old_cxp
+                        await self._record_cxp_history_in_tx(
+                            conn,
+                            user_id=thief_id,
+                            delta_cxp=0,
+                            balance_after=thief_new_cxp,
+                            category="steal",
+                            sub_type="trapped_loss",
+                            counterparty_id=target_id,
+                        )
+                        await self._record_cxp_history_in_tx(
+                            conn,
+                            user_id=target_id,
+                            delta_cxp=0,
+                            balance_after=target_new_cxp,
+                            category="steal",
+                            sub_type="trap_reversal",
+                            counterparty_id=thief_id,
+                        )
+                    return {
+                        "ok": True,
+                        "outcome": "trapped",
+                        "trapped": True,
+                        "shielded": False,
+                        "half_shielded": False,
+                        "targeted": is_targeted,
+                        "fee_paid_cxp": fee_paid,
+                        "reversed_amount": reversed_amount,
+                        "stolen_amount": 0,
+                        "desired_amount": desired_amount,
+                        "min_steal": min_steal,
+                        "max_steal": max_steal,
+                        "cooldown_seconds": cooldown_sec,
+                        "target": locked_target,
+                        "target_old_cxp": target_old_cxp,
+                        "target_new_cxp": target_new_cxp,
+                        "thief_old_cxp": thief_old_cxp,
+                        "thief_new_cxp": thief_new_cxp,
+                    }
+
+                # 2. Single-Use Aegis Shield (100% block)
+                if target_shields > 0:
+                    await conn.execute(
+                        """
+                        UPDATE steal_user_state
+                        SET single_shields = GREATEST(0, single_shields - 1),
+                            shields_triggered = shields_triggered + 1,
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE user_id = $1
+                        """,
+                        target_id,
+                    )
+                    await conn.execute(
+                        """
+                        UPDATE steal_user_state
+                        SET steals_failed = steals_failed + 1,
+                            targeted_steals = targeted_steals + $2,
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE user_id = $1
+                        """,
+                        thief_id,
+                        targeted_inc,
                     )
                     await self._record_cxp_history_in_tx(
                         conn,
                         user_id=thief_id,
                         delta_cxp=0,
-                        balance_after=thief_old_cxp,
+                        balance_after=thief_cxp_after_fee,
                         category="steal",
                         sub_type="blocked",
-                        counterparty_id=locked_target["user_id"],
+                        counterparty_id=target_id,
                     )
                     await self._record_cxp_history_in_tx(
                         conn,
-                        user_id=locked_target["user_id"],
+                        user_id=target_id,
                         delta_cxp=0,
-                        balance_after=locked_target["cxp"] or 0,
+                        balance_after=int(locked_target["cxp"] or 0),
                         category="steal",
                         sub_type="defended",
                         counterparty_id=thief_id,
                     )
                     return {
                         "ok": True,
+                        "outcome": "shielded",
+                        "trapped": False,
                         "shielded": True,
+                        "half_shielded": False,
+                        "targeted": is_targeted,
+                        "fee_paid_cxp": fee_paid,
+                        "reversed_amount": 0,
+                        "stolen_amount": 0,
+                        "desired_amount": desired_amount,
+                        "min_steal": min_steal,
+                        "max_steal": max_steal,
+                        "cooldown_seconds": cooldown_sec,
                         "target": locked_target,
+                        "target_old_cxp": int(locked_target["cxp"] or 0),
+                        "target_new_cxp": int(locked_target["cxp"] or 0),
+                        "thief_old_cxp": thief_old_cxp,
+                        "thief_new_cxp": thief_cxp_after_fee,
                     }
 
-                target_id = locked_target["user_id"]
-                target_available = locked_target["cxp"] or 0
-                actual_stolen = min(desired_amount, target_available)
+                # 3. Multi-Use Timed 50% Dampener Shield OR 4. Undefended
+                if half_active:
+                    effective_desired = max(1, desired_amount // 2)
+                    protected_amount = desired_amount - effective_desired
+                else:
+                    effective_desired = desired_amount
+                    protected_amount = 0
+
+                target_available = int(locked_target["cxp"] or 0)
+                actual_stolen = min(effective_desired, target_available)
+
+                await conn.execute(
+                    """
+                    UPDATE steal_user_state
+                    SET half_shields_triggered = half_shields_triggered + $2,
+                        total_lost_to_thieves_cxp = total_lost_to_thieves_cxp + $3,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE user_id = $1
+                    """,
+                    target_id,
+                    1 if half_active else 0,
+                    actual_stolen,
+                )
+                await conn.execute(
+                    """
+                    UPDATE steal_user_state
+                    SET steals_succeeded = steals_succeeded + 1,
+                        targeted_steals = targeted_steals + $2,
+                        total_stolen_cxp = total_stolen_cxp + $3,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE user_id = $1
+                    """,
+                    thief_id,
+                    targeted_inc,
+                    actual_stolen,
+                )
 
                 target_old_cxp, target_new_cxp = await self._adjust_cxp_in_tx(
                     conn,
@@ -1674,7 +2982,12 @@ class Database:
                     category="steal",
                     sub_type="robbed",
                     counterparty_id=thief_id,
-                    metadata={"capped": actual_stolen < desired_amount},
+                    metadata={
+                        "capped": actual_stolen < effective_desired,
+                        "half_shielded": half_active,
+                        "protected_amount": protected_amount,
+                        "targeted": is_targeted,
+                    },
                 )
                 _, thief_new_cxp = await self._adjust_cxp_in_tx(
                     conn,
@@ -1686,20 +2999,31 @@ class Database:
                     counterparty_id=target_id,
                     metadata={
                         "desired_amount": desired_amount,
-                        "capped": actual_stolen < desired_amount,
+                        "effective_desired": effective_desired,
+                        "half_shielded": half_active,
+                        "protected_amount": protected_amount,
+                        "capped": actual_stolen < effective_desired,
+                        "targeted": is_targeted,
                     },
-                )
-                await conn.execute(
-                    "UPDATE users SET last_steal_time = LOCALTIMESTAMP WHERE user_id = $1",
-                    thief_id,
                 )
 
                 return {
                     "ok": True,
+                    "outcome": "half_shielded" if half_active else "stolen",
+                    "trapped": False,
                     "shielded": False,
+                    "half_shielded": half_active,
+                    "protected_amount": protected_amount,
+                    "targeted": is_targeted,
+                    "fee_paid_cxp": fee_paid,
+                    "reversed_amount": 0,
                     "stolen_amount": actual_stolen,
                     "desired_amount": desired_amount,
-                    "capped": actual_stolen < desired_amount,
+                    "effective_desired": effective_desired,
+                    "capped": actual_stolen < effective_desired,
+                    "min_steal": min_steal,
+                    "max_steal": max_steal,
+                    "cooldown_seconds": cooldown_sec,
                     "target": locked_target,
                     "target_old_cxp": target_old_cxp,
                     "target_new_cxp": target_new_cxp,
@@ -2728,6 +4052,7 @@ class Database:
                 c["hue_a"],
                 c["hue_b"],
                 c["flavor_text"],
+                int(c.get("series", 1 if c["card_number"] <= 128 else 2)),
             )
             for c in ALL_CARDS_LIST
         ]
@@ -2736,9 +4061,9 @@ class Database:
             INSERT INTO triad_cards_catalog (
                 card_key, card_number, name, theme, rarity,
                 edge_top, edge_right, edge_bottom, edge_left,
-                stat_sum, symmetry_type, glyph, hue_a, hue_b, flavor_text
+                stat_sum, symmetry_type, glyph, hue_a, hue_b, flavor_text, series
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
             ON CONFLICT (card_key) DO UPDATE SET
                 card_number = EXCLUDED.card_number,
                 name = EXCLUDED.name,
@@ -2753,7 +4078,8 @@ class Database:
                 glyph = EXCLUDED.glyph,
                 hue_a = EXCLUDED.hue_a,
                 hue_b = EXCLUDED.hue_b,
-                flavor_text = EXCLUDED.flavor_text
+                flavor_text = EXCLUDED.flavor_text,
+                series = EXCLUDED.series
             """,
             records,
         )
@@ -3138,6 +4464,14 @@ class Database:
                 await conn.execute(
                     "DELETE FROM triad_user_cards WHERE id = $1", card_instance_id
                 )
+                await conn.execute(
+                    """
+                    UPDATE triad_user_stats
+                    SET cards_scrapped = cards_scrapped + 1, updated_at = CURRENT_TIMESTAMP
+                    WHERE user_id = $1
+                    """,
+                    user_id,
+                )
                 deck_ids = await self._repair_user_deck_in_tx(conn, user_id)
                 _, new_cxp = await self._adjust_cxp_in_tx(
                     conn,
@@ -3234,6 +4568,14 @@ class Database:
                     bonus_card["card_key"],
                     _rnd.random() < 0.15,
                 )
+                await conn.execute(
+                    """
+                    UPDATE triad_user_stats
+                    SET cards_fused = cards_fused + 1, updated_at = CURRENT_TIMESTAMP
+                    WHERE user_id = $1
+                    """,
+                    user_id,
+                )
 
                 deck_ids = await self._repair_user_deck_in_tx(conn, user_id)
                 return {
@@ -3243,22 +4585,285 @@ class Database:
                     "deck_card_ids": deck_ids,
                 }
 
+    async def buy_or_equip_triad_cosmetic(
+        self, user_id: int, kind: str, item_key: str
+    ) -> dict:
+        """Purchase (if not yet unlocked) and equip a Symm Triad Board Skin or Deck Color."""
+        if not self.pool:
+            return {"ok": False, "reason": "db_unavailable"}
+
+        from triad_catalog import TRIAD_BOARD_SKIN_BY_KEY, TRIAD_DECK_COLOR_BY_KEY
+
+        if kind == "board":
+            catalog_item = TRIAD_BOARD_SKIN_BY_KEY.get(item_key)
+            equip_col = "equipped_board_skin"
+            unlock_col = "unlocked_board_skins"
+            default_key = "obsidian_nexus"
+        elif kind == "deck":
+            catalog_item = TRIAD_DECK_COLOR_BY_KEY.get(item_key)
+            equip_col = "equipped_deck_color"
+            unlock_col = "unlocked_deck_colors"
+            default_key = "cyber_cyan"
+        else:
+            return {"ok": False, "reason": "invalid_cosmetic_kind"}
+
+        if not catalog_item:
+            return {"ok": False, "reason": "invalid_cosmetic_key"}
+
+        cost = int(catalog_item.get("cost") or 0)
+        utc_date = datetime.now(timezone.utc).date()
+
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                u_row = await conn.fetchrow(
+                    "SELECT cxp FROM users WHERE user_id = $1 FOR UPDATE", user_id
+                )
+                cur_cxp = int((u_row["cxp"] or 0) if u_row else 0)
+                st_row = await conn.fetchrow(
+                    "SELECT * FROM triad_user_stats WHERE user_id = $1 FOR UPDATE",
+                    user_id,
+                )
+                if not st_row:
+                    return {"ok": False, "reason": "user_not_initialized"}
+
+                unlocked = list(st_row[unlock_col] or [default_key])
+                if default_key not in unlocked:
+                    unlocked.insert(0, default_key)
+
+                purchased = False
+                new_cxp = cur_cxp
+                if item_key not in unlocked:
+                    if cost > 0 and cur_cxp < cost:
+                        return {
+                            "ok": False,
+                            "reason": "insufficient_cxp",
+                            "current_cxp": cur_cxp,
+                            "required_cxp": cost,
+                        }
+                    if cost > 0:
+                        _, new_cxp = await self._adjust_cxp_in_tx(
+                            conn,
+                            user_id,
+                            -cost,
+                            utc_date,
+                            category="triad",
+                            sub_type="cosmetic_purchase",
+                            metadata={
+                                "kind": kind,
+                                "item_key": item_key,
+                                "name": catalog_item["name"],
+                                "cost_cxp": cost,
+                            },
+                        )
+                    unlocked.append(item_key)
+                    purchased = True
+
+                st_after = await conn.fetchrow(
+                    f"""
+                    UPDATE triad_user_stats
+                    SET {equip_col} = $2,
+                        {unlock_col} = $3::text[],
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE user_id = $1
+                    RETURNING *
+                    """,
+                    user_id,
+                    item_key,
+                    unlocked,
+                )
+                return {
+                    "ok": True,
+                    "purchased": purchased,
+                    "kind": kind,
+                    "item_key": item_key,
+                    "cost_cxp": cost if purchased else 0,
+                    "new_cxp": new_cxp,
+                    "stats": dict(st_after),
+                }
+
+    async def get_triad_story_state(self, user_id: int) -> list[dict]:
+        """Return all 6 Symm Triad Story Campaign chapters hydrated with user progress & unlock states."""
+        from triad_catalog import CARDS_BY_KEY, STORY_STAGES_ORDERED, TRIAD_STORY_CHAPTERS
+
+        prog_map: dict[str, dict] = {}
+        claim_map: dict[int, dict] = {}
+        if self.pool:
+            async with self.pool.acquire() as conn:
+                p_rows = await conn.fetch(
+                    """
+                    SELECT stage_key, wins, attempts, first_cleared_at
+                    FROM triad_story_progress
+                    WHERE user_id = $1
+                    """,
+                    user_id,
+                )
+                prog_map = {r["stage_key"]: dict(r) for r in p_rows}
+                c_rows = await conn.fetch(
+                    """
+                    SELECT chapter_num, play_bonus_claimed, clear_bonus_claimed
+                    FROM triad_story_chapter_claims
+                    WHERE user_id = $1
+                    """,
+                    user_id,
+                )
+                claim_map = {int(r["chapter_num"]): dict(r) for r in c_rows}
+
+        unlocked_stages: dict[str, bool] = {}
+        for idx, st_def in enumerate(STORY_STAGES_ORDERED):
+            sk = st_def["stage_key"]
+            if idx == 0:
+                unlocked_stages[sk] = True
+            else:
+                prev_sk = STORY_STAGES_ORDERED[idx - 1]["stage_key"]
+                prev_wins = int((prog_map.get(prev_sk) or {}).get("wins") or 0)
+                unlocked_stages[sk] = prev_wins >= 1
+
+        def _hydrate_bonus_card(tup: tuple[str, bool] | None) -> dict | None:
+            if not tup:
+                return None
+            ck, is_foil = tup
+            cat = CARDS_BY_KEY.get(ck) or {}
+            return {
+                "card_key": ck,
+                "is_foil": bool(is_foil),
+                "name": cat.get("name", ck),
+                "rarity": int(cat.get("rarity") or 1),
+                "glyph": cat.get("glyph", "🃏"),
+            }
+
+        chapters_out: list[dict] = []
+        for ch in TRIAD_STORY_CHAPTERS:
+            c_num = int(ch["chapter_num"])
+            cl = claim_map.get(c_num) or {}
+            stages_out: list[dict] = []
+            for st in ch["stages"]:
+                sk = st["stage_key"]
+                pr = prog_map.get(sk) or {}
+                wins = int(pr.get("wins") or 0)
+                attempts = int(pr.get("attempts") or 0)
+                stages_out.append(
+                    {
+                        "stage_key": sk,
+                        "chapter_num": c_num,
+                        "stage_num": int(st["stage_num"]),
+                        "title": st["title"],
+                        "opponent_name": st["opponent_name"],
+                        "avatar": st["avatar"],
+                        "is_boss": bool(st.get("is_boss")),
+                        "anomaly": st["anomaly"],
+                        "ai_difficulty": st["ai_difficulty"],
+                        "intro": st["intro"],
+                        "deck": list(st["deck"]),
+                        "foil_indices": list(st.get("foil_indices") or []),
+                        "first_clear_cxp": int(st["first_clear_cxp"]),
+                        "replay_cxp": int(st["replay_cxp"]),
+                        "first_clear_card": _hydrate_bonus_card(st.get("first_clear_card")),
+                        "unlocked": bool(unlocked_stages.get(sk, False)),
+                        "wins": wins,
+                        "attempts": attempts,
+                        "cleared": wins >= 1,
+                    }
+                )
+            chapters_out.append(
+                {
+                    "chapter_num": c_num,
+                    "key": ch["key"],
+                    "title": ch["title"],
+                    "badge": ch["badge"],
+                    "subtitle": ch["subtitle"],
+                    "description": ch["description"],
+                    "clear_bonus_cxp": int(ch["clear_bonus_cxp"]),
+                    "play_bonus_cards": [
+                        _hydrate_bonus_card(t) for t in (ch.get("play_bonus_cards") or [])
+                    ],
+                    "clear_bonus_cards": [
+                        _hydrate_bonus_card(t) for t in (ch.get("clear_bonus_cards") or [])
+                    ],
+                    "play_bonus_claimed": bool(cl.get("play_bonus_claimed", False)),
+                    "clear_bonus_claimed": bool(cl.get("clear_bonus_claimed", False)),
+                    "unlocked": bool(stages_out[0]["unlocked"]) if stages_out else False,
+                    "completed": all(s["cleared"] for s in stages_out),
+                    "cleared_count": sum(1 for s in stages_out if s["cleared"]),
+                    "total_stages": len(stages_out),
+                    "stages": stages_out,
+                }
+            )
+        return chapters_out
+
+    async def _validate_and_hydrate_selected_hand_in_tx(
+        self, conn, user_id: int, card_instance_ids: list[int] | None
+    ) -> tuple[list[dict] | None, dict, str | None]:
+        """
+        Validate that `card_instance_ids` contains 5 distinct cards owned by `user_id`
+        (explicitly selected for this match — never falling back to a preselected deck!),
+        returning `(hydrated_hand, user_cosmetics, error_reason)`.
+        """
+        from triad_engine import hydrate_hand_card
+
+        await self._repair_user_deck_in_tx(conn, user_id)
+        if not card_instance_ids or len(card_instance_ids) != 5:
+            return None, {}, "must_select_5_cards"
+        clean_ids = [int(x) for x in card_instance_ids]
+        if len(set(clean_ids)) != 5:
+            return None, {}, "must_select_5_cards"
+
+        c_rows = await conn.fetch(
+            """
+            SELECT id, card_key, is_foil
+            FROM triad_user_cards
+            WHERE owner_user_id = $1 AND id = ANY($2::bigint[])
+            """,
+            user_id,
+            clean_ids,
+        )
+        by_id = {int(r["id"]): r for r in c_rows}
+        if len(by_id) != 5:
+            return None, {}, "cards_not_owned"
+
+        hand = [
+            hydrate_hand_card(cid, by_id[cid]["card_key"], by_id[cid]["is_foil"])
+            for cid in clean_ids
+        ]
+        st_row = await conn.fetchrow(
+            """
+            SELECT equipped_board_skin, equipped_deck_color
+            FROM triad_user_stats
+            WHERE user_id = $1
+            """,
+            user_id,
+        )
+        cosmetics = {
+            "board_skin": (st_row["equipped_board_skin"] if st_row and st_row["equipped_board_skin"] else "obsidian_nexus"),
+            "deck_color": (st_row["equipped_deck_color"] if st_row and st_row["equipped_deck_color"] else "cyber_cyan"),
+        }
+        return hand, cosmetics, None
+
     async def create_triad_match(
         self,
         *,
         challenger_id: int,
         challenger_name: str,
+        card_instance_ids: list[int] | None = None,
         mode: str = "pvp",
         npc_difficulty: str | None = None,
+        anomaly: str | None = None,
+        story_stage_key: str | None = None,
         target_opponent_id: int | None = None,
     ) -> dict:
         if not self.pool:
             return {"ok": False, "reason": "db_unavailable"}
 
+        from triad_catalog import (
+            CARDS_BY_KEY,
+            STORY_CHAPTER_BY_NUM,
+            STORY_STAGE_BY_KEY,
+            STORY_STAGES_ORDERED,
+        )
         from triad_engine import (
+            ANOMALY_DEFINITIONS,
             build_npc_hand,
+            build_story_hand,
             create_initial_match_state,
-            hydrate_hand_card,
             roll_board_anomaly,
         )
 
@@ -3281,28 +4886,176 @@ class Database:
                         "status": existing["status"],
                     }
 
-                deck_ids = await self._repair_user_deck_in_tx(conn, challenger_id)
-                c_rows = await conn.fetch(
-                    "SELECT id, card_key, is_foil FROM triad_user_cards WHERE owner_user_id = $1 AND id = ANY($2::bigint[])",
-                    challenger_id,
-                    deck_ids,
+                hand_a, cos_a, err = await self._validate_and_hydrate_selected_hand_in_tx(
+                    conn, challenger_id, card_instance_ids
                 )
-                by_id = {int(r["id"]): r for r in c_rows}
-                hand_a = [
-                    hydrate_hand_card(cid, by_id[cid]["card_key"], by_id[cid]["is_foil"])
-                    for cid in deck_ids
-                    if cid in by_id
-                ]
-                if len(hand_a) != 5:
-                    return {"ok": False, "reason": "invalid_deck"}
+                if err or not hand_a:
+                    return {"ok": False, "reason": err or "must_select_5_cards"}
 
-                anomaly = roll_board_anomaly()
                 now_utc = datetime.now(timezone.utc)
+
+                if mode == "story":
+                    stage = STORY_STAGE_BY_KEY.get((story_stage_key or "").strip())
+                    if not stage:
+                        return {"ok": False, "reason": "invalid_story_stage"}
+                    st_idx = next(
+                        (
+                            i
+                            for i, s in enumerate(STORY_STAGES_ORDERED)
+                            if s["stage_key"] == stage["stage_key"]
+                        ),
+                        0,
+                    )
+                    if st_idx > 0:
+                        prev_key = STORY_STAGES_ORDERED[st_idx - 1]["stage_key"]
+                        prev_wins = await conn.fetchval(
+                            """
+                            SELECT wins FROM triad_story_progress
+                            WHERE user_id = $1 AND stage_key = $2
+                            """,
+                            challenger_id,
+                            prev_key,
+                        )
+                        if int(prev_wins or 0) < 1:
+                            return {"ok": False, "reason": "story_stage_locked"}
+
+                    ch_num = int(stage["chapter_num"])
+                    chapter = STORY_CHAPTER_BY_NUM[ch_num]
+                    await conn.execute(
+                        """
+                        INSERT INTO triad_story_chapter_claims (user_id, chapter_num)
+                        VALUES ($1, $2)
+                        ON CONFLICT (user_id, chapter_num) DO NOTHING
+                        """,
+                        challenger_id,
+                        ch_num,
+                    )
+                    claim_row = await conn.fetchrow(
+                        """
+                        SELECT play_bonus_claimed FROM triad_story_chapter_claims
+                        WHERE user_id = $1 AND chapter_num = $2
+                        FOR UPDATE
+                        """,
+                        challenger_id,
+                        ch_num,
+                    )
+                    chapter_play_bonus_cards: list[dict] = []
+                    if claim_row and not claim_row["play_bonus_claimed"]:
+                        for ck, is_foil in chapter.get("play_bonus_cards") or []:
+                            ins = await conn.fetchrow(
+                                """
+                                INSERT INTO triad_user_cards (owner_user_id, card_key, is_foil, acquired_via)
+                                VALUES ($1, $2, $3, $4)
+                                RETURNING id AS instance_id, card_key, is_foil, acquired_via, stolen_count, created_at
+                                """,
+                                challenger_id,
+                                ck,
+                                bool(is_foil),
+                                f"story_ch{ch_num}_play",
+                            )
+                            cat = CARDS_BY_KEY.get(ck) or {}
+                            d = dict(ins)
+                            d["name"] = cat.get("name", ck)
+                            d["rarity"] = int(cat.get("rarity") or 1)
+                            d["glyph"] = cat.get("glyph", "🃏")
+                            chapter_play_bonus_cards.append(d)
+                        await conn.execute(
+                            """
+                            UPDATE triad_story_chapter_claims
+                            SET play_bonus_claimed = TRUE, updated_at = CURRENT_TIMESTAMP
+                            WHERE user_id = $1 AND chapter_num = $2
+                            """,
+                            challenger_id,
+                            ch_num,
+                        )
+
+                    prog_row = await conn.fetchrow(
+                        """
+                        INSERT INTO triad_story_progress (user_id, stage_key, chapter_num, stage_num, attempts)
+                        VALUES ($1, $2, $3, $4, 1)
+                        ON CONFLICT (user_id, stage_key) DO UPDATE SET
+                            attempts = triad_story_progress.attempts + 1,
+                            last_played_at = CURRENT_TIMESTAMP
+                        RETURNING wins, attempts
+                        """,
+                        challenger_id,
+                        stage["stage_key"],
+                        ch_num,
+                        int(stage["stage_num"]),
+                    )
+
+                    hand_b = build_story_hand(stage["stage_key"])
+                    chosen_anomaly = stage["anomaly"]
+                    diff = stage["ai_difficulty"]
+                    cosmetics = {
+                        "A": cos_a,
+                        "B": {
+                            "board_skin": "obsidian_nexus",
+                            "deck_color": "boss_crimson" if stage.get("is_boss") else "cyber_cyan",
+                        },
+                    }
+                    story_meta = {
+                        "stage_key": stage["stage_key"],
+                        "chapter_num": ch_num,
+                        "chapter_title": chapter["title"],
+                        "stage_num": int(stage["stage_num"]),
+                        "title": stage["title"],
+                        "opponent_name": stage["opponent_name"],
+                        "avatar": stage["avatar"],
+                        "is_boss": bool(stage.get("is_boss")),
+                        "intro": stage["intro"],
+                        "first_clear_cxp": int(stage["first_clear_cxp"]),
+                        "replay_cxp": int(stage["replay_cxp"]),
+                        "was_already_cleared": int(prog_row["wins"] or 0) >= 1,
+                        "chapter_play_bonus_cards": chapter_play_bonus_cards,
+                    }
+                    init_state = create_initial_match_state(
+                        hand_a,
+                        hand_b,
+                        anomaly=chosen_anomaly,
+                        cosmetics=cosmetics,
+                        story_meta=story_meta,
+                    )
+                    m_row = await conn.fetchrow(
+                        """
+                        INSERT INTO triad_matches (
+                            mode, npc_difficulty, story_stage_key, challenger_id, challenger_name,
+                            opponent_id, opponent_name, status, anomaly, match_state, turn_deadline_at
+                        )
+                        VALUES ('story', $1, $2, $3, $4, 0, $5, 'active', $6, $7::jsonb, $8)
+                        RETURNING *
+                        """,
+                        diff,
+                        stage["stage_key"],
+                        challenger_id,
+                        challenger_name[:255],
+                        stage["opponent_name"][:255],
+                        chosen_anomaly,
+                        json.dumps(init_state, default=str),
+                        now_utc + timedelta(seconds=45),
+                    )
+                    return {
+                        "ok": True,
+                        "match": dict(m_row),
+                        "chapter_play_bonus_cards": chapter_play_bonus_cards,
+                    }
+
+                chosen_anomaly = (
+                    anomaly
+                    if (anomaly and anomaly in ANOMALY_DEFINITIONS)
+                    else roll_board_anomaly()
+                )
 
                 if mode == "practice":
                     diff = npc_difficulty if npc_difficulty in ("casual", "tactician", "architect") else "tactician"
                     hand_b = build_npc_hand(diff)
-                    init_state = create_initial_match_state(hand_a, hand_b, anomaly=anomaly)
+                    cosmetics = {
+                        "A": cos_a,
+                        "B": {"board_skin": "obsidian_nexus", "deck_color": "cyber_cyan"},
+                    }
+                    init_state = create_initial_match_state(
+                        hand_a, hand_b, anomaly=chosen_anomaly, cosmetics=cosmetics
+                    )
                     npc_names = {
                         "casual": "City Cadet Bot",
                         "tactician": "Harmonic Tactician Bot",
@@ -3321,7 +5074,7 @@ class Database:
                         challenger_id,
                         challenger_name[:255],
                         npc_names[diff],
-                        anomaly,
+                        chosen_anomaly,
                         json.dumps(init_state),
                         now_utc + timedelta(seconds=45),
                     )
@@ -3329,8 +5082,11 @@ class Database:
 
                 # PvP Open Invite / Direct Challenge
                 lobby_state = {
-                    "anomaly": anomaly,
+                    "anomaly": chosen_anomaly,
+                    "best_of": 3,
                     "challenger_hand": hand_a,
+                    "challenger_card_ids": [int(c["instance_id"]) for c in hand_a],
+                    "challenger_cosmetics": cos_a,
                 }
                 m_row = await conn.fetchrow(
                     """
@@ -3344,7 +5100,7 @@ class Database:
                     challenger_id,
                     challenger_name[:255],
                     target_opponent_id,
-                    anomaly,
+                    chosen_anomaly,
                     json.dumps(lobby_state),
                 )
                 return {"ok": True, "match": dict(m_row)}
@@ -3391,12 +5147,16 @@ class Database:
                 return {"ok": True, "match": dict(row)}
 
     async def join_triad_match(
-        self, match_id: int, opponent_id: int, opponent_name: str
+        self,
+        match_id: int,
+        opponent_id: int,
+        opponent_name: str,
+        card_instance_ids: list[int] | None = None,
     ) -> dict:
         if not self.pool:
             return {"ok": False, "reason": "db_unavailable"}
 
-        from triad_engine import create_initial_match_state, hydrate_hand_card
+        from triad_engine import create_initial_match_state
 
         async with self.pool.acquire() as conn:
             async with conn.transaction():
@@ -3430,6 +5190,12 @@ class Database:
                         "match_id": int(existing_other),
                     }
 
+                hand_b, cos_b, err_b = await self._validate_and_hydrate_selected_hand_in_tx(
+                    conn, int(opponent_id), card_instance_ids
+                )
+                if err_b or not hand_b:
+                    return {"ok": False, "reason": err_b or "must_select_5_cards"}
+
                 # Cancel any stale open invite the joining player had open
                 await conn.execute(
                     """
@@ -3441,27 +5207,27 @@ class Database:
                     match_id,
                 )
 
-                # Re-verify challenger's 5 cards & load opponent's 5 cards
-                c_deck = await self._repair_user_deck_in_tx(conn, int(row["challenger_id"]))
-                o_deck = await self._repair_user_deck_in_tx(conn, int(opponent_id))
-
-                c_rows = await conn.fetch(
-                    "SELECT id, card_key, is_foil FROM triad_user_cards WHERE owner_user_id = $1 AND id = ANY($2::bigint[])",
-                    int(row["challenger_id"]),
-                    c_deck,
+                lobby_state = (
+                    json.loads(row["match_state"])
+                    if isinstance(row["match_state"], str)
+                    else dict(row["match_state"] or {})
                 )
-                o_rows = await conn.fetch(
-                    "SELECT id, card_key, is_foil FROM triad_user_cards WHERE owner_user_id = $1 AND id = ANY($2::bigint[])",
-                    int(opponent_id),
-                    o_deck,
+                c_ids = lobby_state.get("challenger_card_ids") or [
+                    int(c["instance_id"])
+                    for c in (lobby_state.get("challenger_hand") or [])
+                ]
+                hand_a, cos_a, err_a = await self._validate_and_hydrate_selected_hand_in_tx(
+                    conn, int(row["challenger_id"]), c_ids
                 )
-                c_map = {int(r["id"]): r for r in c_rows}
-                o_map = {int(r["id"]): r for r in o_rows}
-                hand_a = [hydrate_hand_card(cid, c_map[cid]["card_key"], c_map[cid]["is_foil"]) for cid in c_deck if cid in c_map]
-                hand_b = [hydrate_hand_card(cid, o_map[cid]["card_key"], o_map[cid]["is_foil"]) for cid in o_deck if cid in o_map]
+                if err_a or not hand_a:
+                    return {"ok": False, "reason": "challenger_hand_invalid"}
 
+                cosmetics = {
+                    "A": lobby_state.get("challenger_cosmetics") or cos_a,
+                    "B": cos_b,
+                }
                 init_state = create_initial_match_state(
-                    hand_a, hand_b, anomaly=row["anomaly"]
+                    hand_a, hand_b, anomaly=row["anomaly"], cosmetics=cosmetics
                 )
                 deadline = datetime.now(timezone.utc) + timedelta(seconds=45)
                 updated = await conn.fetchrow(
@@ -3644,6 +5410,8 @@ class Database:
                         "is_draw": False,
                         "forfeited_by": forfeit_side,
                         "final_scores": final_scores,
+                        "round_wins": raw_state.get("round_wins") or {"A": 0, "B": 0},
+                        "series_points": raw_state.get("series_points") or {"A": 0, "B": 0},
                     }
 
                 is_draw = winner_side is None
@@ -3670,8 +5438,197 @@ class Database:
                 stolen_instance_id: int | None = None
                 stolen_card_key: str | None = None
                 stolen_card_obj: dict | None = None
+                story_rewards_summary: dict | None = None
 
-                if mode == "practice":
+                if mode == "story":
+                    from triad_catalog import (
+                        CARDS_BY_KEY,
+                        STORY_CHAPTER_BY_NUM,
+                        STORY_STAGE_BY_KEY,
+                        TRIAD_STORY_CHAPTERS,
+                    )
+
+                    stage_key = m_row.get("story_stage_key") or (
+                        (raw_state.get("story_meta") or {}).get("stage_key")
+                    )
+                    stage = STORY_STAGE_BY_KEY.get(stage_key or "")
+                    forfeited_early = forfeit_side == "A" and total_turns < 5
+                    o_delta = 0
+                    c_delta = 0
+                    story_rewards_summary = {
+                        "stage_key": stage_key,
+                        "first_clear": False,
+                        "stage_card": None,
+                        "chapter_completed": None,
+                    }
+
+                    if stage and not forfeited_early:
+                        prog_row = await conn.fetchrow(
+                            """
+                            SELECT wins, attempts FROM triad_story_progress
+                            WHERE user_id = $1 AND stage_key = $2
+                            FOR UPDATE
+                            """,
+                            challenger_id,
+                            stage["stage_key"],
+                        )
+                        prev_wins = int((prog_row["wins"] or 0) if prog_row else 0)
+
+                        if winner_side == "A":
+                            is_first_clear = prev_wins == 0
+                            c_delta = int(
+                                stage["first_clear_cxp"]
+                                if is_first_clear
+                                else stage["replay_cxp"]
+                            )
+                            await conn.execute(
+                                """
+                                INSERT INTO triad_story_progress (user_id, stage_key, chapter_num, stage_num, wins, attempts, first_cleared_at)
+                                VALUES ($1, $2, $3, $4, 1, 1, CURRENT_TIMESTAMP)
+                                ON CONFLICT (user_id, stage_key) DO UPDATE SET
+                                    wins = triad_story_progress.wins + 1,
+                                    first_cleared_at = COALESCE(triad_story_progress.first_cleared_at, CURRENT_TIMESTAMP),
+                                    last_played_at = CURRENT_TIMESTAMP
+                                """,
+                                challenger_id,
+                                stage["stage_key"],
+                                int(stage["chapter_num"]),
+                                int(stage["stage_num"]),
+                            )
+                            if is_first_clear:
+                                story_rewards_summary["first_clear"] = True
+                                if stage.get("first_clear_card"):
+                                    ck, is_foil = stage["first_clear_card"]
+                                    ins_sc = await conn.fetchrow(
+                                        """
+                                        INSERT INTO triad_user_cards (owner_user_id, card_key, is_foil, acquired_via)
+                                        VALUES ($1, $2, $3, $4)
+                                        RETURNING id AS instance_id, card_key, is_foil, acquired_via, stolen_count, created_at
+                                        """,
+                                        challenger_id,
+                                        ck,
+                                        bool(is_foil),
+                                        f"story_{stage['stage_key']}",
+                                    )
+                                    cat = CARDS_BY_KEY.get(ck) or {}
+                                    sc_d = dict(ins_sc)
+                                    sc_d["name"] = cat.get("name", ck)
+                                    sc_d["rarity"] = int(cat.get("rarity") or 1)
+                                    sc_d["glyph"] = cat.get("glyph", "🃏")
+                                    story_rewards_summary["stage_card"] = sc_d
+
+                                ch_num = int(stage["chapter_num"])
+                                chapter = STORY_CHAPTER_BY_NUM.get(ch_num)
+                                if chapter:
+                                    ch_keys = [s["stage_key"] for s in chapter["stages"]]
+                                    cleared_cnt = await conn.fetchval(
+                                        """
+                                        SELECT COUNT(*) FROM triad_story_progress
+                                        WHERE user_id = $1 AND stage_key = ANY($2::text[]) AND wins >= 1
+                                        """,
+                                        challenger_id,
+                                        ch_keys,
+                                    )
+                                    if int(cleared_cnt or 0) >= len(ch_keys):
+                                        await conn.execute(
+                                            """
+                                            INSERT INTO triad_story_chapter_claims (user_id, chapter_num)
+                                            VALUES ($1, $2)
+                                            ON CONFLICT (user_id, chapter_num) DO NOTHING
+                                            """,
+                                            challenger_id,
+                                            ch_num,
+                                        )
+                                        cl_row = await conn.fetchrow(
+                                            """
+                                            SELECT clear_bonus_claimed FROM triad_story_chapter_claims
+                                            WHERE user_id = $1 AND chapter_num = $2
+                                            FOR UPDATE
+                                            """,
+                                            challenger_id,
+                                            ch_num,
+                                        )
+                                        if cl_row and not cl_row["clear_bonus_claimed"]:
+                                            await conn.execute(
+                                                """
+                                                UPDATE triad_story_chapter_claims
+                                                SET clear_bonus_claimed = TRUE, updated_at = CURRENT_TIMESTAMP
+                                                WHERE user_id = $1 AND chapter_num = $2
+                                                """,
+                                                challenger_id,
+                                                ch_num,
+                                            )
+                                            ch_cxp = int(chapter.get("clear_bonus_cxp") or 0)
+                                            c_delta += ch_cxp
+                                            ch_cards: list[dict] = []
+                                            for b_ck, b_foil in chapter.get("clear_bonus_cards") or []:
+                                                ins_bc = await conn.fetchrow(
+                                                    """
+                                                    INSERT INTO triad_user_cards (owner_user_id, card_key, is_foil, acquired_via)
+                                                    VALUES ($1, $2, $3, $4)
+                                                    RETURNING id AS instance_id, card_key, is_foil, acquired_via, stolen_count, created_at
+                                                    """,
+                                                    challenger_id,
+                                                    b_ck,
+                                                    bool(b_foil),
+                                                    f"story_ch{ch_num}_clear",
+                                                )
+                                                b_cat = CARDS_BY_KEY.get(b_ck) or {}
+                                                bc_d = dict(ins_bc)
+                                                bc_d["name"] = b_cat.get("name", b_ck)
+                                                bc_d["rarity"] = int(b_cat.get("rarity") or 1)
+                                                bc_d["glyph"] = b_cat.get("glyph", "🃏")
+                                                ch_cards.append(bc_d)
+                                            story_rewards_summary["chapter_completed"] = {
+                                                "chapter_num": ch_num,
+                                                "chapter_title": chapter["title"],
+                                                "bonus_cxp": ch_cxp,
+                                                "bonus_cards": ch_cards,
+                                                "is_final_chapter": ch_num == len(TRIAD_STORY_CHAPTERS),
+                                            }
+                        else:
+                            mult = 0.65 if is_draw else 0.45
+                            c_delta = int(round(int(stage["replay_cxp"]) * mult))
+
+                    raw_state["story_rewards"] = story_rewards_summary
+                    sub = (
+                        "story_draw"
+                        if is_draw
+                        else ("story_win" if winner_side == "A" else "story_loss")
+                    )
+                    if c_delta > 0:
+                        _, nb = await self._adjust_cxp_in_tx(
+                            conn,
+                            challenger_id,
+                            c_delta,
+                            utc_date,
+                            category="triad",
+                            sub_type=sub,
+                            reference_id=match_id,
+                            metadata={
+                                "stage_key": stage_key,
+                                "first_clear": story_rewards_summary["first_clear"],
+                                "scores": final_scores,
+                            },
+                        )
+                        new_balances[challenger_id] = nb
+
+                    win_inc = 1 if winner_side == "A" else 0
+                    loss_inc = 1 if winner_side == "B" else 0
+                    await conn.execute(
+                        """
+                        UPDATE triad_user_stats
+                        SET story_wins = story_wins + $2,
+                            story_losses = story_losses + $3,
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE user_id = $1
+                        """,
+                        challenger_id,
+                        win_inc,
+                        loss_inc,
+                    )
+
+                elif mode == "practice":
                     diff = m_row["npc_difficulty"] or "tactician"
                     c_delta = compute_practice_cxp_reward(
                         winner_side,
@@ -3717,9 +5674,14 @@ class Database:
                     )
                 else:
                     # PvP Settlement: Hefty CXP + Permanent Card Steal for Keeps!
+                    r_wins = (
+                        (raw_state.get("outcome") or {}).get("round_wins")
+                        or raw_state.get("round_wins")
+                    )
                     rewards = compute_pvp_cxp_rewards(
                         final_scores,
                         winner_side,
+                        round_wins=r_wins,
                         early_forfeit_by=forfeit_side,
                         total_turns_played=total_turns,
                     )
@@ -3879,7 +5841,7 @@ class Database:
                     RETURNING *
                     """,
                     match_id,
-                    json.dumps(raw_state),
+                    json.dumps(raw_state, default=str),
                     winner_user_id if (winner_user_id and winner_user_id > 0) else None,
                     is_draw,
                     stolen_instance_id,
@@ -3892,6 +5854,7 @@ class Database:
                     "already_completed": False,
                     "match": dict(done_row),
                     "stolen_card": stolen_card_obj,
+                    "story_rewards": story_rewards_summary,
                     "old_balances": old_balances,
                     "new_balances": new_balances,
                 }
@@ -3907,7 +5870,8 @@ class Database:
                        u.username,
                        COALESCE(u.cxp, 0) AS cxp,
                        s.pvp_wins, s.pvp_losses, s.pvp_draws,
-                       s.practice_wins, s.cards_stolen, s.cards_lost, s.packs_opened,
+                       s.practice_wins, s.story_wins, s.cards_stolen, s.cards_lost, s.packs_opened,
+                       s.equipped_board_skin, s.equipped_deck_color,
                        (
                            SELECT COUNT(DISTINCT uc.card_key)
                            FROM triad_user_cards uc
@@ -3922,7 +5886,7 @@ class Database:
                 FROM triad_user_stats s
                 LEFT JOIN users u ON u.user_id = s.user_id
                 WHERE s.starter_claimed = TRUE
-                ORDER BY s.pvp_wins DESC, s.cards_stolen DESC, unique_cards DESC, s.practice_wins DESC
+                ORDER BY s.pvp_wins DESC, s.story_wins DESC, s.cards_stolen DESC, unique_cards DESC, s.practice_wins DESC
                 LIMIT $1
                 """,
                 limit,

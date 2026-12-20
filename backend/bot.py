@@ -86,8 +86,11 @@ from handlers.games import (
     get_question_conversation_handler,
     handle_stale_question_callback,
     question_group_cmd,
+    quiz_cmd,
     answer_cmd,
     cancel_question_cmd,
+    start_quiz_expiration_worker,
+    stop_quiz_expiration_worker,
 )
 from handlers.triad import clicker_cmd, triad_cmd, triad_start_dm_cmd
 from triad_api import (
@@ -99,7 +102,12 @@ from triad_api import (
 )
 from cxp_analytics_api import cxp_analytics_router
 from clicker_api import clicker_router
+from group_announcer import set_announcer_application
+from memory_api import memory_router
+from quiz_api import quiz_router
 from slots_api import slots_router
+from social_api import social_router
+from steal_api import steal_router
 
 # Suppress Python 3.14 SyntaxWarning from anyio dependency
 warnings.filterwarnings(
@@ -165,6 +173,10 @@ async def auth_middleware(update: Update, context) -> None:
                 or message_text.startswith("/start slots")
                 or message_text.startswith("/start gamble")
                 or message_text.startswith("/start clicker")
+                or message_text.startswith("/start shop")
+                or message_text.startswith("/start steal")
+                or message_text.startswith("/start achievements")
+                or message_text.startswith("/start profile")
                 or first_cmd in (
                     "/triad",
                     "/cards",
@@ -394,7 +406,10 @@ def main() -> None:
         CommandHandler(["clicker", "click", "button"], clicker_cmd)
     )
     application.add_handler(
-        CommandHandler(["question", "trivia", "quiz", "q"], question_group_cmd)
+        CommandHandler(["question", "trivia", "q"], question_group_cmd)
+    )
+    application.add_handler(
+        CommandHandler(["quiz", "quizshow", "currentquiz"], quiz_cmd)
     )
     application.add_handler(
         CommandHandler(["answer", "ans", "guess", "solve", "a"], answer_cmd)
@@ -522,7 +537,12 @@ def main() -> None:
     fastapi_app.include_router(cxp_analytics_router)
     fastapi_app.include_router(clicker_router)
     fastapi_app.include_router(slots_router)
+    fastapi_app.include_router(steal_router)
+    fastapi_app.include_router(social_router)
+    fastapi_app.include_router(quiz_router)
+    fastapi_app.include_router(memory_router)
     set_ptb_application(application)
+    set_announcer_application(application)
 
     @fastapi_app.get("/health")
     async def health_check():
@@ -560,9 +580,10 @@ def main() -> None:
             logger.error(f"FATAL: Database rejected connection during startup: {e}")
             raise
 
-        # Start continuous chat memory & pgvector embedding worker + Symm Triad timeout worker
+        # Start continuous chat memory & pgvector embedding worker + Symm Triad & Quiz Show workers
         memory_engine.start_background_worker()
         start_triad_background_worker()
+        start_quiz_expiration_worker(application)
 
         # Initialize telegram-related dependencies
         await application.initialize()
@@ -637,6 +658,7 @@ def main() -> None:
 
         # Shutdown sequence
         logger.info("Shutting down application...")
+        await stop_quiz_expiration_worker()
         await stop_triad_background_worker()
         await memory_engine.stop_background_worker()
         if using_polling:

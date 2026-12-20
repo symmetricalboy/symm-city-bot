@@ -1,10 +1,18 @@
 export type CardTheme = 'GEOMETRY' | 'SYNTH' | 'ARCADE' | 'CYBER' | 'LORE'
 export type SymmetryType = 'NONE' | 'HORIZONTAL' | 'VERTICAL' | 'DUAL' | 'PURE'
 export type AnomalyKey =
-  | 'nexus_overcharge'
   | 'pure_board'
+  | 'nexus_overcharge'
   | 'mirror_inversion'
   | 'crystalline_lock'
+  | 'reverse_order'
+  | 'fallen_ace'
+  | 'plus_harmony'
+  | 'corner_fortress'
+  | 'ascension_flux'
+  | 'fog_of_war'
+  | 'cross_lock'
+  | 'chaos_roulette'
 
 export interface CatalogCard {
   card_number: number
@@ -12,6 +20,7 @@ export interface CatalogCard {
   name: string
   theme: CardTheme
   rarity: number
+  series?: number
   top: number
   right: number
   bottom: number
@@ -43,6 +52,7 @@ export interface HydratedHandCard {
   name: string
   theme: CardTheme
   rarity: number
+  series?: number
   top: number
   right: number
   bottom: number
@@ -62,6 +72,7 @@ export interface EffectiveEdges {
   left: number
   resonance_axes: string[]
   nexus_boost: boolean
+  ascension_boost?: number
 }
 
 export interface BoardCell {
@@ -73,7 +84,7 @@ export interface BoardCell {
 }
 
 export interface MoveEvent {
-  type: 'placed' | 'symmetry_flip' | 'basic_flip' | 'combo_flip'
+  type: 'placed' | 'symmetry_flip' | 'plus_flip' | 'basic_flip' | 'combo_flip'
   row: number
   col: number
   from_row?: number
@@ -84,11 +95,76 @@ export interface MoveEvent {
   locked?: boolean
   resonance_axes?: string[]
   nexus_boost?: boolean
+  ascension_boost?: number
+}
+
+export interface RoundTransitionSummary {
+  completed_round: number
+  round_winner: 'A' | 'B' | null
+  round_scores: { A: number; B: number }
+  next_round: number
+  next_anomaly: AnomalyKey
+  round_wins: { A: number; B: number }
+}
+
+export interface TriadPlayerCosmetics {
+  board_skin: string
+  deck_color: string
+}
+
+export interface TriadStoryBonusCardInfo {
+  instance_id?: number
+  card_key: string
+  is_foil: boolean
+  name: string
+  rarity: number
+  glyph: string
 }
 
 export interface MatchState {
   anomaly: AnomalyKey
+  active_anomaly?: AnomalyKey
+  best_of?: number
+  target_round_wins?: number
   round_number: number
+  round_wins?: { A: number; B: number }
+  series_points?: { A: number; B: number }
+  round_history?: Array<{
+    round_number: number
+    anomaly: AnomalyKey
+    scores: { A: number; B: number }
+    winner_side: 'A' | 'B' | null
+  }>
+  cosmetics?: {
+    A?: TriadPlayerCosmetics
+    B?: TriadPlayerCosmetics
+  }
+  story_meta?: {
+    stage_key: string
+    chapter_num: number
+    chapter_title: string
+    stage_num: number
+    title: string
+    opponent_name: string
+    avatar: string
+    is_boss: boolean
+    intro: string
+    first_clear_cxp: number
+    replay_cxp: number
+    was_already_cleared: boolean
+    chapter_play_bonus_cards?: TriadStoryBonusCardInfo[]
+  }
+  story_rewards?: {
+    first_clear?: boolean
+    stage_card?: TriadStoryBonusCardInfo | null
+    chapter_completed?: {
+      chapter_num: number
+      chapter_title: string
+      bonus_cxp: number
+      bonus_cards: TriadStoryBonusCardInfo[]
+      is_final_chapter?: boolean
+    } | null
+  }
   first_side: 'A' | 'B'
   turn_side: 'A' | 'B' | null
   turn_index: number
@@ -115,20 +191,24 @@ export interface MatchState {
     card: HydratedHandCard
     events: MoveEvent[]
     triggered_overtime?: boolean
+    round_transition?: RoundTransitionSummary
   } | null
   outcome?: {
     winner_side: 'A' | 'B' | null
     is_draw: boolean
     forfeited_by?: 'A' | 'B'
     final_scores: { A: number; B: number }
+    round_wins?: { A: number; B: number }
+    series_points?: { A: number; B: number }
   } | null
   stolen_card?: HydratedHandCard | null
 }
 
 export interface TriadMatch {
   id: number
-  mode: 'pvp' | 'practice'
+  mode: 'pvp' | 'practice' | 'story'
   npc_difficulty?: 'casual' | 'tactician' | 'architect' | null
+  story_stage_key?: string | null
   challenger_id: number
   challenger_name: string
   opponent_id?: number | null
@@ -151,11 +231,14 @@ export interface TriadMatch {
   server_now?: string
 }
 
+export type PackTypeKey = 'street' | 'bluesky' | 'harmonic' | 'vault'
+
 export interface PackDefinition {
-  pack_type: 'street' | 'harmonic' | 'vault'
+  pack_type: PackTypeKey
   name: string
   cost_cxp: number
   card_count: number
+  series_filter?: number | null
   description: string
   pity_threshold?: number
 }
@@ -165,6 +248,73 @@ export interface AnomalyDefinition {
   name: string
   short: string
   description: string
+  badge?: string
+}
+
+export interface TriadBoardSkinDef {
+  key: string
+  name: string
+  cost: number
+  badge: string
+  board_bg: string
+  tile_bg: string
+  border_color: string
+  glow_color: string
+  accent_color: string
+  tagline: string
+}
+
+export interface TriadDeckColorDef {
+  key: string
+  name: string
+  cost: number
+  badge: string
+  primary: string
+  border: string
+  glow: string
+  bg_tint: string
+  tagline: string
+}
+
+export interface TriadStoryStage {
+  stage_key: string
+  chapter_num: number
+  stage_num: number
+  title: string
+  opponent_name: string
+  avatar: string
+  is_boss: boolean
+  anomaly: AnomalyKey
+  ai_difficulty: 'casual' | 'tactician' | 'architect'
+  intro: string
+  deck: string[]
+  foil_indices: number[]
+  first_clear_cxp: number
+  replay_cxp: number
+  first_clear_card?: TriadStoryBonusCardInfo | null
+  unlocked: boolean
+  wins: number
+  attempts: number
+  cleared: boolean
+}
+
+export interface TriadStoryChapter {
+  chapter_num: number
+  key: string
+  title: string
+  badge: string
+  subtitle: string
+  description: string
+  clear_bonus_cxp: number
+  play_bonus_cards: Array<TriadStoryBonusCardInfo | null>
+  clear_bonus_cards: Array<TriadStoryBonusCardInfo | null>
+  play_bonus_claimed: boolean
+  clear_bonus_claimed: boolean
+  unlocked: boolean
+  completed: boolean
+  cleared_count: number
+  total_stages: number
+  stages: TriadStoryStage[]
 }
 
 export interface UserStats {
@@ -177,13 +327,23 @@ export interface UserStats {
   practice_wins: number
   practice_losses: number
   practice_draws: number
+  story_wins?: number
+  story_losses?: number
   cards_stolen: number
   cards_lost: number
+  cards_scrapped?: number
+  cards_fused?: number
   packs_opened: number
   vault_pity: number
+  equipped_board_skin?: string
+  unlocked_board_skins?: string[]
+  equipped_deck_color?: string
+  unlocked_deck_colors?: string[]
 }
 
 export interface LeaderboardEntry {
+  rank?: number
+  level?: number
   user_id: number
   display_name: string
   username?: string | null
@@ -192,6 +352,7 @@ export interface LeaderboardEntry {
   pvp_losses: number
   pvp_draws: number
   practice_wins: number
+  story_wins?: number
   cards_stolen: number
   cards_lost: number
   packs_opened: number
@@ -205,6 +366,12 @@ export interface BootstrapPayload {
   catalog: CatalogCard[]
   packs: PackDefinition[]
   anomalies: Record<AnomalyKey, AnomalyDefinition>
+  board_skins?: TriadBoardSkinDef[]
+  deck_colors?: TriadDeckColorDef[]
+  app_themes?: AppThemeDef[]
+  equipped_app_theme?: string
+  unlocked_app_themes?: string[]
+  story_chapters?: TriadStoryChapter[]
   scrap_values: Record<string, number>
   profile: {
     user: {
@@ -236,6 +403,8 @@ export type CxpCategoryKey =
   | 'trivia'
   | 'triad'
   | 'clicker'
+  | 'curio'
+  | 'achievement'
   | 'give'
   | 'admin_give'
   | 'legacy'
@@ -379,6 +548,74 @@ export interface CxpHistoryPayload {
   max_ts: number
   contest_active: boolean
   series: CxpUserHistorySeries[]
+}
+
+export interface GameLeaderboardsPayload {
+  ok: boolean
+  games: {
+    triad: LeaderboardEntry[]
+    slots: Array<{
+      rank: number
+      user_id: number
+      display_name: string
+      username?: string | null
+      level: number
+      total_won_cxp: number
+      biggest_win_cxp: number
+      biggest_bet_cxp: number
+      total_jackpots: number
+      total_raids: number
+      total_spins_spent: number
+    }>
+    clicker: Array<{
+      rank: number
+      user_id: number
+      display_name: string
+      username?: string | null
+      level: number
+      total_earned_cxp: number
+      total_taps: number
+      total_crits: number
+      total_orbs: number
+    }>
+    steal: Array<{
+      rank: number
+      user_id: number
+      display_name: string
+      username?: string | null
+      level: number
+      combined_haul_cxp: number
+      total_stolen_cxp: number
+      steals_succeeded: number
+      targeted_steals: number
+      traps_triggered: number
+      trap_reversed_cxp: number
+      shields_triggered: number
+    }>
+    trivia: Array<{
+      rank: number
+      user_id: number
+      display_name: string
+      username?: string | null
+      level: number
+      wins: number
+      prize_won_cxp: number
+      hosted: number
+      fees_cxp: number
+    }>
+    collectors: Array<{
+      rank: number
+      user_id: number
+      display_name: string
+      username?: string | null
+      level: number
+      ach_count: number
+      ach_total: number
+      ach_cxp: number
+      unique_curios: number
+      gifts_sent: number
+    }>
+  }
 }
 
 // -------------------------------------------------------------------
@@ -625,6 +862,7 @@ export interface SlotRaidSafeView {
 
 export interface SlotPendingRaidView {
   multiplier: number
+  bet_per_spin?: number
   picks_left: number
   total_won: number
   safes: SlotRaidSafeView[]
@@ -641,6 +879,9 @@ export interface SlotPlayerState {
   regen_interval_sec: number
   next_drop_sec: number
   base_spin_cxp: number
+  last_bet_cxp?: number
+  biggest_bet_cxp?: number
+  max_multi_used?: number
   effective_spin_cxp: number
   juice_mult: number
   raid_mult: number
@@ -689,6 +930,9 @@ export interface SlotHypeChestReward {
 
 export interface SlotSpinOutcome {
   multiplier: number
+  bet_per_spin: number
+  total_bet_cxp: number
+  net_cxp_delta: number
   stake_value_cxp: number
   grid: SlotSymbolKey[][]
   winning_lines: SlotWinningLine[]
@@ -722,6 +966,9 @@ export interface SlotCatalog {
   symbols: SlotSymbolDef[]
   paylines: SlotPaylineDef[]
   multi_options: number[]
+  bet_options: number[]
+  min_bet_per_spin: number
+  max_bet_per_spin: number
   upgrades: Record<SlotUpgradeTrackKey, SlotUpgradeTrackDef>
   spin_packs: SlotSpinPackDef[]
   skins: SlotCabinetSkinDef[]
@@ -733,4 +980,605 @@ export interface SlotBootstrapPayload {
   state: SlotPlayerState
   catalog: SlotCatalog
   leaderboard: SlotLeaderboardEntry[]
+}
+
+// -------------------------------------------------------------------
+// STEALING, VAULT DEFENSES & TRAPS TYPES
+// -------------------------------------------------------------------
+export type StealUpgradeTrackKey = 'max_steal' | 'min_steal' | 'cooldown'
+
+export type StealConsumableKey =
+  | 'single_shield'
+  | 'trap'
+  | 'half_shield_6h'
+  | 'half_shield_24h'
+  | 'half_shield_72h'
+
+export interface StealUpgradeTrackDef {
+  key: StealUpgradeTrackKey
+  name: string
+  icon: string
+  max_level: number
+  base_value: number
+  step_value: number
+  unit: string
+  description: string
+  costs: number[]
+}
+
+export interface StealConsumableDef {
+  key: StealConsumableKey
+  name: string
+  icon: string
+  kind: 'single_shield' | 'trap' | 'half_shield'
+  hours?: number
+  cost_cxp: number
+  max_stack?: number
+  badge: string
+  description: string
+}
+
+export interface StealPlayerState {
+  user_id: number
+  cxp: number
+  level: number
+  max_steal_level: number
+  min_steal_level: number
+  cooldown_level: number
+  min_steal: number
+  max_steal: number
+  cooldown_minutes: number
+  cooldown_seconds: number
+  remaining_cooldown_sec: number
+  single_shields: number
+  traps: number
+  half_shield_active: boolean
+  half_shield_remaining_sec: number
+  half_shield_until: string | null
+  steals_succeeded: number
+  steals_failed: number
+  targeted_steals: number
+  total_stolen_cxp: number
+  total_lost_to_thieves_cxp: number
+  shields_triggered: number
+  half_shields_triggered: number
+  traps_triggered: number
+  trap_reversed_cxp: number
+  total_spent_upgrades_cxp: number
+  server_ts: number
+}
+
+export interface StealTargetMember {
+  user_id: number
+  display_name: string
+  username?: string | null
+  cxp: number
+  level: number
+}
+
+export interface StealLeaderboardEntry {
+  rank: number
+  user_id: number
+  display_name: string
+  username?: string | null
+  level: number
+  steals_succeeded: number
+  targeted_steals: number
+  total_stolen_cxp: number
+  shields_triggered: number
+  traps_triggered: number
+  trap_reversed_cxp: number
+  min_steal: number
+  max_steal: number
+  cooldown_minutes: number
+}
+
+export interface StealExecutionResult {
+  outcome: 'stolen' | 'half_shielded' | 'shielded' | 'trapped'
+  targeted: boolean
+  fee_paid_cxp: number
+  target_user_id: number
+  target_name: string
+  stolen_amount: number
+  reversed_amount: number
+  protected_amount: number
+  desired_amount: number
+  capped: boolean
+}
+
+export interface StealBootstrapPayload {
+  ok: boolean
+  state: StealPlayerState
+  catalog: {
+    target_fee_cxp: number
+    upgrades: Record<StealUpgradeTrackKey, StealUpgradeTrackDef>
+    consumables: StealConsumableDef[]
+  }
+  targets: StealTargetMember[]
+  leaderboard: StealLeaderboardEntry[]
+  recent_events: Array<{
+    id: number
+    summary: string
+    event_type: string
+    created_at: string | null
+  }>
+}
+
+// -------------------------------------------------------------------
+// CURIO GIFT SHOP, ACHIEVEMENTS HUB & USER PROFILES TYPES
+// -------------------------------------------------------------------
+export interface CurioCatalogItem {
+  number: number
+  shape_id: number
+  key: string
+  name: string
+  icon: string
+  tier: string
+  tier_label: string
+  tier_order: number
+  price_cxp: number
+  description: string
+}
+
+export interface CurioColorVariant {
+  key: string
+  label: string
+  badge: string
+  hex: string
+  secondary: string
+  glow: string
+  bg_tint: string
+}
+
+export interface CurioTierDef {
+  key?: string
+  order: number
+  label: string
+  badge?: string
+  accent?: string
+}
+
+export interface OwnedCurioItem {
+  instance_id: number
+  owner_user_id: number
+  curio_key: string
+  shape_id: number
+  number: number
+  name: string
+  icon: string
+  tier: string
+  tier_label: string
+  tier_order: number
+  price_cxp: number
+  description: string
+  color_variant: string
+  color_label: string
+  color_badge: string
+  color_hex: string
+  color_secondary: string
+  color_glow: string
+  color_bg: string
+  purchased_by_user_id: number
+  gifted_by_user_id: number | null
+  gifted_by_name: string | null
+  recipient_name?: string
+  gift_message: string | null
+  acquired_at: string
+  gifted_at: string | null
+}
+
+export interface SocialMemberSummary {
+  rank: number
+  user_id: number
+  display_name: string
+  username?: string | null
+  cxp: number
+  level: number
+  title: string
+}
+
+export interface GiftShopBootstrapPayload {
+  ok: boolean
+  cxp: number
+  level: number
+  catalog: {
+    curios: CurioCatalogItem[]
+    colors: CurioColorVariant[]
+    tiers: CurioTierDef[]
+  }
+  my_curios: OwnedCurioItem[]
+  members: SocialMemberSummary[]
+  recent_gifts: OwnedCurioItem[]
+}
+
+export type AchievementTier = 'bronze' | 'silver' | 'gold' | 'diamond' | 'mythic'
+
+export interface AchievementItem {
+  key: string
+  category: string
+  name: string
+  icon: string
+  tier: AchievementTier
+  target: number
+  current: number
+  progress_pct: number
+  reward_cxp: number
+  desc: string
+  unlocked: boolean
+  unlocked_at?: string | null
+}
+
+export interface AchievementCategorySummary {
+  key: string
+  name: string
+  icon: string
+  unlocked: number
+  total: number
+  earned_cxp: number
+  possible_cxp: number
+}
+
+export interface AchievementsHubPayload {
+  ok: boolean
+  cxp: number
+  newly_unlocked: Array<{
+    key: string
+    name: string
+    icon: string
+    tier: AchievementTier
+    reward_cxp: number
+  }>
+  summary: {
+    unlocked_count: number
+    total_count: number
+    completion_pct: number
+    earned_cxp: number
+    possible_cxp: number
+  }
+  categories: AchievementCategorySummary[]
+  achievements: AchievementItem[]
+  leaderboard: Array<{
+    rank: number
+    user_id: number
+    display_name: string
+    username?: string | null
+    level: number
+    unlocked_count: number
+    total_achievements: number
+    bonus_cxp_earned: number
+  }>
+}
+
+export interface UserProfilePayload {
+  ok: boolean
+  is_self: boolean
+  profile: {
+    user_id: number
+    display_name: string
+    username?: string | null
+    is_admin: boolean
+    cxp: number
+    peak_cxp: number
+    level: number
+    title: string
+    rank: number
+    location?: string | null
+    timezone?: string | null
+    bio_summary: string
+    interests: string[]
+  }
+  stats: {
+    chat: {
+      messages_sent: number
+      pos_reactions_received: number
+      pos_reactions_given: number
+      give_sent_count: number
+      give_sent_cxp: number
+      ai_asks: number
+      ai_images_generated: number
+      translations: number
+    }
+    triad: {
+      initialized: boolean
+      pvp_wins: number
+      pvp_losses: number
+      pvp_draws: number
+      story_wins: number
+      story_chapters_cleared: number
+      story_stages_cleared: number
+      practice_wins: number
+      cards_stolen: number
+      cards_lost: number
+      unique_cards: number
+      total_cards: number
+      catalog_total: number
+      packs_opened: number
+      cards_fused: number
+      equipped_board_skin: string
+      equipped_deck_color: string
+    }
+    slots: {
+      total_pulls: number
+      total_spins_spent: number
+      total_wins: number
+      total_jackpots: number
+      total_raids: number
+      biggest_win_cxp: number
+      biggest_bet_cxp: number
+      total_won_cxp: number
+      equipped_skin: string
+    }
+    clicker: {
+      total_taps: number
+      total_crits: number
+      total_orbs: number
+      total_earned_cxp: number
+      equipped_colorway: string
+    }
+    steal: {
+      steals_succeeded: number
+      steals_failed: number
+      targeted_steals: number
+      total_stolen_cxp: number
+      shields_triggered: number
+      half_shields_triggered: number
+      traps_triggered: number
+      trap_reversed_cxp: number
+      min_steal: number
+      max_steal: number
+      cooldown_minutes: number
+    }
+    trivia: {
+      questions_hosted: number
+      questions_won: number
+      max_prize_won: number
+      fees_collected: number
+    }
+  }
+  achievements: {
+    unlocked_count: number
+    total_count: number
+    completion_pct: number
+    bonus_cxp_earned: number
+    unlocked: Array<{
+      key: string
+      category: string
+      name: string
+      icon: string
+      tier: AchievementTier
+      tier_rank: number
+      reward_cxp: number
+      desc: string
+      unlocked_at: string
+    }>
+    in_progress: Array<{
+      key: string
+      category: string
+      name: string
+      icon: string
+      tier: AchievementTier
+      current: number
+      target: number
+      progress_pct: number
+      reward_cxp: number
+      desc: string
+    }>
+  }
+  curios: {
+    total_owned: number
+    unique_owned: number
+    catalog_total: number
+    total_value_cxp: number
+    gifts_sent_count: number
+    gifts_received_count: number
+    items: OwnedCurioItem[]
+  }
+  recent_activity: Array<{
+    id: string
+    domain: string
+    event_type: string
+    summary: string
+    created_at: string
+  }>
+  members: SocialMemberSummary[]
+}
+
+export type AppThemeKey =
+  | 'cyber_nexus'
+  | 'phosphor_00ff00'
+  | 'neon_shibuya'
+  | 'synthwave_84'
+  | 'arasaka_crimson'
+  | 'atproto_azure'
+  | 'golden_bullion'
+  | 'acid_overdrive'
+  | 'cryo_chrome'
+  | 'ultraviolet_void'
+  | 'bio_luminescence'
+  | 'prismatic_singularity'
+
+export interface AppThemeDef {
+  key: AppThemeKey | string
+  name: string
+  tagline: string
+  cost_cxp: number
+  tier: 'standard' | 'common' | 'rare' | 'epic' | 'legendary' | 'mythic'
+  preview: {
+    bg: string
+    card: string
+    primary: string
+    secondary: string
+    gold: string
+  }
+}
+
+export interface QuizActiveQuestion {
+  id: number
+  asker_id: number
+  asker_name: string
+  asker_username?: string | null
+  question_text: string
+  prize_cxp: number
+  guess_cost: number
+  collected_cxp: number
+  guess_count: number
+  activated_at?: string | null
+  expires_at?: string | null
+  remaining_seconds: number
+  is_mine: boolean
+  my_accepted_answers?: string[] | null
+}
+
+export interface QuizMyQueuedQuestion {
+  id: number
+  queue_position: number
+  question_text: string
+  prize_cxp: number
+  guess_cost: number
+  accepted_answers: string[]
+  created_at?: string | null
+}
+
+export interface QuizQueueLineupItem {
+  id: number
+  queue_position: number
+  asker_id: number
+  asker_name: string
+  asker_username?: string | null
+  prize_cxp: number
+  guess_cost: number
+  is_mine: boolean
+  question_text?: string | null
+  created_at?: string | null
+}
+
+export interface QuizHistoryItem {
+  id: number
+  status: 'answered' | 'cancelled' | 'expired'
+  asker_id: number
+  asker_name: string
+  question_text: string
+  prize_cxp: number
+  guess_cost: number
+  collected_cxp: number
+  guess_count: number
+  winner_id?: number | null
+  winner_name?: string | null
+  winning_answer?: string | null
+  revealed_answers: string[]
+  closed_at?: string | null
+}
+
+export interface QuizLeaderboardEntry {
+  rank: number
+  user_id: number
+  display_name: string
+  username?: string | null
+  cxp: number
+  questions_won: number
+  prize_cxp_won: number
+  questions_hosted: number
+  fees_collected_cxp: number
+}
+
+export interface QuizShowStatePayload {
+  user: {
+    user_id: number
+    display_name: string
+    username?: string | null
+    cxp: number
+    level: number
+    is_admin: boolean
+  }
+  active_question: QuizActiveQuestion | null
+  total_queued: number
+  my_queued_questions: QuizMyQueuedQuestion[]
+  queue_lineup: QuizQueueLineupItem[]
+  recent_history: QuizHistoryItem[]
+  leaderboard: QuizLeaderboardEntry[]
+}
+
+export type MemoryShelfKey =
+  | 'all'
+  | 'community_lore'
+  | 'projects_tech'
+  | 'citizen_facts'
+  | 'interests_hobbies'
+  | 'tastes_opinions'
+  | 'chronicles_events'
+  | 'social_vibes'
+
+export interface MemoryShelfInfo {
+  key: MemoryShelfKey | string
+  label: string
+  tagline: string
+  icon: string
+  count: number
+}
+
+export interface MemorySubjectChip {
+  subject_name: string
+  subject_user_id: number | null
+  scope: string
+  count: number
+}
+
+export interface MemoryDossierItem {
+  user_id: number
+  display_name: string
+  canonical_name: string
+  username: string | null
+  known_aliases: string[]
+  bio_summary: string
+  personality_and_style: string
+  interests: string[]
+  notable_facts: string[]
+  memory_count: number
+  updated_at?: string | null
+}
+
+export interface MemoryDocumentItem {
+  id: number
+  scope: 'COMMUNITY' | 'USER' | string
+  category: string
+  category_label: string
+  shelf: MemoryShelfKey | string
+  shelf_label: string
+  shelf_icon: string
+  subject_user_id: number | null
+  subject_name: string
+  title: string
+  summary: string
+  content: string
+  importance_score: number
+  keywords: string[]
+  match_score?: number | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface MemoryExplorePayload {
+  ok: boolean
+  query: string
+  shelf: string
+  scope: string
+  sort: string
+  total_matching: number
+  stats: {
+    total_memories: number
+    community_memories: number
+    citizen_memories: number
+    total_dossiers: number
+    total_keywords: number
+  }
+  shelves: MemoryShelfInfo[]
+  subjects: MemorySubjectChip[]
+  dossiers: MemoryDossierItem[]
+  items: MemoryDocumentItem[]
+}
+
+export interface MemoryItemDetailPayload {
+  ok: boolean
+  item: MemoryDocumentItem
+  related: MemoryDocumentItem[]
 }

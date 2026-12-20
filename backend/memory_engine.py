@@ -301,6 +301,45 @@ RULES:
 """
 
 
+MINIAPP_DIGESTION_SYSTEM_PROMPT = """You are the long-term memory consolidation engine for the **symm.city** Telegram Mini App & community arcade (@symmcity), founded by **symmetricalboy** (symm / Dylan).
+
+Analyze the chronological batch of notable Mini App events (Symm Triad Story Chapter clears & PvP card steals, Symm Slots 777 Jackpots & mega wins, Curio Gift Shop deliveries & rare collectibles, Reversal Trap upsets, maxed upgrades, and high-tier achievements) and extract durable, high-signal memories:
+1. **Individual Member Milestones (`scope = "USER"`, exact `subject_user_id` > 0)**:
+   - Notable game accomplishments, generosity (gifting curios), collection milestones, rivalries, or signature playstyles.
+2. **Community Arcade Lore (`scope = "COMMUNITY"`, `subject_user_id = 0`)**:
+   - Legendary jackpots, hilarious trap reversals, historic Story Campaign conquests, or gift-giving sprees worth remembering in chat banter.
+
+RULES:
+- Consolidate repetitive minor events into 1 clean canonical memory title per member/milestone rather than creating noisy duplicates.
+- Attribute strictly to the exact `user_id` shown in the event log.
+- If nothing in the batch warrants a durable long-term memory, return `{"memories": [], "profile_updates": []}`.
+"""
+
+READONLY_DB_SCHEMA_SUMMARY = (
+    "Public PostgreSQL tables (READ-ONLY SELECT/WITH queries only): "
+    "users(user_id, cxp, last_message_time, last_gamble_time, last_steal_time, is_admin, is_blacklisted, display_name, username, location), "
+    "user_daily_cxp(user_id, date, cxp_gained), "
+    "cxp_history(id, user_id, delta_cxp, balance_after, category, sub_type, counterparty_id, reference_id, metadata, created_at), "
+    "group_chat_messages(chat_id, message_id, thread_id, user_id, sender_name, sender_username, is_bot, reply_to_message_id, content, media_type, created_at), "
+    "user_memory_profiles(user_id, canonical_name, username, known_aliases, bio_summary, personality_and_style, interests, notable_facts, updated_at), "
+    "memory_documents(id, scope, category, subject_user_id, subject_name, title, summary, content, importance_score, updated_at), "
+    "questions(id, asker_id, asker_name, question_text, prize_cxp, guess_cost, collected_cxp, guess_count, status, winner_id, created_at, closed_at), "
+    "triad_cards_catalog(card_key, card_number, name, theme, rarity, edge_top, edge_right, edge_bottom, edge_left, stat_sum, symmetry_type, series), "
+    "triad_user_stats(user_id, starter_claimed, pvp_wins, pvp_losses, pvp_draws, practice_wins, story_wins, story_losses, cards_stolen, cards_lost, packs_opened, cards_scrapped, cards_fused, equipped_board_skin, equipped_deck_color), "
+    "triad_user_cards(id, owner_user_id, card_key, is_foil, acquired_via, stolen_from_user_id, stolen_count, created_at), "
+    "triad_matches(id, mode, npc_difficulty, story_stage_key, challenger_id, challenger_name, opponent_id, opponent_name, status, anomaly, winner_id, is_draw, stolen_card_key, challenger_cxp_delta, opponent_cxp_delta, created_at, completed_at), "
+    "triad_story_progress(user_id, stage_key, chapter_num, stage_num, wins, attempts, first_cleared_at), "
+    "triad_story_chapter_claims(user_id, chapter_num, play_bonus_claimed, clear_bonus_claimed), "
+    "slots_user_state(user_id, spins, regen_level, bank_level, juice_level, luck_level, raid_level, equipped_skin, total_pulls, total_spins_spent, total_wins, total_jackpots, total_raids, biggest_win_cxp, biggest_bet_cxp, max_multi_used, total_won_cxp, total_spent_cxp), "
+    "clicker_user_state(user_id, click_level, auto_level, bank_level, luck_level, capacitor_level, total_taps, total_crits, total_orbs, total_tap_cxp, total_bank_cxp, total_spent_cxp, equipped_colorway, equipped_title), "
+    "steal_user_state(user_id, max_steal_level, min_steal_level, cooldown_level, single_shields, traps, half_shield_until, steals_succeeded, steals_failed, targeted_steals, total_stolen_cxp, total_lost_to_thieves_cxp, shields_triggered, half_shields_triggered, traps_triggered, trap_reversed_cxp), "
+    "user_curios(id, owner_user_id, curio_key, color_variant, purchased_by_user_id, gifted_by_user_id, gift_message, cost_cxp, acquired_at, gifted_at), "
+    "user_achievements(user_id, achievement_key, reward_cxp, unlocked_at), "
+    "user_activity_counters(user_id, counter_key, val, updated_at), "
+    "mini_app_activity_log(id, user_id, actor_name, target_user_id, target_name, domain, event_type, summary, metadata, importance, created_at)."
+)
+
+
 # ---------------------------------------------------------------------------
 # Tool Declarations for `/ask` Agentic Retrieval, Memory, & Nano Banana 3 Studio
 # ---------------------------------------------------------------------------
@@ -480,6 +519,55 @@ ASK_TOOLS: list[dict[str, Any]] = [
             "required": ["question"],
         },
     },
+    {
+        "type": "function",
+        "name": "get_mini_app_insights",
+        "description": (
+            "Fetch live read-only insights into symm.city Mini App & game activity happening outside group chat "
+            "(Symm Triad duels/cards/story, Symm Slots wagers/jackpots, CXP Clicker, Stealing/Shields/Traps, "
+            "Curio Gift Shop purchases & gifts, Achievements, Trivia, and CXP leaderboards). "
+            "Call this whenever someone asks what people have been playing, winning, gifting, unlocking, or doing in the Mini App!"
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "domain": {
+                    "type": "string",
+                    "enum": ["all", "triad", "slots", "clicker", "steal", "shop", "achievement", "trivia"],
+                    "description": "Optional domain focus (default 'all').",
+                },
+                "member": {
+                    "type": "string",
+                    "description": "Optional member name or @username to inspect a specific player's Mini App stats, curios, & achievements.",
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "name": "query_database_readonly",
+        "description": (
+            "Execute a strictly READ-ONLY PostgreSQL `SELECT` (or `WITH ... SELECT`) query across ANY table in the "
+            "symm.city database to answer specific analytical, leaderboard, collection, ledger, or Mini App questions. "
+            "You can see all tables but NEVER modify data (kernel-enforced read-only transaction). "
+            "Note: never reveal active unguessed `questions.answer_text` while `status = 'active'` or `'queued'`. "
+            + READONLY_DB_SCHEMA_SUMMARY
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "sql": {
+                    "type": "string",
+                    "description": "A single PostgreSQL SELECT or WITH...SELECT query (include LIMIT, e.g. LIMIT 25).",
+                },
+                "max_rows": {
+                    "type": "integer",
+                    "description": "Max rows to return (default 30, max 80).",
+                },
+            },
+            "required": ["sql"],
+        },
+    },
 ]
 
 
@@ -628,7 +716,22 @@ class MemoryEngine:
                         await asyncio.sleep(1.5)
                         continue
 
-                    # 2. Check if main_group_id has undigested messages ready to consolidate
+                    # 2. Check if notable Mini App activity events are ready for memory consolidation
+                    ma_stats = await db.count_undigested_mini_app_activities()
+                    ma_cnt = ma_stats["count"]
+                    ma_oldest = ma_stats["oldest_ts"]
+                    ma_age = (
+                        (datetime.now(timezone.utc) - ma_oldest).total_seconds()
+                        if ma_oldest
+                        else 0
+                    )
+                    if ma_cnt >= 10 or (ma_cnt >= 3 and ma_age >= 600):
+                        ma_ok = await self.digest_next_mini_app_activity_batch(batch_size=35)
+                        if ma_ok:
+                            await asyncio.sleep(2.0)
+                            continue
+
+                    # 3. Check if main_group_id has undigested messages ready to consolidate
                     config = await db.get_config()
                     main_group_id = config.get("main_group_id") if config else None
                     if main_group_id:
@@ -873,6 +976,79 @@ class MemoryEngine:
             )
             return True
 
+    async def digest_next_mini_app_activity_batch(
+        self,
+        batch_size: int = 35,
+    ) -> bool:
+        """
+        Consolidate notable Mini App events (`mini_app_activity_log` where `importance >= 4`)
+        into `memory_documents`, `memory_keyword_index`, `pgvector` embeddings, and `user_memory_profiles`
+        so the AI remembers Mini App accomplishments outside group chat!
+        """
+        if not get_gemini_client() or not db.pool:
+            return False
+
+        async with self._digest_lock:
+            batch = await db.get_undigested_mini_app_activity_batch(batch_size=batch_size)
+            if not batch:
+                return False
+
+            event_ids = [int(ev["id"]) for ev in batch]
+            actor_ids = sorted(
+                {
+                    int(uid)
+                    for ev in batch
+                    for uid in (ev.get("user_id"), ev.get("target_user_id"))
+                    if uid and int(uid) > 0
+                }
+            )
+            existing_profiles = await db.get_user_memory_profiles_by_ids(actor_ids)
+            profiles_block = (
+                "\n".join(
+                    _format_profile_block(existing_profiles[uid])
+                    for uid in actor_ids
+                    if uid in existing_profiles
+                )
+                or "(No prior profiles recorded for these players yet.)"
+            )
+
+            event_lines = []
+            for ev in batch:
+                dt = ev.get("created_at")
+                ts_str = (
+                    dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M")
+                    if isinstance(dt, datetime)
+                    else ""
+                )
+                uid_tag = f"[user_id={ev['user_id']}]" if ev.get("user_id") else ""
+                tgt_tag = f" -> [target_user_id={ev['target_user_id']}]" if ev.get("target_user_id") else ""
+                event_lines.append(
+                    f"[{ts_str} | {ev.get('domain')}/{ev.get('event_type')}] {uid_tag}{tgt_tag} {ev.get('summary')}"
+                )
+
+            prompt = (
+                f"EXISTING KNOWN PROFILES FOR PLAYERS IN THIS BATCH:\n{profiles_block}\n\n"
+                f"CHRONOLOGICAL MINI APP ACTIVITY LOG ({len(batch)} notable events):\n"
+                + "\n".join(event_lines)
+            )
+            try:
+                parsed = await generate_json(
+                    prompt,
+                    DIGESTION_RESPONSE_SCHEMA,
+                    system_instruction=MINIAPP_DIGESTION_SYSTEM_PROMPT,
+                    thinking_level="medium",
+                )
+            except Exception as exc:
+                logger.warning("Mini App activity memory digestion failed: %s", exc)
+                return False
+
+            if isinstance(parsed, dict):
+                await self.apply_digested_memories(parsed, embed_now=True)
+
+            await db.mark_mini_app_activities_digested(event_ids)
+            logger.info("Digested %d Mini App activity events into long-term memory.", len(event_ids))
+            return True
+
     async def answer_ask_query(
         self,
         *,
@@ -1032,6 +1208,21 @@ class MemoryEngine:
             )
 
         floating_transcript = _format_floating_window(recent_100)
+        recent_miniapp_events = await db.get_recent_mini_app_activities(limit=18)
+        miniapp_feed_lines = []
+        for ev in recent_miniapp_events:
+            dt = ev.get("created_at")
+            ts_str = (
+                dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M")
+                if isinstance(dt, datetime)
+                else ""
+            )
+            miniapp_feed_lines.append(f"• [{ts_str} | {ev.get('domain')}] {ev.get('summary')}")
+        miniapp_feed_block = (
+            "\n".join(miniapp_feed_lines)
+            if miniapp_feed_lines
+            else "(No recent Mini App events logged yet — use `get_mini_app_insights` or `query_database_readonly` to inspect all game/shop/achievement tables!)"
+        )
 
         generated_image: dict[str, Any] = {
             "bytes": None,
@@ -1166,6 +1357,15 @@ class MemoryEngine:
                     embedding=vecs[0] if vecs else None,
                     keywords=kws,
                 )
+                if doc_id and subj_id and int(subj_id) > 0:
+                    try:
+                        from achievements_engine import schedule_counter_and_achievement_check
+
+                        schedule_counter_and_achievement_check(
+                            int(subj_id), "ai_memories_stored", delta=1, display_name=subj_name
+                        )
+                    except Exception:
+                        pass
                 return {"saved": bool(doc_id), "document_id": doc_id}
 
             if fn_name == "generate_or_edit_image":
@@ -1248,6 +1448,130 @@ class MemoryEngine:
                 analysis = await describe_images(q_vis, [fetched], thinking_level="high")
                 return {"message_id": int(target_mid), "visual_analysis": analysis}
 
+            if fn_name == "get_mini_app_insights":
+                dom = (fn_args.get("domain") or "all").strip().lower()
+                q_mem = (fn_args.get("member") or "").strip()
+                target_uid = None
+                if q_mem:
+                    profs = await db.find_member_profiles(q_mem)
+                    if profs:
+                        target_uid = int(profs[0]["user_id"])
+                    else:
+                        u_r = await db.get_user_by_username(q_mem.lstrip("@"))
+                        if u_r:
+                            target_uid = int(u_r["user_id"])
+
+                recent_acts = await db.get_recent_mini_app_activities(
+                    limit=20,
+                    user_id=target_uid,
+                    domain=None if dom == "all" else dom,
+                )
+                out_payload: dict[str, Any] = {
+                    "recent_mini_app_events": [
+                        {
+                            "time_utc": (
+                                a["created_at"].astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M")
+                                if isinstance(a.get("created_at"), datetime)
+                                else str(a.get("created_at"))
+                            ),
+                            "domain": a.get("domain"),
+                            "event_type": a.get("event_type"),
+                            "summary": a.get("summary"),
+                        }
+                        for a in recent_acts
+                    ]
+                }
+                if db.pool:
+                    async with db.pool.acquire() as conn:
+                        if target_uid:
+                            from achievements_engine import collect_user_achievement_metrics
+
+                            out_payload["member_metrics"] = await collect_user_achievement_metrics(
+                                conn, target_uid
+                            )
+                            curios = await conn.fetch(
+                                """
+                                SELECT curio_key, color_variant, gifted_by_user_id, gift_message, cost_cxp
+                                FROM user_curios WHERE owner_user_id = $1
+                                ORDER BY id DESC LIMIT 15
+                                """,
+                                target_uid,
+                            )
+                            out_payload["member_curios"] = [dict(c) for c in curios]
+                        if dom in ("all", "triad"):
+                            out_payload["triad_leaders"] = await db.get_triad_leaderboard(limit=8)
+                        if dom in ("all", "slots"):
+                            sr = await conn.fetch(
+                                """
+                                SELECT COALESCE(u.display_name, u.username, u.user_id::text) AS player,
+                                       s.total_won_cxp, s.biggest_win_cxp, s.total_jackpots, s.total_spins_spent
+                                FROM slots_user_state s JOIN users u ON u.user_id = s.user_id
+                                WHERE s.total_spins_spent > 0
+                                ORDER BY s.total_won_cxp DESC LIMIT 8
+                                """
+                            )
+                            out_payload["slots_leaders"] = [dict(r) for r in sr]
+                        if dom in ("all", "clicker"):
+                            cr = await conn.fetch(
+                                """
+                                SELECT COALESCE(u.display_name, u.username, u.user_id::text) AS player,
+                                       c.total_taps, c.total_crits, c.total_orbs,
+                                       (c.total_tap_cxp + c.total_bank_cxp) AS earned_cxp
+                                FROM clicker_user_state c JOIN users u ON u.user_id = c.user_id
+                                WHERE c.total_taps > 0
+                                ORDER BY earned_cxp DESC LIMIT 8
+                                """
+                            )
+                            out_payload["clicker_leaders"] = [dict(r) for r in cr]
+                        if dom in ("all", "steal"):
+                            str_r = await conn.fetch(
+                                """
+                                SELECT COALESCE(u.display_name, u.username, u.user_id::text) AS player,
+                                       s.steals_succeeded, s.total_stolen_cxp, s.traps_triggered,
+                                       s.trap_reversed_cxp, s.shields_triggered
+                                FROM steal_user_state s JOIN users u ON u.user_id = s.user_id
+                                ORDER BY (s.total_stolen_cxp + s.trap_reversed_cxp) DESC LIMIT 8
+                                """
+                            )
+                            out_payload["steal_leaders"] = [dict(r) for r in str_r]
+                        if dom in ("all", "shop"):
+                            gr = await conn.fetch(
+                                """
+                                SELECT COALESCE(gu.display_name, gu.username) AS sender,
+                                       COALESCE(ou.display_name, ou.username) AS recipient,
+                                       uc.curio_key, uc.color_variant, uc.cost_cxp, uc.gift_message
+                                FROM user_curios uc
+                                LEFT JOIN users gu ON gu.user_id = uc.gifted_by_user_id
+                                LEFT JOIN users ou ON ou.user_id = uc.owner_user_id
+                                ORDER BY uc.id DESC LIMIT 10
+                                """
+                            )
+                            out_payload["recent_curios"] = [dict(r) for r in gr]
+                        if dom in ("all", "achievement"):
+                            ar = await conn.fetch(
+                                """
+                                SELECT COALESCE(u.display_name, u.username, u.user_id::text) AS player,
+                                       COUNT(*) AS unlocked_achievements,
+                                       COALESCE(SUM(ua.reward_cxp), 0) AS bonus_cxp
+                                FROM user_achievements ua JOIN users u ON u.user_id = ua.user_id
+                                GROUP BY u.user_id, u.display_name, u.username
+                                ORDER BY unlocked_achievements DESC LIMIT 8
+                                """
+                            )
+                            out_payload["achievement_leaders"] = [dict(r) for r in ar]
+                return out_payload
+
+            if fn_name == "query_database_readonly":
+                sql_q = (fn_args.get("sql") or "").strip()
+                max_r = min(80, max(1, int(fn_args.get("max_rows") or 30)))
+                res = await db.execute_readonly_query(sql_q, max_rows=max_r)
+                # Redact `answer_text` on any currently active/queued trivia question so nobody can cheat via `/ask`!
+                if res.get("ok") and res.get("rows"):
+                    for row in res["rows"]:
+                        if "answer_text" in row and row.get("status") in ("active", "queued", None):
+                            row["answer_text"] = "[REDACTED_ACTIVE_TRIVIA_ANSWER]"
+                return res
+
             return {"error": f"Unknown tool: {fn_name}"}
 
         if attached_images:
@@ -1293,6 +1617,7 @@ PERSONA & VIBE:
 - Never robotic or sycophantic. Match the playful, candid, eclectic energy of symm.city while staying helpful, accurate, and kind.
 - Never fabricate personal facts about members or symm. Rely on your Long-Term Memories, Member Profiles, Floating 100-Message Chat Window, and your `search_chat_history` / `get_member_memories` tools!
 - Whenever someone asks about an older conversation, specific quote, first message, or a member detail not already shown below, proactively call `search_chat_history` or `get_member_memories` before answering.
+- You have FULL READ-ONLY visibility across ALL database tables via `get_mini_app_insights` and `query_database_readonly`! Whenever someone asks about Mini App activity outside chat (Symm Triad cards/duels/story progress, Symm Slots bets/jackpots, CXP Clicker, Stealing upgrades/shields/traps, Curio Gift Shop collections/gifts, Achievements, CXP rankings, or stats), call `get_mini_app_insights` and/or `query_database_readonly` to give exact, insightful numbers! (You can read all tables, never modify them, and never spoil active unguessed trivia answers.)
 - Whenever someone shares a new durable personal fact or asks you to remember something, call `remember_fact` so it persists forever.
 
 {media_policy_block}
@@ -1308,6 +1633,9 @@ PERSONA & VIBE:
 
 === RETRIEVED LONG-TERM MEMORIES & LORE ===
 {chr(10).join(memory_lines) if memory_lines else "(No specific long-term memory documents matched yet.)"}
+
+=== RECENT MINI APP & ARCADE ACTIVITY (OUTSIDE CHAT) ===
+{miniapp_feed_block}
 
 === FLOATING CONTEXT WINDOW (MOST RECENT {len(recent_100)} GROUP MESSAGES, OLDEST -> NEWEST) ===
 {floating_transcript}
@@ -1347,7 +1675,7 @@ OUTPUT FORMATTING RULES (STRICT):
                 tool_executor=_execute_tool,
                 input_images=attached_images,
                 thinking_level="high",
-                max_tool_rounds=4,
+                max_tool_rounds=5,
             )
         except Exception as err:
             if generated_image["bytes"]:
