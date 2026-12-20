@@ -811,21 +811,6 @@ export function App() {
     }
   }, [loadCxpDirectory, oidcClientId, refreshBootstrap])
 
-  const handleWebRedirectLogin = useCallback(async () => {
-    setAuthBusy(true)
-    setAuthError(null)
-    try {
-      await startTelegramOidcRedirectLogin(oidcClientId)
-    } catch (err) {
-      setAuthError(
-        err instanceof Error
-          ? err.message
-          : 'Could not start Telegram redirect login.',
-      )
-      setAuthBusy(false)
-    }
-  }, [oidcClientId])
-
   const handleWebLogout = useCallback(() => {
     setMobileNavOpen(false)
     clearStoredWebSession()
@@ -1277,63 +1262,30 @@ export function App() {
             <div className="cyber-bg-scanlines" />
           </div>
           <div className="auth-gate-stack">
-            <CommunityDiscoveryBanner />
-            <section className="panel-card auth-gate-card cyber-bracket-card">
-              <div className="logo-big">
-                <CyberIcon name="city-crest" size={76} />
-              </div>
-              <div className="web-login-kicker">
-                <CyberIcon name="globe" size={13} />
-                <span>WEB COMMAND DECK • DESKTOP &amp; MOBILE</span>
-              </div>
-              <h1>symm.city</h1>
-              <p className="muted-copy">
-                Sign in with your Telegram account to explore Games, Curio Gift
-                Shop, CXP Statistics, AI Memory Library, and Citizen Profiles
-                right in your browser.
-              </p>
-
-              {(authError || loadErr) && (
-                <div className="web-login-error-box" role="alert">
-                  <CyberIcon name="warning" size={16} />
-                  <span>{authError || loadErr}</span>
-                </div>
-              )}
-
-              <div className="web-login-actions">
-                <button
-                  type="button"
-                  className="btn-primary btn-wide btn-with-icon telegram-oidc-btn"
-                  disabled={authBusy}
-                  onClick={() => void handleWebPopupLogin()}
-                >
-                  <CyberIcon name="telegram-portal" size={20} />
-                  <span>
-                    {authBusy
-                      ? 'Connecting to Telegram...'
-                      : 'Log in with Telegram'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  className="btn-secondary btn-wide btn-with-icon"
-                  disabled={authBusy}
-                  onClick={() => void handleWebRedirectLogin()}
-                >
-                  <CyberIcon name="key" size={15} />
-                  <span>Continue via Full-Page Redirect</span>
-                </button>
-
-                <a
-                  className="btn-ghost btn-wide btn-with-icon web-open-tg-link"
-                  href="https://t.me/symmcitybot?startapp"
-                >
-                  <CyberIcon name="play" size={15} />
-                  <span>Or open Mini App inside @symmcitybot</span>
-                </a>
-              </div>
+            <section className="symm-glitch-banner" aria-label="symm.city">
+              <h1 className="symm-pixel-wordmark" data-text="symm.city">
+                symm.city
+              </h1>
             </section>
+
+            {authError && (
+              <div className="web-login-error-box" role="alert">
+                <CyberIcon name="warning" size={16} />
+                <span>{authError}</span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="btn-primary btn-wide btn-with-icon telegram-oidc-btn"
+              disabled={authBusy}
+              onClick={() => void handleWebPopupLogin()}
+            >
+              <CyberIcon name="telegram-portal" size={20} />
+              <span>
+                {authBusy ? 'Connecting...' : 'Log in with Telegram'}
+              </span>
+            </button>
           </div>
         </main>
       )
