@@ -435,7 +435,7 @@ export const DEFAULT_APP_BACKGROUNDS: AppBackgroundDef[] = [
   {
     key: 'prismatic_vortex',
     name: 'Symmetry Singularity',
-    tagline: 'Counter-rotating sacred-geometry E8 chord webs & orbits.',
+    tagline: '3D orbiting sacred-geometry E8 singularity with dynamic camera fly-bys.',
     cost_cxp: 16000,
     tier: 'mythic',
     accent: '#fde047',

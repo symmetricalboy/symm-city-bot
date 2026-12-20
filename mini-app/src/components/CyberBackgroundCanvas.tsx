@@ -201,7 +201,7 @@ export function CyberBackgroundCanvas({
     }
 
     const drawFrame = (now: number) => {
-      const t = (now - startTime) * 0.001
+      const t = Math.max(0, (now - startTime) * 0.001)
       const pal = readThemePalette(document.documentElement)
       const colors = [pal.accent, pal.secondary, pal.gold]
 
@@ -223,8 +223,10 @@ export function CyberBackgroundCanvas({
 
         ctx.fillStyle = pal.accent
         for (let i = 0; i < (preview ? 18 : 48); i++) {
-          const sx = ((i * 197.3) % 1) * width
-          const sy = ((i * 83.7) % 1) * horizonY * 0.9
+          const hx = Math.sin(i * 127.1 + 311.7) * 43758.5453
+          const hy = Math.sin(i * 269.5 + 183.3) * 43758.5453
+          const sx = (hx - Math.floor(hx)) * width
+          const sy = (hy - Math.floor(hy)) * horizonY * 0.88
           ctx.globalAlpha = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * 1.8 + i))
           ctx.fillRect(sx, sy, 1.5, 1.5)
         }
@@ -419,8 +421,9 @@ export function CyberBackgroundCanvas({
           // Smoothly zipping data pulse along the segmented path
           const segCount = tr.pts.length - 1
           if (segCount > 0) {
-            const prog = ((t * tr.speed + tr.phase) % 1) * segCount
-            const segIdx = Math.min(segCount - 1, Math.floor(prog))
+            const norm = (((t * tr.speed + tr.phase) % 1) + 1) % 1
+            const prog = norm * segCount
+            const segIdx = Math.max(0, Math.min(segCount - 1, Math.floor(prog)))
             const localT = prog - segIdx
             const [x1, y1] = tr.pts[segIdx]
             const [x2, y2] = tr.pts[segIdx + 1]
@@ -865,7 +868,7 @@ export function CyberBackgroundCanvas({
       }
 
       // -----------------------------------------------------------------
-      // 12. prismatic_vortex — Symmetry Singularity (E8 Sacred Geometry)
+      // 12. prismatic_vortex — Symmetry Singularity (3D Orbiting Camera)
       // -----------------------------------------------------------------
       else {
         ctx.fillStyle = pal.bg
@@ -873,66 +876,202 @@ export function CyberBackgroundCanvas({
 
         const cx = width * 0.5
         const cy = height * 0.5
-        const maxR = Math.min(width, height) * (preview ? 0.44 : 0.42)
+        const baseScale = Math.min(width, height) * (preview ? 0.54 : 0.58)
 
-        const cg = ctx.createRadialGradient(cx, cy, 4, cx, cy, maxR * 1.15)
-        cg.addColorStop(0, hexToRgba(pal.accent, 0.22))
-        cg.addColorStop(0.5, hexToRgba(pal.secondary, 0.1))
-        cg.addColorStop(1, 'transparent')
-        ctx.fillStyle = cg
-        ctx.fillRect(0, 0, width, height)
+        // Dynamic 3D orbiting camera: orbits around all axes + pulls in close & drifts back
+        const camYaw = t * 0.28 + Math.sin(t * 0.17) * 0.6
+        const camPitch = Math.sin(t * 0.23) * 0.68 + Math.cos(t * 0.11) * 0.22
+        const camRoll = Math.sin(t * 0.14) * 0.35
+        // Pulls in dramatically close (1.52) then drifts out wide (3.15)
+        const zoomWave = 0.5 + 0.5 * Math.sin(t * 0.34 - 0.6)
+        const camDist = preview ? 2.45 : 1.55 + Math.pow(zoomWave, 1.25) * 1.65
+        // Gentle orbital drift so the singularity glides organically across the viewport
+        const driftX = preview ? 0 : Math.sin(t * 0.19) * width * 0.08
+        const driftY = preview ? 0 : Math.cos(t * 0.15) * height * 0.06
+        const fov = baseScale * 1.75
 
+        const cyaw = Math.cos(camYaw)
+        const syaw = Math.sin(camYaw)
+        const cpitch = Math.cos(camPitch)
+        const spitch = Math.sin(camPitch)
+        const croll = Math.cos(camRoll)
+        const sroll = Math.sin(camRoll)
+
+        const project3D = (
+          x: number,
+          y: number,
+          z: number,
+        ): { sx: number; sy: number; sc: number; zDepth: number } | null => {
+          // Yaw around Y
+          const x1 = x * cyaw - z * syaw
+          const z1 = x * syaw + z * cyaw
+          // Pitch around X
+          const y2 = y * cpitch - z1 * spitch
+          const z2 = y * spitch + z1 * cpitch
+          // Roll around Z
+          const x3 = x1 * croll - y2 * sroll
+          const y3 = x1 * sroll + y2 * croll
+
+          const zDepth = camDist - z2
+          if (zDepth <= 0.18) return null
+          const sc = fov / zDepth
+          return {
+            sx: cx + driftX + x3 * sc,
+            sy: cy + driftY + y3 * sc,
+            sc: sc / baseScale,
+            zDepth,
+          }
+        }
+
+        // Volumetric core glow anchored to the projected 3D center
+        const originP = project3D(0, 0, 0)
+        if (originP) {
+          const glowR = Math.max(40, baseScale * originP.sc * 0.95)
+          const cg = ctx.createRadialGradient(
+            originP.sx,
+            originP.sy,
+            2,
+            originP.sx,
+            originP.sy,
+            glowR,
+          )
+          cg.addColorStop(0, hexToRgba(pal.gold, 0.24))
+          cg.addColorStop(0.32, hexToRgba(pal.accent, 0.22))
+          cg.addColorStop(0.68, hexToRgba(pal.secondary, 0.09))
+          cg.addColorStop(1, 'transparent')
+          ctx.fillStyle = cg
+          ctx.fillRect(0, 0, width, height)
+        }
+
+        // 4 nested 3D sacred-geometry gyroscopic E8 rings on tilted 3D planes
         const ringSpecs = [
-          { n: 12, radius: maxR * 0.95, rot: t * 0.14, color: pal.accent, step: 5 },
-          { n: 10, radius: maxR * 0.72, rot: -t * 0.22, color: pal.secondary, step: 3 },
-          { n: 8, radius: maxR * 0.48, rot: t * 0.34, color: pal.gold, step: 3 },
+          {
+            n: 12,
+            radius: 1.05,
+            spin: t * 0.22,
+            tiltX: 0.25,
+            tiltZ: 0.1,
+            step: 5,
+            color: pal.accent,
+          },
+          {
+            n: 10,
+            radius: 0.86,
+            spin: -t * 0.31,
+            tiltX: Math.PI * 0.38,
+            tiltZ: 0.55,
+            step: 3,
+            color: pal.secondary,
+          },
+          {
+            n: 10,
+            radius: 0.72,
+            spin: t * 0.27,
+            tiltX: -Math.PI * 0.34,
+            tiltZ: -0.6,
+            step: 3,
+            color: pal.accent,
+          },
+          {
+            n: 8,
+            radius: 0.5,
+            spin: -t * 0.44,
+            tiltX: Math.PI * 0.5,
+            tiltZ: t * 0.12,
+            step: 3,
+            color: pal.gold,
+          },
         ]
 
         for (const ring of ringSpecs) {
-          const pts: Array<[number, number]> = []
+          const cTX = Math.cos(ring.tiltX)
+          const sTX = Math.sin(ring.tiltX)
+          const cTZ = Math.cos(ring.tiltZ)
+          const sTZ = Math.sin(ring.tiltZ)
+
+          const projPts: Array<ReturnType<typeof project3D>> = []
           for (let i = 0; i < ring.n; i++) {
-            const a = ring.rot + (Math.PI * 2 * i) / ring.n
-            const pulse = 1 + 0.04 * Math.sin(t * 2 + i)
-            pts.push([
-              cx + Math.cos(a) * ring.radius * pulse,
-              cy + Math.sin(a) * ring.radius * pulse,
-            ])
+            const a = ring.spin + (Math.PI * 2 * i) / ring.n
+            const pulse = 1 + 0.045 * Math.sin(t * 2.1 + i)
+            const lx = Math.cos(a) * ring.radius * pulse
+            const ly = Math.sin(a) * ring.radius * pulse
+            // Tilt local ring plane into 3D space
+            const ty = ly * cTX
+            const tz = ly * sTX
+            const rx = lx * cTZ - ty * sTZ
+            const ry = lx * sTZ + ty * cTZ
+            projPts.push(project3D(rx, ry, tz))
           }
 
-          ctx.beginPath()
+          // Draw perimeter & sacred-geometry chords with depth-modulated alpha
           for (let i = 0; i < ring.n; i++) {
-            const [x1, y1] = pts[i]
-            const [x2, y2] = pts[(i + 1) % ring.n]
-            const [x3, y3] = pts[(i + ring.step) % ring.n]
-            ctx.moveTo(x1, y1)
-            ctx.lineTo(x2, y2)
-            ctx.moveTo(x1, y1)
-            ctx.lineTo(x3, y3)
-          }
-          ctx.strokeStyle = ring.color
-          ctx.globalAlpha = 0.48
-          ctx.lineWidth = preview ? 1 : 1.35
-          ctx.stroke()
+            const p1 = projPts[i]
+            if (!p1) continue
+            const pNext = projPts[(i + 1) % ring.n]
+            const pChord = projPts[(i + ring.step) % ring.n]
 
-          ctx.fillStyle = '#ffffff'
-          ctx.globalAlpha = 0.85
-          for (const [vx, vy] of pts) {
+            if (pNext) {
+              const avgSc = (p1.sc + pNext.sc) * 0.5
+              ctx.beginPath()
+              ctx.moveTo(p1.sx, p1.sy)
+              ctx.lineTo(pNext.sx, pNext.sy)
+              ctx.strokeStyle = ring.color
+              ctx.globalAlpha = Math.min(0.85, Math.max(0.12, avgSc * 0.58))
+              ctx.lineWidth = Math.min(3, Math.max(0.7, avgSc * (preview ? 1.1 : 1.65)))
+              ctx.stroke()
+            }
+            if (pChord) {
+              const avgSc = (p1.sc + pChord.sc) * 0.5
+              ctx.beginPath()
+              ctx.moveTo(p1.sx, p1.sy)
+              ctx.lineTo(pChord.sx, pChord.sy)
+              ctx.strokeStyle = ring.color
+              ctx.globalAlpha = Math.min(0.6, Math.max(0.08, avgSc * 0.36))
+              ctx.lineWidth = Math.min(2.2, Math.max(0.6, avgSc * (preview ? 0.85 : 1.15)))
+              ctx.stroke()
+            }
+          }
+
+          // Glowing 3D vertices
+          for (const p of projPts) {
+            if (!p) continue
+            ctx.fillStyle = '#ffffff'
+            ctx.globalAlpha = Math.min(0.95, Math.max(0.25, p.sc * 0.82))
             ctx.beginPath()
-            ctx.arc(vx, vy, preview ? 1.6 : 2.4, 0, Math.PI * 2)
+            ctx.arc(
+              p.sx,
+              p.sy,
+              Math.min(5, Math.max(1.1, p.sc * (preview ? 1.8 : 2.6))),
+              0,
+              Math.PI * 2,
+            )
             ctx.fill()
           }
         }
 
-        const orbCount = preview ? 14 : 28
+        // 3D spherical starlight orbital halo surrounding the singularity
+        const orbCount = preview ? 22 : 52
         for (let k = 0; k < orbCount; k++) {
-          const phi = k * 2.39996 + t * 0.35
-          const rr = Math.sqrt((k + 1) / orbCount) * maxR * 1.15
-          const ox = cx + Math.cos(phi) * rr
-          const oy = cy + Math.sin(phi) * rr
-          ctx.fillStyle = k % 2 === 0 ? pal.gold : pal.accent
-          ctx.globalAlpha = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(t * 3 + k))
+          const theta = k * 2.39996 + t * 0.25
+          const phi = Math.acos(1 - (2 * (k + 0.5)) / orbCount)
+          const r3 = 1.25 + 0.45 * Math.sin(k * 1.7 + t * 0.6)
+          const ox = r3 * Math.sin(phi) * Math.cos(theta)
+          const oy = r3 * Math.sin(phi) * Math.sin(theta)
+          const oz = r3 * Math.cos(phi)
+          const op = project3D(ox, oy, oz)
+          if (!op) continue
+          ctx.fillStyle =
+            k % 3 === 0 ? pal.gold : k % 2 === 0 ? pal.accent : pal.secondary
+          const twinkle = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2.8 + k))
+          ctx.globalAlpha = Math.min(0.92, op.sc * 0.65 * twinkle)
           ctx.beginPath()
-          ctx.arc(ox, oy, preview ? 1.4 : 2.1, 0, Math.PI * 2)
+          ctx.arc(
+            op.sx,
+            op.sy,
+            Math.min(4.5, Math.max(0.9, op.sc * (preview ? 1.5 : 2.2))),
+            0,
+            Math.PI * 2,
+          )
           ctx.fill()
         }
         ctx.globalAlpha = 1
