@@ -1902,6 +1902,25 @@ export function App() {
             <CyberIcon name="graphs" size={18} />
             <span>Statistics</span>
           </button>
+
+          <a
+            href="https://t.me/symmcity"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="desktop-rail-link"
+            style={{ textDecoration: 'none' }}
+            onClick={(e) => {
+              setMobileNavOpen(false)
+              if (hasTelegramClientWrapper()) {
+                e.preventDefault()
+                triggerHaptic('select')
+                openTelegramGroupOrExternal('https://t.me/symmcity')
+              }
+            }}
+          >
+            <CyberIcon name="telegram-portal" size={18} />
+            <span>Chat</span>
+          </a>
         </nav>
 
         {platformMode === 'web' && (
