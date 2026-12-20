@@ -46,14 +46,10 @@ MAX_BET_PER_SPIN = 100000
 BET_OPTIONS = [10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]
 MULTI_SPIN_OPTIONS = [1, 2, 3, 5, 10, 25]
 
-# Spending more spins in a single turn boosts alignment odds, high-tier luck, and multi-line hits!
+# Multi-spin scales wager & rewards linearly without extra odds boosts.
 MULTI_SPIN_ODDS_BONUS: dict[int, dict[str, Any]] = {
-    1: {"align_bonus": 0.00, "luck_bonus": 0.00, "double_bonus": 0.00, "display_pct": 0},
-    2: {"align_bonus": 0.04, "luck_bonus": 0.08, "double_bonus": 0.03, "display_pct": 4},
-    3: {"align_bonus": 0.08, "luck_bonus": 0.16, "double_bonus": 0.06, "display_pct": 8},
-    5: {"align_bonus": 0.13, "luck_bonus": 0.26, "double_bonus": 0.10, "display_pct": 13},
-    10: {"align_bonus": 0.19, "luck_bonus": 0.38, "double_bonus": 0.14, "display_pct": 19},
-    25: {"align_bonus": 0.26, "luck_bonus": 0.55, "double_bonus": 0.20, "display_pct": 26},
+    m: {"align_bonus": 0.0, "luck_bonus": 0.0, "double_bonus": 0.0, "display_pct": 0}
+    for m in MULTI_SPIN_OPTIONS
 }
 
 # ---------------------------------------------------------------------------
@@ -879,16 +875,9 @@ def _execute_slot_spin_math(
     luck_ratio: float,
     align_chance: float,
 ) -> dict[str, Any]:
-    multi_bonus = MULTI_SPIN_ODDS_BONUS.get(
-        int(multiplier),
-        {"align_bonus": 0.0, "luck_bonus": 0.0, "double_bonus": 0.0, "display_pct": 0},
-    )
-    eff_luck_ratio = min(1.30, luck_ratio + float(multi_bonus["luck_bonus"]))
-    eff_align_chance = min(0.75, align_chance + float(multi_bonus["align_bonus"]))
-    double_line_chance = min(
-        0.55,
-        0.12 + 0.05 * eff_luck_ratio + float(multi_bonus["double_bonus"]),
-    )
+    eff_luck_ratio = min(1.0, luck_ratio)
+    eff_align_chance = min(0.65, align_chance)
+    double_line_chance = min(0.35, 0.12 + 0.05 * eff_luck_ratio)
 
     weights = [
         max(3.5, base + (high - base) * eff_luck_ratio)

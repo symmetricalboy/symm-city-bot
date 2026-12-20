@@ -1569,15 +1569,6 @@ export function SlotsGameView({
               <div className="slots-multispin-bar">
                 <div className="row-between">
                   <span className="multispin-label">MULTI-SPIN</span>
-                  {(catalog.multi_odds_bonuses?.[String(effectivePullMulti)] ?? 0) >
-                  0 ? (
-                    <span className="open-duels-live-pill">
-                      +{catalog.multi_odds_bonuses?.[String(effectivePullMulti)]}%
-                      ODDS BOOST
-                    </span>
-                  ) : (
-                    <span className="tiny-hint">Higher multi = better odds</span>
-                  )}
                 </div>
                 <div
                   className="multispin-pills"
