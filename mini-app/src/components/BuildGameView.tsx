@@ -576,11 +576,11 @@ export function BuildGameView({
 
   return (
     <div className="build-view-root cyber-view-enter">
-      {/* ================= TAB 1: CITY (INTERACTIVE 6x6 GRID) ================= */}
+      {/* ================= TAB 1: CITY (SYMMETRICAL SINGLE-SCREEN BENTO) ================= */}
       {activePage === 'city' && (
-        <div className="tab-panel-inner">
-          {/* District Nexus Command Header + Passive Vault Harvest */}
-          <section className="panel-card cyber-bracket-card build-hud-card">
+        <div className="build-city-bento">
+          {/* District Nexus Command Header + Passive Vault Harvest (Top-Right on Desktop) */}
+          <section className="panel-card cyber-bracket-card build-hud-card build-bento-hud">
             <div className="build-hud-top">
               <div
                 className="build-nexus-orb"
@@ -731,20 +731,18 @@ export function BuildGameView({
             </div>
           </section>
 
-          {/* Interactive 6x6 Grid + Tile Inspector Split */}
-          <div className="build-workspace-split">
-            {/* 6x6 Neon District Grid */}
-            <section
-              className="panel-card build-grid-stage"
-              style={
-                {
-                  background: activeBiome?.bg,
-                  '--build-grid-line':
-                    activeBiome?.grid_line || 'rgba(52,211,153,0.24)',
-                  '--build-biome-accent': activeBiome?.accent || '#34d399',
-                } as React.CSSProperties
-              }
-            >
+          {/* 6x6 Neon District Grid (Full Left Column on Desktop) */}
+          <section
+            className="panel-card build-grid-stage build-bento-grid"
+            style={
+              {
+                background: activeBiome?.bg,
+                '--build-grid-line':
+                  activeBiome?.grid_line || 'rgba(52,211,153,0.24)',
+                '--build-biome-accent': activeBiome?.accent || '#34d399',
+              } as React.CSSProperties
+            }
+          >
               <div className="row-between">
                 <span className="tiny-hint">
                   {moveSource
@@ -813,8 +811,8 @@ export function BuildGameView({
               </div>
             </section>
 
-            {/* Tile Inspector / Construction Drawer */}
-            <section className="panel-card build-inspector-panel">
+            {/* Tile Inspector / Construction Drawer (Bottom-Right on Desktop) */}
+            <section className="panel-card build-inspector-panel build-bento-inspector">
               {selectedCoord && selectedTile && selectedDef ? (
                 <div className="build-tile-detail">
                   <div className="row-between">
@@ -980,7 +978,6 @@ export function BuildGameView({
                 </div>
               )}
             </section>
-          </div>
         </div>
       )}
 

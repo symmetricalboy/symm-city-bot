@@ -1781,11 +1781,28 @@ export function App() {
             className="desktop-brand-card sidebar-user-btn"
             onClick={() => openUserProfile(myUserId, 'dossier')}
           >
-            <span className="sidebar-user-name">
-              {profile.user.username
+            {(() => {
+              const label = profile.user.username
                 ? `@${profile.user.username}`
-                : profile.user.display_name || 'Citizen'}
-            </span>
+                : profile.user.display_name || 'Citizen'
+              const len = label.length
+              const autoFontSize =
+                len > 22
+                  ? '0.72rem'
+                  : len > 18
+                    ? '0.8rem'
+                    : len > 14
+                      ? '0.88rem'
+                      : '0.96rem'
+              return (
+                <span
+                  className="sidebar-user-name"
+                  style={{ fontSize: autoFontSize }}
+                >
+                  {label}
+                </span>
+              )
+            })()}
           </button>
           <button
             type="button"
