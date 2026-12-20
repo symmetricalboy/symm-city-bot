@@ -897,7 +897,7 @@ def _describe_cxp_activity_row(
         if sub == "harvest":
             return "Build city vault harvest"
         if sub == "raid_win":
-            return f"Build drone raid vs. {cp_name}" if cp_name else "Build drone raid victory"
+            return f"Build drone raid vs. {cp}" if counterparty_name else "Build drone raid victory"
         if sub == "construct":
             return "Build construction"
         if sub == "upgrade":

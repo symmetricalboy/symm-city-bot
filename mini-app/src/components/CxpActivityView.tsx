@@ -111,11 +111,11 @@ export function CxpActivityView({ onLiveCxpChange }: CxpActivityViewProps) {
               <CyberIcon name="history" size={20} />
               <span>CXP Activity Log</span>
             </h2>
-            <span className="tiny-hint">
+            <div className="tiny-hint" style={{ marginTop: '0.2rem' }}>
               {totalCount.toLocaleString()} ledger{' '}
               {totalCount === 1 ? 'event' : 'events'}
               {balance !== null ? ` • Balance: ${balance.toLocaleString()} CXP` : ''}
-            </span>
+            </div>
           </div>
           <button
             type="button"
