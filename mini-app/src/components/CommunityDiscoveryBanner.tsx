@@ -1,4 +1,8 @@
-import { openTelegramGroupOrExternal, triggerHaptic } from '../telegram'
+import {
+  hasTelegramClientWrapper,
+  openTelegramGroupOrExternal,
+  triggerHaptic,
+} from '../telegram'
 import { CyberIcon } from './CyberIcon'
 
 export function CommunityDiscoveryBanner() {
@@ -25,7 +29,7 @@ export function CommunityDiscoveryBanner() {
               rel="noopener noreferrer"
               className="community-inline-url"
               onClick={(e) => {
-                if (window.Telegram?.WebApp) {
+                if (hasTelegramClientWrapper()) {
                   e.preventDefault()
                   triggerHaptic('select')
                   openTelegramGroupOrExternal('https://t.me/symmcity')
@@ -34,21 +38,21 @@ export function CommunityDiscoveryBanner() {
             >
               t.me/symmcity
             </a>{' '}
-            — you can also always find the chat group at{' '}
+            — or jump right in via{' '}
             <a
-              href="https://symm.city"
+              href="https://symm.city/chat"
               target="_blank"
               rel="noopener noreferrer"
               className="community-inline-url"
               onClick={(e) => {
-                if (window.Telegram?.WebApp?.openLink) {
+                if (hasTelegramClientWrapper()) {
                   e.preventDefault()
                   triggerHaptic('select')
-                  openTelegramGroupOrExternal('https://symm.city')
+                  openTelegramGroupOrExternal('https://t.me/symmcity')
                 }
               }}
             >
-              symm.city
+              symm.city/chat
             </a>
             !
           </p>
@@ -62,7 +66,7 @@ export function CommunityDiscoveryBanner() {
           rel="noopener noreferrer"
           className="btn-primary btn-compact btn-with-icon community-join-cta"
           onClick={(e) => {
-            if (window.Telegram?.WebApp) {
+            if (hasTelegramClientWrapper()) {
               e.preventDefault()
               triggerHaptic('medium')
               openTelegramGroupOrExternal('https://t.me/symmcity')

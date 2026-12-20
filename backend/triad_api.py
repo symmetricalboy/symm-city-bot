@@ -27,6 +27,7 @@ from group_announcer import (
     schedule_group_announcement,
 )
 from handlers.cxp import calculate_level
+from oidc_auth_api import WEB_SESSION_PREFIX, verify_web_session_token
 from themes_catalog import APP_THEMES_CATALOG
 from triad_catalog import (
     ALL_CARDS_LIST,
@@ -45,7 +46,7 @@ from triad_engine import (
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MINI_APP_URL = "https://mini-app-production-14518912.up.railway.app"
+DEFAULT_MINI_APP_URL = "https://symm.city"
 TURN_TIMEOUT_SECONDS = 45
 CLAIM_TIMEOUT_SECONDS = 25
 
@@ -123,11 +124,15 @@ def verify_telegram_init_data(raw_init_data: str | None) -> dict[str, Any]:
             }
         raise HTTPException(
             status_code=401,
-            detail="Missing Telegram Mini App authentication (open inside @symmcitybot on Telegram).",
+            detail="Authentication required — log in with Telegram on symm.city or open inside @symmcitybot.",
         )
 
-    if allow_dev and raw_init_data.startswith("dev:"):
-        parts = raw_init_data.split(":")
+    cleaned_token = raw_init_data.strip()
+    if cleaned_token.startswith(WEB_SESSION_PREFIX):
+        return verify_web_session_token(cleaned_token)
+
+    if allow_dev and cleaned_token.startswith("dev:"):
+        parts = cleaned_token.split(":")
         uid = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 1
         uname = parts[2] if len(parts) > 2 else f"dev_{uid}"
         return {"user_id": uid, "display_name": uname, "username": uname}

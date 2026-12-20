@@ -45,10 +45,16 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, BoundaryState>
   }
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <AppErrorBoundary>
-      <App />
-    </AppErrorBoundary>
-  </StrictMode>,
-)
+const CHAT_GROUP_URL = 'https://t.me/symmcity'
+
+if (/^\/chat\/?$/i.test(window.location.pathname)) {
+  window.location.replace(CHAT_GROUP_URL)
+} else {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <AppErrorBoundary>
+        <App />
+      </AppErrorBoundary>
+    </StrictMode>,
+  )
+}

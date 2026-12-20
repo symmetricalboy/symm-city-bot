@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  authApi,
   clickerApi,
   connectMatchWebSocket,
   cxpApi,
   extractRequestedMatchId,
   extractStartParam,
+  getTelegramInitData,
   memoryApi,
   quizApi,
   slotsApi,
@@ -51,10 +53,22 @@ import {
 import { ThemeStudioModal } from './components/ThemeStudioModal'
 import { TriadCardView } from './components/TriadCardView'
 import {
+  type AppPlatformMode,
+  detectPlatformMode,
+  hasTelegramClientWrapper,
   initTelegramFullscreenAndSafeAreas,
   openTelegramGroupOrExternal,
   triggerHaptic,
 } from './telegram'
+import {
+  clearStoredWebSession,
+  DEFAULT_TELEGRAM_OIDC_CLIENT_ID,
+  extractOidcRedirectCallback,
+  preloadTelegramOidcScript,
+  requestTelegramOidcPopupIdToken,
+  setStoredWebSession,
+  startTelegramOidcRedirectLogin,
+} from './webAuth'
 import {
   applyAppThemeToDocument,
   DEFAULT_APP_THEMES,
@@ -200,6 +214,13 @@ export function App() {
   const [boot, setBoot] = useState<BootstrapPayload | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [platformMode] = useState<AppPlatformMode>(() => detectPlatformMode())
+  const [oidcClientId, setOidcClientId] = useState<string>(
+    DEFAULT_TELEGRAM_OIDC_CLIENT_ID,
+  )
+  const [authBusy, setAuthBusy] = useState(false)
+  const [authError, setAuthError] = useState<string | null>(null)
+  const bootInitRanRef = useRef(false)
 
   const [appView, setAppView] = useState<AppView>(getInitialAppView)
   const [triadTab, setTriadTab] = useState<TriadTab>(getInitialTriadTab)
@@ -430,6 +451,7 @@ export function App() {
   }, [])
 
   useEffect(() => {
+    if (!hasTelegramClientWrapper()) return
     const bb = window.Telegram?.WebApp?.BackButton
     if (!bb) return
     if (appView === 'home') {
@@ -537,8 +559,7 @@ export function App() {
     [showToast],
   )
 
-  useEffect(() => {
-    void refreshBootstrap()
+  const loadCxpDirectory = useCallback(() => {
     void cxpApi
       .leaderboard({ limit: 120 })
       .then((res) => {
@@ -546,9 +567,131 @@ export function App() {
         setContestActive(res.contest.active)
       })
       .catch(() => {})
-  }, [refreshBootstrap])
+  }, [])
 
   useEffect(() => {
+    if (bootInitRanRef.current) return
+    bootInitRanRef.current = true
+
+    if (platformMode !== 'web') {
+      void refreshBootstrap().then((data) => {
+        if (data) loadCxpDirectory()
+      })
+      return
+    }
+
+    void (async () => {
+      void authApi
+        .config()
+        .then((cfg) => {
+          if (cfg.client_id) setOidcClientId(cfg.client_id)
+        })
+        .catch(() => {})
+
+      const oidcCallback = extractOidcRedirectCallback()
+      if (oidcCallback?.kind === 'error') {
+        setAuthError(oidcCallback.message)
+      } else if (oidcCallback?.kind === 'code') {
+        try {
+          const loginRes = await authApi.exchangeCode({
+            code: oidcCallback.code,
+            redirectUri: oidcCallback.redirectUri,
+            codeVerifier: oidcCallback.codeVerifier,
+            expectedNonce: oidcCallback.expectedNonce,
+          })
+          setStoredWebSession(loginRes.session_token)
+          setAuthError(null)
+        } catch (err) {
+          setAuthError(
+            err instanceof Error
+              ? err.message
+              : 'Telegram sign-in exchange failed.',
+          )
+        }
+      }
+
+      if (!getTelegramInitData()) {
+        setBoot(null)
+        setLoadErr(null)
+        setLoading(false)
+        void preloadTelegramOidcScript()
+        return
+      }
+
+      const data = await refreshBootstrap()
+      if (data) {
+        loadCxpDirectory()
+      } else {
+        setLoadErr(null)
+        void preloadTelegramOidcScript()
+      }
+    })()
+  }, [loadCxpDirectory, platformMode, refreshBootstrap])
+
+  const handleWebPopupLogin = useCallback(async () => {
+    if (window.matchMedia('(max-width: 720px)').matches) {
+      setAuthBusy(true)
+      setAuthError(null)
+      try {
+        await startTelegramOidcRedirectLogin(oidcClientId)
+      } catch (err) {
+        setAuthError(
+          err instanceof Error
+            ? err.message
+            : 'Could not start Telegram login.',
+        )
+        setAuthBusy(false)
+      }
+      return
+    }
+
+    setAuthBusy(true)
+    setAuthError(null)
+    try {
+      const { idToken, nonce } =
+        await requestTelegramOidcPopupIdToken(oidcClientId)
+      const res = await authApi.loginWithIdToken(idToken, nonce)
+      setStoredWebSession(res.session_token)
+      setLoading(true)
+      const data = await refreshBootstrap()
+      if (data) {
+        loadCxpDirectory()
+      }
+    } catch (err) {
+      setAuthError(
+        err instanceof Error ? err.message : 'Telegram login failed.',
+      )
+    } finally {
+      setAuthBusy(false)
+    }
+  }, [loadCxpDirectory, oidcClientId, refreshBootstrap])
+
+  const handleWebRedirectLogin = useCallback(async () => {
+    setAuthBusy(true)
+    setAuthError(null)
+    try {
+      await startTelegramOidcRedirectLogin(oidcClientId)
+    } catch (err) {
+      setAuthError(
+        err instanceof Error
+          ? err.message
+          : 'Could not start Telegram redirect login.',
+      )
+      setAuthBusy(false)
+    }
+  }, [oidcClientId])
+
+  const handleWebLogout = useCallback(() => {
+    clearStoredWebSession()
+    setBoot(null)
+    setCurrentMatch(null)
+    setLoadErr(null)
+    setAuthError(null)
+    void preloadTelegramOidcScript()
+  }, [])
+
+  useEffect(() => {
+    if (!boot) return
     if (appView === 'home' || appView === 'games') {
       void slotsApi
         .state()
@@ -1025,6 +1168,80 @@ export function App() {
   }
 
   if (loadErr || !boot) {
+    if (platformMode === 'web') {
+      return (
+        <main className="loading-screen">
+          <div className="cyber-bg-stage" aria-hidden="true">
+            <div className="cyber-bg-skyline" />
+            <div className="cyber-bg-grid" />
+            <div className="cyber-bg-glow-a" />
+            <div className="cyber-bg-glow-b" />
+            <div className="cyber-bg-scanlines" />
+          </div>
+          <div className="auth-gate-stack">
+            <CommunityDiscoveryBanner />
+            <section className="panel-card auth-gate-card cyber-bracket-card">
+              <div className="logo-big">
+                <CyberIcon name="city-crest" size={76} />
+              </div>
+              <div className="web-login-kicker">
+                <CyberIcon name="globe" size={13} />
+                <span>WEB COMMAND DECK • DESKTOP &amp; MOBILE</span>
+              </div>
+              <h1>symm.city</h1>
+              <p className="muted-copy">
+                Sign in with your Telegram account to explore Games, Symm Triad,
+                Quiz Show, AI Memory Library, Stealing &amp; Traps, Curio Gift
+                Shop, 12 App Themes, Citizen Profiles, CXP Graphs, and
+                Leaderboards right in your browser.
+              </p>
+
+              {(authError || loadErr) && (
+                <div className="web-login-error-box" role="alert">
+                  <CyberIcon name="warning" size={16} />
+                  <span>{authError || loadErr}</span>
+                </div>
+              )}
+
+              <div className="web-login-actions">
+                <button
+                  type="button"
+                  className="btn-primary btn-wide btn-with-icon telegram-oidc-btn"
+                  disabled={authBusy}
+                  onClick={() => void handleWebPopupLogin()}
+                >
+                  <CyberIcon name="telegram-portal" size={20} />
+                  <span>
+                    {authBusy
+                      ? 'Connecting to Telegram...'
+                      : 'Log in with Telegram'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className="btn-secondary btn-wide btn-with-icon"
+                  disabled={authBusy}
+                  onClick={() => void handleWebRedirectLogin()}
+                >
+                  <CyberIcon name="key" size={15} />
+                  <span>Continue via Full-Page Redirect</span>
+                </button>
+
+                <a
+                  className="btn-ghost btn-wide btn-with-icon web-open-tg-link"
+                  href="https://t.me/symmcitybot?startapp"
+                >
+                  <CyberIcon name="play" size={15} />
+                  <span>Or open Mini App inside @symmcitybot</span>
+                </a>
+              </div>
+            </section>
+          </div>
+        </main>
+      )
+    }
+
     return (
       <main className="loading-screen">
         <div className="cyber-bg-stage" aria-hidden="true">
@@ -1043,15 +1260,28 @@ export function App() {
             <h1>symm.city</h1>
             <p className="muted-copy">
               {loadErr ||
-                'Launch the symm.city Mini App inside Telegram via @symmcitybot to explore Games, Quiz Show, AI Memory Library, Stealing, Gift Shop, Themes, Achievements, Profiles, CXP Graphs, and Leaderboards.'}
+                'Launch the symm.city Mini App inside Telegram via @symmcitybot or sign in on the web at symm.city.'}
             </p>
-            <a
-              className="btn-primary btn-wide btn-with-icon"
-              href="https://t.me/symmcitybot?startapp"
-            >
-              <CyberIcon name="play" size={16} />
-              <span>Open in @symmcitybot</span>
-            </a>
+            <div className="web-login-actions">
+              <button
+                type="button"
+                className="btn-primary btn-wide btn-with-icon"
+                onClick={() => {
+                  setLoading(true)
+                  void refreshBootstrap()
+                }}
+              >
+                <CyberIcon name="refresh" size={16} />
+                <span>Retry Connection</span>
+              </button>
+              <a
+                className="btn-secondary btn-wide btn-with-icon"
+                href="https://t.me/symmcitybot?startapp"
+              >
+                <CyberIcon name="play" size={16} />
+                <span>Open in @symmcitybot</span>
+              </a>
+            </div>
           </section>
         </div>
       </main>
@@ -1617,7 +1847,7 @@ export function App() {
             rel="noopener noreferrer"
             className="desktop-rail-chat-link"
             onClick={(e) => {
-              if (window.Telegram?.WebApp) {
+              if (hasTelegramClientWrapper()) {
                 e.preventDefault()
                 triggerHaptic('select')
                 openTelegramGroupOrExternal('https://t.me/symmcity')
@@ -1625,8 +1855,18 @@ export function App() {
             }}
           >
             <CyberIcon name="telegram-portal" size={18} />
-            <span>@symmcity • symm.city</span>
+            <span>@symmcity • symm.city/chat</span>
           </a>
+          {platformMode === 'web' && (
+            <button
+              type="button"
+              className="desktop-rail-theme-btn btn-with-icon"
+              onClick={handleWebLogout}
+            >
+              <CyberIcon name="lock" size={16} />
+              <span>Sign Out of Web</span>
+            </button>
+          )}
         </div>
       </aside>
 
@@ -1688,6 +1928,21 @@ export function App() {
           )}
 
           <div className="hud-stats">
+            {platformMode === 'tg-desktop' && (
+              <button
+                type="button"
+                className="hud-chip hud-profile-pill-btn btn-with-icon"
+                onClick={() => {
+                  triggerHaptic('select')
+                  openTelegramGroupOrExternal('https://symm.city')
+                }}
+                aria-label="Open widescreen web app at symm.city"
+                title="Open symm.city in your browser for Widescreen Desktop & Mobile views"
+              >
+                <CyberIcon name="external-link" size={14} />
+                <span>Web</span>
+              </button>
+            )}
             <button
               type="button"
               className="hud-chip hud-profile-pill-btn btn-with-icon"
@@ -1730,6 +1985,17 @@ export function App() {
               <CyberIcon name="cxp-coin" size={16} />
               <span>{profile.user.cxp.toLocaleString()} CXP</span>
             </button>
+            {platformMode === 'web' && (
+              <button
+                type="button"
+                className="hud-chip hud-profile-pill-btn hud-mobile-logout-btn btn-with-icon"
+                onClick={handleWebLogout}
+                aria-label="Sign out of symm.city web session"
+                title="Sign out of web session"
+              >
+                <CyberIcon name="lock" size={14} />
+              </button>
+            )}
           </div>
         </header>
       )}

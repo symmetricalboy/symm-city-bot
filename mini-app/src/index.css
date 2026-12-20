@@ -6425,7 +6425,12 @@ html[data-motion-paused='true'] .cyber-view-enter {
     0.75rem,
     calc(var(--tg-safe-top, 0px) + var(--tg-content-safe-top, 0px) + 0.45rem)
   );
-  /* Generous mobile top clearance so fullscreen TG floating nav/close/menu pills never overlap UI */
+  /* Natural top padding for standalone mobile browsers (symm.city) & compact TG Desktop */
+  --mobile-top-clearance: max(0.65rem, env(safe-area-inset-top, 0px));
+}
+
+:root[data-platform-mode='tg-mobile'] {
+  /* Generous mobile top clearance ONLY inside fullscreen Telegram Mobile (iOS/Android) so floating TG nav/close pills never overlap UI */
   --mobile-top-clearance: max(
     5.85rem,
     calc(
@@ -6519,6 +6524,54 @@ html[data-motion-paused='true'] .cyber-view-enter {
   inline-size: min(94vw, 34rem);
   display: grid;
   gap: 0.85rem;
+}
+
+.web-login-kicker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  margin-inline: auto;
+  padding: 0.22rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 44%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, rgba(6, 10, 20, 0.72));
+  color: var(--accent);
+  font-size: 0.64rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.web-login-actions {
+  display: grid;
+  gap: 0.55rem;
+  inline-size: 100%;
+  margin-block-start: 0.25rem;
+}
+
+.telegram-oidc-btn {
+  padding-block: 0.78rem;
+  font-size: 0.95rem;
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.web-login-error-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.62rem 0.78rem;
+  border-radius: 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--enemy-color) 55%, transparent);
+  background: color-mix(in srgb, var(--enemy-color) 16%, rgba(10, 8, 18, 0.82));
+  color: var(--text-primary);
+  font-size: 0.78rem;
+  line-height: 1.38;
+  text-align: left;
+}
+
+.web-open-tg-link {
+  text-decoration: none;
+  font-size: 0.79rem;
 }
 
 .community-discovery-banner {
@@ -7094,9 +7147,15 @@ html[data-motion-paused='true'] .cyber-view-enter {
 
 /* =====================================================================
    FULLSCREEN DESKTOP COMMAND DECK LAYOUT (>= 960px & >= 1280px)
+   Active in Standalone Web Browsers (symm.city); Telegram Desktop stays compact mobile!
    Covers EVERY Screen, Page, Sub-App, Game, Modal & Duel Stage
    ===================================================================== */
 @media (min-width: 960px) {
+  :root:not([data-tg-desktop='true']) {
+  .hud-mobile-logout-btn {
+    display: none;
+  }
+
   /* 1. Fullscreen Widescreen App Shell + Persistent Left Navigation Rail */
   .miniapp-root {
     max-inline-size: none;
@@ -7628,41 +7687,46 @@ html[data-motion-paused='true'] .cyber-view-enter {
   .pack-reveal-dialog {
     inline-size: min(90vw, 44rem);
   }
+  }
 }
 
 /* Ultra-Wide / Full Desktop Breakpoint (>= 1180px & >= 1360px) */
 @media (min-width: 1180px) {
-  /* 3-Pane Split Memory Workstation: Shelves | Cards Grid | Live Sticky Reader */
-  .memory-explorer-workspace {
-    grid-template-columns: 15rem minmax(0, 1fr) 23.5rem;
-  }
+  :root:not([data-tg-desktop='true']) {
+    /* 3-Pane Split Memory Workstation: Shelves | Cards Grid | Live Sticky Reader */
+    .memory-explorer-workspace {
+      grid-template-columns: 15rem minmax(0, 1fr) 23.5rem;
+    }
 
-  .memory-desktop-reader {
-    display: grid;
-    position: sticky;
-    top: 5.2rem;
-    max-block-size: calc(100dvh - 6.2rem);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    align-content: start;
+    .memory-desktop-reader {
+      display: grid;
+      position: sticky;
+      top: 5.2rem;
+      max-block-size: calc(100dvh - 6.2rem);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      align-content: start;
+    }
   }
 }
 
 @media (min-width: 1360px) {
-  .hub-home-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+  :root:not([data-tg-desktop='true']) {
+    .hub-home-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
 
-  .achievements-card-list,
-  .memory-dossiers-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+    .achievements-card-list,
+    .memory-dossiers-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
 
-  .theme-studio-dialog {
-    inline-size: min(90vw, 62rem);
-  }
+    .theme-studio-dialog {
+      inline-size: min(90vw, 62rem);
+    }
 
-  .theme-studio-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    .theme-studio-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
   }
 }

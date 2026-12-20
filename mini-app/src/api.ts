@@ -39,6 +39,10 @@ import type {
   UserProfilePayload,
   UserStats,
 } from './types'
+import {
+  clearStoredWebSession,
+  getStoredWebSession,
+} from './webAuth'
 
 const DEFAULT_BACKEND_URL = 'https://symm-city-bot-production.up.railway.app'
 
@@ -49,6 +53,8 @@ export const API_BASE_URL: string = (
 export function getTelegramInitData(): string {
   const tgInit = window.Telegram?.WebApp?.initData
   if (tgInit && tgInit.length > 0) return tgInit
+  const webSess = getStoredWebSession()
+  if (webSess && webSess.length > 0) return webSess
   const params = new URLSearchParams(window.location.search)
   return params.get('dev_auth') || ''
 }
@@ -96,6 +102,13 @@ async function requestJson<T>(
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
+    if (
+      res.status === 401 &&
+      initData.startsWith('websess:') &&
+      !(window.Telegram?.WebApp?.initData)
+    ) {
+      clearStoredWebSession()
+    }
     const msg =
       typeof data?.detail === 'string'
         ? data.detail
@@ -103,6 +116,54 @@ async function requestJson<T>(
     throw new Error(msg)
   }
   return data as T
+}
+
+export interface WebAuthLoginResponse {
+  ok: boolean
+  session_token: string
+  user: {
+    user_id: number
+    display_name: string
+    username?: string | null
+    picture?: string | null
+  }
+}
+
+export const authApi = {
+  config: () =>
+    requestJson<{
+      ok: boolean
+      oidc_enabled: boolean
+      client_id: string | null
+      authorization_endpoint: string
+      scopes: string[]
+      chat_url: string
+    }>('/api/auth/config'),
+
+  loginWithIdToken: (idToken: string, expectedNonce?: string) =>
+    requestJson<WebAuthLoginResponse>('/api/auth/oidc/id-token', {
+      method: 'POST',
+      body: JSON.stringify({
+        id_token: idToken,
+        expected_nonce: expectedNonce ?? null,
+      }),
+    }),
+
+  exchangeCode: (opts: {
+    code: string
+    redirectUri: string
+    codeVerifier?: string
+    expectedNonce?: string
+  }) =>
+    requestJson<WebAuthLoginResponse>('/api/auth/oidc/exchange', {
+      method: 'POST',
+      body: JSON.stringify({
+        code: opts.code,
+        redirect_uri: opts.redirectUri,
+        code_verifier: opts.codeVerifier ?? null,
+        expected_nonce: opts.expectedNonce ?? null,
+      }),
+    }),
 }
 
 export const triadApi = {

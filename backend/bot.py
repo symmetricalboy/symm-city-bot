@@ -104,6 +104,7 @@ from cxp_analytics_api import cxp_analytics_router
 from clicker_api import clicker_router
 from group_announcer import set_announcer_application
 from memory_api import memory_router
+from oidc_auth_api import oidc_auth_router
 from quiz_api import quiz_router
 from slots_api import slots_router
 from social_api import social_router
@@ -511,11 +512,14 @@ def main() -> None:
     # We need a FastAPI application to serve the bot webhooks & Symm Triad Mini App API
     from fastapi import FastAPI, Request, Response
     from fastapi.middleware.cors import CORSMiddleware
+    from fastapi.responses import RedirectResponse
     import uvicorn
 
     fastapi_app = FastAPI(title="symm.city bot & Symm Triad API")
     allowed_origins = [
         get_mini_app_url(),
+        "https://symm.city",
+        "https://www.symm.city",
         "http://localhost:5173",
         "http://127.0.0.1:5173",
     ]
@@ -533,6 +537,7 @@ def main() -> None:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    fastapi_app.include_router(oidc_auth_router)
     fastapi_app.include_router(triad_router)
     fastapi_app.include_router(cxp_analytics_router)
     fastapi_app.include_router(clicker_router)
@@ -547,6 +552,11 @@ def main() -> None:
     @fastapi_app.get("/health")
     async def health_check():
         return {"status": "ok", "bot": "symm.city bot", "mini_app": get_mini_app_url()}
+
+    @fastapi_app.get("/chat", include_in_schema=False)
+    @fastapi_app.get("/chat/", include_in_schema=False)
+    async def chat_redirect():
+        return RedirectResponse(url="https://t.me/symmcity", status_code=302)
 
     # ---------------------------------------------------------
     # Webhook and FastAPI Startup

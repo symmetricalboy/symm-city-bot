@@ -65,18 +65,85 @@ export interface TelegramWebApp {
   offEvent: (eventType: TelegramWebAppEvent, callback: () => void) => void
 }
 
+export interface TelegramOidcLoginResult {
+  id_token?: string
+  error?: string
+  user?: {
+    id?: number
+    name?: string
+    preferred_username?: string
+    picture?: string
+  }
+}
+
+export interface TelegramOidcLoginApi {
+  auth: (
+    options: {
+      client_id: number | string
+      request_access?: Array<'phone' | 'write'>
+      nonce?: string
+      lang?: string
+    },
+    callback: (data: TelegramOidcLoginResult | false) => void,
+  ) => void
+}
+
 declare global {
   interface Window {
     Telegram?: {
       WebApp?: TelegramWebApp
+      Login?: TelegramOidcLoginApi
     }
   }
+}
+
+/**
+ * 3-Way Platform Display Mode:
+ * - `'tg-mobile'`: Inside Telegram iOS / Android client -> requestFullscreen() + generous top safe-area gap
+ * - `'tg-desktop'`: Inside Telegram Desktop / macOS / Web client -> compact minimizable window (never fullscreen), mobile layout
+ * - `'web'`: Standalone browser at https://symm.city -> Telegram OIDC Login + responsive Desktop (>=960px) & Mobile (<960px) layouts
+ */
+export type AppPlatformMode = 'tg-mobile' | 'tg-desktop' | 'web'
+
+const TG_MOBILE_PLATFORMS = new Set(['ios', 'android', 'android_x'])
+
+export function hasTelegramClientWrapper(): boolean {
+  const tg = window.Telegram?.WebApp
+  return Boolean(tg && typeof tg.initData === 'string' && tg.initData.length > 0)
+}
+
+export function detectPlatformMode(): AppPlatformMode {
+  try {
+    const override = new URLSearchParams(window.location.search).get(
+      'platform_mode',
+    )
+    if (
+      override === 'tg-mobile' ||
+      override === 'tg-desktop' ||
+      override === 'web'
+    ) {
+      return override
+    }
+  } catch {
+    // Ignore URL parsing errors
+  }
+
+  const tg = window.Telegram?.WebApp
+  if (!hasTelegramClientWrapper() || !tg) {
+    return 'web'
+  }
+  const platform = (tg.platform || '').toLowerCase()
+  if (TG_MOBILE_PLATFORMS.has(platform)) {
+    return 'tg-mobile'
+  }
+  return 'tg-desktop'
 }
 
 export function triggerHaptic(
   kind: 'select' | 'light' | 'medium' | 'heavy' | 'success' | 'warning' | 'error',
 ): void {
   try {
+    if (!hasTelegramClientWrapper()) return
     const hf = window.Telegram?.WebApp?.HapticFeedback
     if (!hf) return
     if (kind === 'select') hf.selectionChanged()
@@ -93,13 +160,15 @@ export function triggerHaptic(
 export function openTelegramGroupOrExternal(url: string): void {
   try {
     const tg = window.Telegram?.WebApp
-    if (tg && /^https?:\/\/t\.me\//i.test(url) && tg.openTelegramLink) {
-      tg.openTelegramLink(url)
-      return
-    }
-    if (tg && tg.openLink) {
-      tg.openLink(url)
-      return
+    if (hasTelegramClientWrapper() && tg) {
+      if (/^https?:\/\/t\.me\//i.test(url) && tg.openTelegramLink) {
+        tg.openTelegramLink(url)
+        return
+      }
+      if (tg.openLink) {
+        tg.openLink(url)
+        return
+      }
     }
   } catch {
     // Fallback to standard browser open
@@ -109,20 +178,25 @@ export function openTelegramGroupOrExternal(url: string): void {
 
 export function initTelegramFullscreenAndSafeAreas(): () => void {
   const root = document.documentElement
+  const mode = detectPlatformMode()
   const tg = window.Telegram?.WebApp
-  if (!tg) {
+
+  root.setAttribute('data-platform-mode', mode)
+
+  if (mode === 'web' || !tg) {
     root.setAttribute('data-in-telegram', 'false')
+    root.setAttribute('data-tg-mobile', 'false')
+    root.setAttribute('data-tg-desktop', 'false')
+    root.setAttribute('data-tg-fullscreen', 'false')
     return () => {}
   }
 
+  const isTgMobile = mode === 'tg-mobile'
+  const isTgDesktop = mode === 'tg-desktop'
+
   root.setAttribute('data-in-telegram', 'true')
-  const platform = (tg.platform || '').toLowerCase()
-  const isMobileTg =
-    platform === 'ios' ||
-    platform === 'android' ||
-    platform === 'android_x' ||
-    window.matchMedia('(max-width: 959px)').matches
-  root.setAttribute('data-tg-mobile', isMobileTg ? 'true' : 'false')
+  root.setAttribute('data-tg-mobile', isTgMobile ? 'true' : 'false')
+  root.setAttribute('data-tg-desktop', isTgDesktop ? 'true' : 'false')
 
   try {
     tg.ready()
@@ -150,15 +224,27 @@ export function initTelegramFullscreenAndSafeAreas(): () => void {
     root.setAttribute('data-tg-fullscreen', tg.isFullscreen ? 'true' : 'false')
   }
 
-  try {
-    const canFullscreen =
-      typeof tg.requestFullscreen === 'function' &&
-      (typeof tg.isVersionAtLeast !== 'function' || tg.isVersionAtLeast('8.0'))
-    if (canFullscreen && !tg.isFullscreen) {
-      tg.requestFullscreen!()
+  if (isTgMobile) {
+    // Enter fullscreen ONLY on Telegram Mobile (iOS / Android)
+    try {
+      const canFullscreen =
+        typeof tg.requestFullscreen === 'function' &&
+        (typeof tg.isVersionAtLeast !== 'function' || tg.isVersionAtLeast('8.0'))
+      if (canFullscreen && !tg.isFullscreen) {
+        tg.requestFullscreen!()
+      }
+    } catch {
+      // Ignore on Telegram clients older than Bot API 8.0
     }
-  } catch {
-    // Ignore on Telegram clients older than Bot API 8.0
+  } else if (isTgDesktop) {
+    // Never enter OS-borderless fullscreen on Telegram Desktop; exit if unexpectedly active
+    try {
+      if (tg.isFullscreen && typeof tg.exitFullscreen === 'function') {
+        tg.exitFullscreen()
+      }
+    } catch {
+      // Ignore
+    }
   }
 
   syncSafeAreas()
