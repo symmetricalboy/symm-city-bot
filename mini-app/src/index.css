@@ -7639,7 +7639,7 @@ html[data-motion-paused='true'] .cyber-view-enter {
   }
 
   .memory-cards-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(14.5rem, 1fr));
     gap: 0.85rem;
   }
 
@@ -9105,13 +9105,25 @@ html[data-motion-paused='true'] .symm-pixel-wordmark::after {
   border-color: var(--accent);
 }
 
-/* 4. Desktop Centered Max-Width & Permanent Rail (>= 960px Web) */
+/* 4. Desktop Per-View Width Tiers & Permanent Rail (>= 960px Web) */
 @media (min-width: 960px) {
   :root:not([data-tg-desktop='true']) {
     .mobile-nav-backdrop,
     .hud-hamburger-btn,
     .sidebar-drawer-close-btn {
       display: none !important;
+    }
+
+    .miniapp-root {
+      --workspace-max-w: 52rem;
+    }
+
+    .miniapp-root[data-view-width='medium'] {
+      --workspace-max-w: 72rem;
+    }
+
+    .miniapp-root[data-view-width='wide'] {
+      --workspace-max-w: 100rem;
     }
 
     .desktop-nav-rail {
@@ -9132,18 +9144,18 @@ html[data-motion-paused='true'] .symm-pixel-wordmark::after {
     }
 
     .hud-header-inner {
-      max-inline-size: 56rem;
+      max-inline-size: var(--workspace-max-w);
       margin-inline: auto;
     }
 
     .subapp-tablist {
-      max-inline-size: 56rem;
+      max-inline-size: var(--workspace-max-w);
       margin-inline: auto;
     }
 
     .main-scroll-area,
     .main-scroll-area.main-scroll-no-tabs {
-      max-inline-size: 56rem;
+      max-inline-size: var(--workspace-max-w);
       inline-size: 100%;
       margin-inline: auto;
       padding: 1.5rem clamp(1.5rem, 3vw, 2.5rem) 2.75rem;

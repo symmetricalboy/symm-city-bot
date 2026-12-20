@@ -1722,8 +1722,21 @@ export function App() {
 
   const hasSubAppTabBar = subAppTabItems.length > 0
 
+  const desktopViewWidth: 'compact' | 'medium' | 'wide' =
+    appView === 'memories' || appView === 'shop'
+      ? 'wide'
+      : appView === 'quiz' ||
+          appView === 'profile' ||
+          appView === 'stats' ||
+          appView === 'triad'
+        ? 'medium'
+        : 'compact'
+
   return (
-    <div className={`miniapp-root ${isFullScreenDuel ? 'in-live-duel' : ''}`}>
+    <div
+      className={`miniapp-root ${isFullScreenDuel ? 'in-live-duel' : ''}`}
+      data-view-width={desktopViewWidth}
+    >
       {/* Cyberpunk Animated Backdrop Layer */}
       <div className="cyber-bg-stage" aria-hidden="true">
         <div className="cyber-bg-skyline" />
