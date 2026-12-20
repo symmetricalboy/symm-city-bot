@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from achievements_engine import (
+    ACHIEVEMENT_CATEGORIES,
     ACHIEVEMENTS_CATALOG,
     build_user_achievements_payload,
     collect_user_achievement_metrics,
@@ -70,6 +71,21 @@ def _display_name_for(row: dict[str, Any] | None, fallback_id: int = 0) -> str:
     if un:
         return f"@{un}"
     return f"User {row.get('user_id') or fallback_id}"
+
+
+def _parse_json_str_list(val: Any) -> list[str]:
+    if val is None:
+        return []
+    if isinstance(val, list):
+        return [str(x).strip() for x in val if str(x).strip()]
+    if isinstance(val, str):
+        try:
+            parsed = json.loads(val)
+            if isinstance(parsed, list):
+                return [str(x).strip() for x in parsed if str(x).strip()]
+        except Exception:
+            pass
+    return []
 
 
 def _hydrate_owned_curio_row(row: dict[str, Any]) -> dict[str, Any]:
@@ -610,23 +626,65 @@ async def get_user_profile(
             except Exception:
                 location_label = str(u_dict["location"])
 
-        # Memory profile bio/interests if digested
+        # Full AI Citizen Dossier (`user_memory_profiles` + associated memory count)
         mem_prof = await conn.fetchrow(
-            "SELECT bio_summary, interests FROM user_memory_profiles WHERE user_id = $1",
+            """
+            SELECT canonical_name, username, known_aliases, bio_summary,
+                   personality_and_style, interests, notable_facts, updated_at
+            FROM user_memory_profiles
+            WHERE user_id = $1
+            """,
             uid,
         )
         bio_summary = ""
+        personality_and_style = ""
+        canonical_name = _display_name_for(u_dict, uid)
+        known_aliases: list[str] = []
         interests: list[str] = []
+        notable_facts: list[str] = []
+        dossier_updated_at: str | None = None
         if mem_prof:
+            canonical_name = (mem_prof["canonical_name"] or "").strip() or canonical_name
             bio_summary = (mem_prof["bio_summary"] or "").strip()
-            raw_int = mem_prof["interests"]
-            if isinstance(raw_int, str):
-                try:
-                    raw_int = json.loads(raw_int)
-                except Exception:
-                    raw_int = []
-            if isinstance(raw_int, list):
-                interests = [str(x) for x in raw_int[:8] if x]
+            personality_and_style = (mem_prof["personality_and_style"] or "").strip()
+            known_aliases = _parse_json_str_list(mem_prof["known_aliases"])[:12]
+            interests = _parse_json_str_list(mem_prof["interests"])[:24]
+            notable_facts = _parse_json_str_list(mem_prof["notable_facts"])[:20]
+            if mem_prof["updated_at"]:
+                dossier_updated_at = mem_prof["updated_at"].isoformat()
+
+        candidate_subject_names = {
+            s.lower()
+            for s in [
+                (u_dict.get("display_name") or "").strip(),
+                f"@{(u_dict.get('username') or '').strip().lstrip('@')}" if u_dict.get("username") else "",
+                (u_dict.get("username") or "").strip().lstrip("@"),
+                canonical_name,
+            ]
+            if s and len(s) >= 2
+        }
+        if candidate_subject_names:
+            user_memory_count = int(
+                await conn.fetchval(
+                    """
+                    SELECT COUNT(*)::int
+                    FROM memory_documents md
+                    WHERE md.subject_user_id = $1
+                       OR (md.subject_user_id IS NULL AND LOWER(TRIM(md.subject_name)) = ANY($2::text[]))
+                    """,
+                    uid,
+                    list(candidate_subject_names),
+                )
+                or 0
+            )
+        else:
+            user_memory_count = int(
+                await conn.fetchval(
+                    "SELECT COUNT(*)::int FROM memory_documents WHERE subject_user_id = $1",
+                    uid,
+                )
+                or 0
+            )
 
         metrics = await collect_user_achievement_metrics(conn, uid)
 
@@ -652,14 +710,30 @@ async def get_user_profile(
         tier_order = {"mythic": 5, "diamond": 4, "gold": 3, "silver": 2, "bronze": 1}
         unlocked_badges: list[dict[str, Any]] = []
         locked_progress: list[dict[str, Any]] = []
+        all_achievement_items: list[dict[str, Any]] = []
+        cat_stats: dict[str, dict[str, int]] = {
+            c["key"]: {"unlocked": 0, "total": 0, "earned_cxp": 0, "possible_cxp": 0}
+            for c in ACHIEVEMENT_CATEGORIES
+        }
         earned_ach_cxp = 0
+        possible_ach_cxp = 0
 
         for ach in ACHIEVEMENTS_CATALOG:
             ak = ach["key"]
             cur_v = int(metrics.get(ach["metric_key"], 0))
             tgt_v = int(ach["target"])
-            if ak in unlocked_ts_map:
-                earned_ach_cxp += int(ach["reward_cxp"])
+            rew_v = int(ach["reward_cxp"])
+            is_un = ak in unlocked_ts_map
+            possible_ach_cxp += rew_v
+
+            cs = cat_stats[ach["category"]]
+            cs["total"] += 1
+            cs["possible_cxp"] += rew_v
+
+            if is_un:
+                earned_ach_cxp += rew_v
+                cs["unlocked"] += 1
+                cs["earned_cxp"] += rew_v
                 unlocked_badges.append(
                     {
                         "key": ak,
@@ -668,11 +742,12 @@ async def get_user_profile(
                         "icon": ach["icon"],
                         "tier": ach["tier"],
                         "tier_rank": tier_order.get(ach["tier"], 1),
-                        "reward_cxp": int(ach["reward_cxp"]),
+                        "reward_cxp": rew_v,
                         "desc": ach["desc"],
                         "unlocked_at": unlocked_ts_map[ak],
                     }
                 )
+                pct = 100
             else:
                 pct = min(99, int((cur_v / max(1, tgt_v)) * 100))
                 if cur_v > 0:
@@ -686,10 +761,38 @@ async def get_user_profile(
                             "current": cur_v,
                             "target": tgt_v,
                             "progress_pct": pct,
-                            "reward_cxp": int(ach["reward_cxp"]),
+                            "reward_cxp": rew_v,
                             "desc": ach["desc"],
                         }
                     )
+
+            all_achievement_items.append(
+                {
+                    "key": ak,
+                    "category": ach["category"],
+                    "name": ach["name"],
+                    "icon": ach["icon"],
+                    "tier": ach["tier"],
+                    "target": tgt_v,
+                    "current": max(tgt_v, cur_v) if is_un else cur_v,
+                    "progress_pct": pct,
+                    "reward_cxp": rew_v,
+                    "desc": ach["desc"],
+                    "unlocked": is_un,
+                    "unlocked_at": unlocked_ts_map.get(ak),
+                }
+            )
+
+        achievement_categories_out = [
+            {
+                "key": c["key"],
+                "name": c["label"],
+                "label": c["label"],
+                "icon": c["icon"],
+                **cat_stats[c["key"]],
+            }
+            for c in ACHIEVEMENT_CATEGORIES
+        ]
 
         unlocked_badges.sort(
             key=lambda b: (b["tier_rank"], b["unlocked_at"]),
@@ -756,6 +859,9 @@ async def get_user_profile(
 
         members = await _fetch_member_directory(conn, caller_id)
 
+    equipped_theme_key = u_dict.get("equipped_app_theme") or "cyber_nexus"
+    equipped_theme_obj = APP_THEME_BY_KEY.get(equipped_theme_key) or APP_THEMES_CATALOG[0]
+
     return {
         "ok": True,
         "is_self": is_self,
@@ -772,8 +878,26 @@ async def get_user_profile(
             "location": location_label,
             "timezone": timezone_name,
             "bio_summary": bio_summary,
+            "interests": interests[:8],
+            "equipped_app_theme": equipped_theme_obj["key"],
+            "equipped_app_theme_name": equipped_theme_obj["name"],
+        },
+        "dossier": {
+            "has_dossier": bool(
+                bio_summary
+                or personality_and_style
+                or interests
+                or notable_facts
+                or known_aliases
+            ),
+            "canonical_name": canonical_name,
+            "known_aliases": known_aliases,
+            "bio_summary": bio_summary,
+            "personality_and_style": personality_and_style,
             "interests": interests,
-            "equipped_app_theme": u_dict.get("equipped_app_theme") or "cyber_nexus",
+            "notable_facts": notable_facts,
+            "memory_count": user_memory_count,
+            "updated_at": dossier_updated_at,
         },
         "stats": {
             "chat": {
@@ -852,6 +976,9 @@ async def get_user_profile(
             "total_count": len(ACHIEVEMENTS_CATALOG),
             "completion_pct": round((len(unlocked_badges) / max(1, len(ACHIEVEMENTS_CATALOG))) * 100, 1),
             "bonus_cxp_earned": earned_ach_cxp,
+            "possible_cxp": possible_ach_cxp,
+            "categories": achievement_categories_out,
+            "items": all_achievement_items,
             "unlocked": unlocked_badges,
             "in_progress": locked_progress[:6],
         },

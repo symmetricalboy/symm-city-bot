@@ -1,19 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import {
   authApi,
-  clickerApi,
   connectMatchWebSocket,
   cxpApi,
   extractRequestedMatchId,
   extractStartParam,
   getTelegramInitData,
-  memoryApi,
-  quizApi,
-  slotsApi,
-  stealApi,
   triadApi,
 } from './api'
-import { AchievementsView } from './components/AchievementsView'
 import {
   ClickerGameView,
   type ClickerSubTab,
@@ -22,7 +17,6 @@ import { CommunityDiscoveryBanner } from './components/CommunityDiscoveryBanner'
 import {
   CxpGraphsView,
   type CxpGraphsTab,
-  formatCompactCxp,
 } from './components/CxpGraphsView'
 import {
   CxpLeaderboardView,
@@ -38,9 +32,18 @@ import {
   GiftShopView,
   type GiftShopSubTab,
 } from './components/GiftShopView'
-import { MemoryLibraryView } from './components/MemoryLibraryView'
-import { ProfileView } from './components/ProfileView'
-import { QuizShowView } from './components/QuizShowView'
+import {
+  MemoryLibraryView,
+  type MemoryUserFilterPreset,
+} from './components/MemoryLibraryView'
+import {
+  ProfileView,
+  type ProfileSectionTab,
+} from './components/ProfileView'
+import {
+  QuizShowView,
+  type QuizTab,
+} from './components/QuizShowView'
 import { SlotSymbolIcon } from './components/SlotSymbolIcon'
 import {
   SlotsGameView,
@@ -50,7 +53,6 @@ import {
   StealMenuView,
   type StealSubTab,
 } from './components/StealMenuView'
-import { ThemeStudioModal } from './components/ThemeStudioModal'
 import { TriadCardView } from './components/TriadCardView'
 import {
   type AppPlatformMode,
@@ -82,13 +84,9 @@ import type {
   BootstrapPayload,
   CardTheme,
   CatalogCard,
-  ClickerBootstrapPayload,
   CxpDirectoryMember,
   OwnedCard,
   PackTypeKey,
-  QuizShowStatePayload,
-  SlotBootstrapPayload,
-  StealBootstrapPayload,
   TriadDeckColorDef,
   TriadMatch,
   TriadStoryStage,
@@ -97,19 +95,18 @@ import type {
 type AppView =
   | 'home'
   | 'games'
-  | 'quiz'
-  | 'memories'
-  | 'steal'
   | 'shop'
-  | 'achievements'
+  | 'stats'
+  | 'memories'
   | 'profile'
   | 'triad'
+  | 'quiz'
   | 'slots'
   | 'clicker'
-  | 'graphs'
-  | 'leaderboard'
+  | 'steal'
 
-type TriadTab = 'arena' | 'story' | 'deck' | 'shop' | 'ranks'
+type TriadTab = 'arena' | 'story' | 'deck' | 'shop'
+type StatsSubTab = 'leaderboards' | 'history'
 
 type MatchSetupConfig =
   | {
@@ -133,6 +130,67 @@ const RARITY_LABELS: Record<number, string> = {
   3: 'Rare',
   4: 'Epic',
   5: 'Legendary',
+}
+
+const VIEW_DEPTH: Record<AppView, number> = {
+  home: 0,
+  games: 1,
+  shop: 1,
+  stats: 1,
+  memories: 1,
+  profile: 1,
+  triad: 2,
+  quiz: 2,
+  slots: 2,
+  clicker: 2,
+  steal: 2,
+}
+
+type StartViewTransitionDoc = Document & {
+  startViewTransition?: (
+    arg:
+      | (() => void)
+      | {
+          update: () => void
+          types?: string[]
+        },
+  ) => unknown
+}
+
+function runDirectionalTransition(
+  direction: 'forward' | 'backward',
+  motionPaused: boolean,
+  applyUpdate: () => void,
+) {
+  if (
+    motionPaused ||
+    typeof document === 'undefined' ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  ) {
+    applyUpdate()
+    return
+  }
+  const doc = document as StartViewTransitionDoc
+  if (typeof doc.startViewTransition !== 'function') {
+    applyUpdate()
+    return
+  }
+  try {
+    doc.startViewTransition({
+      update: () => {
+        flushSync(applyUpdate)
+      },
+      types: [direction],
+    })
+  } catch {
+    try {
+      doc.startViewTransition(() => {
+        flushSync(applyUpdate)
+      })
+    } catch {
+      applyUpdate()
+    }
+  }
 }
 
 function getInitialProfileTargetId(): number {
@@ -169,6 +227,7 @@ function getInitialAppView(): AppView {
   ) {
     return 'quiz'
   }
+  if (sp === 'steal' || sp === 'heist' || sp === 'traps') return 'steal'
   if (
     sp === 'memories' ||
     sp === 'memory' ||
@@ -178,25 +237,52 @@ function getInitialAppView(): AppView {
   ) {
     return 'memories'
   }
-  if (sp === 'steal' || sp === 'heist' || sp === 'traps') return 'steal'
   if (sp === 'shop' || sp === 'curios' || sp === 'gifts' || sp === 'giftshop') {
     return 'shop'
   }
-  if (sp === 'achievements' || sp === 'badges' || sp === 'trophies') {
-    return 'achievements'
-  }
-  if (sp === 'profile' || sp.startsWith('profile_')) return 'profile'
-  if (sp === 'games') return 'games'
-  if (sp === 'graphs' || sp === 'history' || sp === 'chart') return 'graphs'
   if (
+    sp === 'profile' ||
+    sp.startsWith('profile_') ||
+    sp === 'achievements' ||
+    sp === 'badges' ||
+    sp === 'trophies' ||
+    sp === 'themes'
+  ) {
+    return 'profile'
+  }
+  if (sp === 'games') return 'games'
+  if (
+    sp === 'stats' ||
+    sp === 'graphs' ||
+    sp === 'history' ||
+    sp === 'chart' ||
     sp === 'leaderboard' ||
     sp === 'ranks' ||
     sp === 'lb' ||
     sp === 'game_lb'
   ) {
-    return 'leaderboard'
+    return 'stats'
   }
   return 'home'
+}
+
+function getInitialStatsTab(): StatsSubTab {
+  const sp = extractStartParam()
+  if (sp === 'graphs' || sp === 'history' || sp === 'chart') {
+    return 'history'
+  }
+  return 'leaderboards'
+}
+
+function getInitialProfileTab(): ProfileSectionTab {
+  const sp = extractStartParam()
+  if (sp === 'achievements' || sp === 'badges' || sp === 'trophies') {
+    return 'achievements'
+  }
+  if (sp === 'themes') {
+    return 'theme'
+  }
+  return 'dossier'
 }
 
 function getInitialTriadTab(): TriadTab {
@@ -223,34 +309,28 @@ export function App() {
   const bootInitRanRef = useRef(false)
 
   const [appView, setAppView] = useState<AppView>(getInitialAppView)
+  const appViewRef = useRef<AppView>(appView)
+  appViewRef.current = appView
+
   const [triadTab, setTriadTab] = useState<TriadTab>(getInitialTriadTab)
+  const [triadPlayMode, setTriadPlayMode] = useState<'pvp' | 'practice'>('pvp')
+  const [triadShopSection, setTriadShopSection] = useState<'packs' | 'style'>(
+    'packs',
+  )
+  const [quizTab, setQuizTab] = useState<QuizTab>('stage')
   const [slotsTab, setSlotsTab] = useState<SlotsSubTab>('play')
   const [clickerTab, setClickerTab] = useState<ClickerSubTab>('play')
   const [stealTab, setStealTab] = useState<StealSubTab>('heist')
   const [shopTab, setShopTab] = useState<GiftShopSubTab>('shop')
-  const [memoriesTab, setMemoriesTab] = useState<'archive' | 'dossiers'>(
-    'archive',
-  )
+  const [statsTab, setStatsTab] = useState<StatsSubTab>(getInitialStatsTab)
   const [graphsTab, setGraphsTab] = useState<CxpGraphsTab>('balance')
-  const [lbTab, setLbTab] = useState<CxpLeaderboardTab>(() =>
+  const [lbTab] = useState<CxpLeaderboardTab>(() =>
     extractStartParam() === 'game_lb' ? 'games' : 'podium',
   )
+  const [profileTab, setProfileTab] =
+    useState<ProfileSectionTab>(getInitialProfileTab)
 
-  const [slotsPreview, setSlotsPreview] =
-    useState<SlotBootstrapPayload | null>(null)
-  const [clickerPreview, setClickerPreview] =
-    useState<ClickerBootstrapPayload | null>(null)
-  const [stealPreview, setStealPreview] =
-    useState<StealBootstrapPayload | null>(null)
-  const [quizPreview, setQuizPreview] =
-    useState<QuizShowStatePayload | null>(null)
-  const [memoryStatsPreview, setMemoryStatsPreview] = useState<{
-    total_memories: number
-    total_dossiers: number
-  } | null>(null)
-  const [quizOrigin, setQuizOrigin] = useState<'home' | 'games'>('home')
-
-  // 12 Purchasable Cyberpunk App Themes & Motion Pause Control
+  // 12 Purchasable Cyberpunk App & Profile Themes + Motion Pause Control
   const [appThemes, setAppThemes] = useState<AppThemeDef[]>(DEFAULT_APP_THEMES)
   const [equippedTheme, setEquippedTheme] = useState<string>(() => {
     try {
@@ -262,7 +342,9 @@ export function App() {
   const [unlockedThemes, setUnlockedThemes] = useState<string[]>([
     'cyber_nexus',
   ])
-  const [showThemeStudio, setShowThemeStudio] = useState(false)
+  const [profileDisplayTheme, setProfileDisplayTheme] = useState<string | null>(
+    null,
+  )
   const [motionPaused, setMotionPaused] = useState<boolean>(() => {
     try {
       return localStorage.getItem(MOTION_STORAGE_KEY) === '1'
@@ -271,10 +353,12 @@ export function App() {
     }
   })
 
-  // Cross-view navigation targets (Profile inspection, Gift recipient, Targeted steal)
+  // Cross-view navigation targets (Profile inspection, Memory user filter, Gift recipient, Targeted steal)
   const [profileTargetUserId, setProfileTargetUserId] = useState<number>(
     getInitialProfileTargetId,
   )
+  const [memoryUserFilter, setMemoryUserFilter] =
+    useState<MemoryUserFilterPreset | null>(null)
   const [pendingGiftRecipientId, setPendingGiftRecipientId] = useState<
     number | null
   >(null)
@@ -285,7 +369,6 @@ export function App() {
   const [currentMatch, setCurrentMatch] = useState<TriadMatch | null>(null)
   const [busyAction, setBusyAction] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
-  const [showRules, setShowRules] = useState(false)
 
   // Shared CXP Comparison & Member Directory State
   const [comparedUserIds, setComparedUserIds] = useState<number[]>([])
@@ -335,48 +418,61 @@ export function App() {
     }, 3600)
   }, [])
 
-  const navigateTo = useCallback((nextView: AppView) => {
-    setAppView((prev) => {
-      if (prev !== nextView) {
-        try {
-          window.history.pushState({ appView: nextView }, '')
-        } catch {
-          // Ignore in restricted webviews
-        }
-        window.scrollTo({ top: 0, behavior: 'auto' })
+  const navigateTo = useCallback(
+    (nextView: AppView) => {
+      const prev = appViewRef.current
+      if (prev === nextView) return
+      const direction: 'forward' | 'backward' =
+        VIEW_DEPTH[nextView] >= VIEW_DEPTH[prev] ? 'forward' : 'backward'
+      runDirectionalTransition(direction, motionPaused, () => {
+        setAppView(nextView)
+      })
+      try {
+        window.history.pushState({ appView: nextView }, '')
+      } catch {
+        // Ignore in restricted webviews
       }
-      return nextView
-    })
-  }, [])
+      window.scrollTo({ top: 0, behavior: 'auto' })
+    },
+    [motionPaused],
+  )
 
   const openUserProfile = useCallback(
-    (uid: number) => {
+    (uid: number, section: ProfileSectionTab = 'dossier') => {
       triggerHaptic('select')
       setProfileTargetUserId(uid)
-      navigateTo('profile')
+      setProfileTab(section)
+      if (appViewRef.current !== 'profile') {
+        navigateTo('profile')
+      } else {
+        window.scrollTo({ top: 0, behavior: 'auto' })
+      }
     },
     [navigateTo],
   )
 
   const navigateBack = useCallback(() => {
     triggerHaptic('select')
-    setAppView((cur) => {
-      const parent: AppView =
-        cur === 'triad' ||
-        cur === 'slots' ||
-        cur === 'clicker' ||
-        (cur === 'quiz' && quizOrigin === 'games')
-          ? 'games'
-          : 'home'
-      try {
-        window.history.replaceState({ appView: parent }, '')
-      } catch {
-        // Ignore
-      }
-      window.scrollTo({ top: 0, behavior: 'auto' })
-      return parent
+    const cur = appViewRef.current
+    const parent: AppView =
+      cur === 'triad' ||
+      cur === 'quiz' ||
+      cur === 'slots' ||
+      cur === 'clicker' ||
+      cur === 'steal'
+        ? 'games'
+        : 'home'
+    if (cur === parent) return
+    runDirectionalTransition('backward', motionPaused, () => {
+      setAppView(parent)
     })
-  }, [quizOrigin])
+    try {
+      window.history.replaceState({ appView: parent }, '')
+    } catch {
+      // Ignore
+    }
+    window.scrollTo({ top: 0, behavior: 'auto' })
+  }, [motionPaused])
 
   // Open Mandatory 5-Card Match Setup Modal — ALWAYS starting with 0 cards preselected!
   const openMatchSetupModal = useCallback((cfg: MatchSetupConfig) => {
@@ -405,33 +501,41 @@ export function App() {
       const valid: AppView[] = [
         'home',
         'games',
-        'quiz',
-        'memories',
-        'steal',
         'shop',
-        'achievements',
+        'stats',
+        'memories',
         'profile',
         'triad',
+        'quiz',
         'slots',
         'clicker',
-        'graphs',
-        'leaderboard',
+        'steal',
       ]
-      if (target && valid.includes(target)) {
-        setAppView(target)
-      } else {
-        setAppView('home')
-      }
+      const next = target && valid.includes(target) ? target : 'home'
+      setAppView(next)
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Apply the viewed Citizen's chosen App & Profile Theme while on their profile;
+  // revert to the viewer's own equipped theme everywhere else.
+  const effectiveDocumentTheme =
+    appView === 'profile' && profileDisplayTheme
+      ? profileDisplayTheme
+      : equippedTheme
+
   useEffect(() => {
-    applyAppThemeToDocument(equippedTheme)
+    applyAppThemeToDocument(effectiveDocumentTheme)
     document.documentElement.style.colorScheme = 'dark'
-  }, [equippedTheme])
+  }, [effectiveDocumentTheme])
+
+  useEffect(() => {
+    if (appView !== 'profile') {
+      setProfileDisplayTheme(null)
+    }
+  }, [appView])
 
   useEffect(() => {
     document.documentElement.setAttribute(
@@ -467,19 +571,17 @@ export function App() {
 
   useEffect(() => {
     const titles: Record<AppView, string> = {
-      home: 'symm.city Mini App',
+      home: 'symm.city',
       games: 'Games | symm.city',
-      quiz: 'Quiz Show | symm.city',
-      memories: 'AI Memory Library | symm.city',
-      steal: 'Stealing & Vault Defenses | symm.city',
       shop: 'Curio Gift Shop | symm.city',
-      achievements: 'Achievements | symm.city',
+      stats: 'CXP Statistics | symm.city',
+      memories: 'AI Memory Library | symm.city',
       profile: 'Citizen Profile | symm.city',
       triad: 'Symm Triad | symm.city',
+      quiz: 'Quiz Show | symm.city',
       slots: 'Symm Slots | symm.city',
       clicker: 'CXP Clicker | symm.city',
-      graphs: 'CXP Graphs | symm.city',
-      leaderboard: 'Leaderboards | symm.city',
+      steal: 'CXP Heists | symm.city',
     }
     document.title = titles[appView]
   }, [appView])
@@ -517,7 +619,6 @@ export function App() {
         }
         if (data.equipped_app_theme) {
           setEquippedTheme(data.equipped_app_theme)
-          applyAppThemeToDocument(data.equipped_app_theme)
           try {
             localStorage.setItem(THEME_STORAGE_KEY, data.equipped_app_theme)
           } catch {
@@ -690,39 +791,6 @@ export function App() {
     void preloadTelegramOidcScript()
   }, [])
 
-  useEffect(() => {
-    if (!boot) return
-    if (appView === 'home' || appView === 'games') {
-      void slotsApi
-        .state()
-        .then((res) => setSlotsPreview(res))
-        .catch(() => {})
-      void clickerApi
-        .state()
-        .then((res) => setClickerPreview(res))
-        .catch(() => {})
-      void quizApi
-        .state()
-        .then((res) => setQuizPreview(res))
-        .catch(() => {})
-      if (appView === 'home') {
-        void stealApi
-          .state()
-          .then((res) => setStealPreview(res))
-          .catch(() => {})
-        void memoryApi
-          .explore({ limit: 1 })
-          .then((res) =>
-            setMemoryStatsPreview({
-              total_memories: res.stats.total_memories,
-              total_dossiers: res.stats.total_dossiers,
-            }),
-          )
-          .catch(() => {})
-      }
-    }
-  }, [appView])
-
   // Handle incoming group-chat deep link (`?match=42`, `start_param=match_42`, or `start_param=triad_invite`)
   useEffect(() => {
     if (!boot || handledDeepLinkRef.current) return
@@ -733,6 +801,7 @@ export function App() {
     if (sp === 'triad_invite' && !boot.active_match) {
       navigateTo('triad')
       setTriadTab('arena')
+      setTriadPlayMode('pvp')
       openMatchSetupModal({
         kind: 'create',
         mode: 'pvp',
@@ -815,7 +884,7 @@ export function App() {
     }
   }, [currentMatch?.id, currentMatch?.status, refreshBootstrap])
 
-  // Poll open lobby matches every 8s when idling on Symm Triad Arena tab
+  // Poll open lobby matches every 8s when idling on Symm Triad Play tab
   useEffect(() => {
     if (!boot || appView !== 'triad' || triadTab !== 'arena' || currentMatch) {
       return
@@ -1190,10 +1259,9 @@ export function App() {
               </div>
               <h1>symm.city</h1>
               <p className="muted-copy">
-                Sign in with your Telegram account to explore Games, Symm Triad,
-                Quiz Show, AI Memory Library, Stealing &amp; Traps, Curio Gift
-                Shop, 12 App Themes, Citizen Profiles, CXP Graphs, and
-                Leaderboards right in your browser.
+                Sign in with your Telegram account to explore Games, Curio Gift
+                Shop, CXP Statistics, AI Memory Library, and Citizen Profiles
+                right in your browser.
               </p>
 
               {(authError || loadErr) && (
@@ -1313,6 +1381,11 @@ export function App() {
     return true
   })
 
+  const activeBinderFilterCount =
+    (seriesFilter !== 'ALL' ? 1 : 0) +
+    (rarityFilter !== 'ALL' ? 1 : 0) +
+    (themeFilter !== 'ALL' ? 1 : 0)
+
   const isInTriad = appView === 'triad'
   const isFullScreenDuel = Boolean(
     isInTriad &&
@@ -1321,16 +1394,15 @@ export function App() {
       currentMatch.status !== 'open',
   )
 
-  const hasBottomTabBar =
-    !isFullScreenDuel &&
-    (appView === 'triad' ||
-      appView === 'slots' ||
-      appView === 'clicker' ||
-      appView === 'steal' ||
-      appView === 'shop' ||
-      appView === 'memories' ||
-      appView === 'graphs' ||
-      appView === 'leaderboard')
+  const isGameSubApp =
+    appView === 'triad' ||
+    appView === 'quiz' ||
+    appView === 'slots' ||
+    appView === 'clicker' ||
+    appView === 'steal'
+
+  const viewingOwnProfile =
+    !profileTargetUserId || Number(profileTargetUserId) === Number(myUserId)
 
   const headerMetaMap: Record<
     AppView,
@@ -1338,285 +1410,258 @@ export function App() {
   > = {
     home: { title: 'symm.city', icon: 'city-crest' },
     games: { title: 'Games', icon: 'games' },
-    quiz: { title: 'Quiz Show', icon: 'quiz' },
-    memories: { title: 'AI Memory Library', icon: 'memories' },
-    steal: { title: 'Stealing & Traps', icon: 'steal' },
     shop: { title: 'Curio Gift Shop', icon: 'shop' },
-    achievements: { title: 'Achievements', icon: 'achievements' },
+    stats: { title: 'CXP Statistics', icon: 'graphs' },
+    memories: { title: 'AI Memory Library', icon: 'memories' },
     profile: { title: 'Citizen Profile', icon: 'profile' },
     triad: { title: 'Symm Triad', icon: 'triad' },
+    quiz: { title: 'Quiz Show', icon: 'quiz' },
     slots: { title: 'Symm Slots', icon: 'slots' },
     clicker: { title: 'CXP Clicker', icon: 'clicker' },
-    graphs: { title: 'CXP Graphs', icon: 'graphs' },
-    leaderboard: { title: 'Leaderboards', icon: 'leaderboards' },
+    steal: { title: 'CXP Heists', icon: 'steal' },
   }
   const { title: headerTitle, icon: headerIcon } = headerMetaMap[appView]
 
-  const isGameSubApp =
-    appView === 'triad' ||
-    appView === 'slots' ||
-    appView === 'clicker' ||
-    (appView === 'quiz' && quizOrigin === 'games')
   const backButtonText = isGameSubApp ? 'Games' : 'Home'
   const backButtonAria = isGameSubApp
     ? 'Back to Games menu'
     : 'Back to symm.city Home'
 
-  const activeThemeDef =
-    appThemes.find((t) => t.key === equippedTheme) ?? DEFAULT_APP_THEMES[0]
-
   const anomalyEntries = Object.values(boot.anomalies)
 
-  const desktopSubTabItems: Array<{
+  // Single unified Sub-App Tab Bar model (rendered ONCE: top bar on desktop, bottom bar on mobile)
+  const subAppTabItems: Array<{
     key: string
+    id: string
     icon: CyberIconName
     label: string
     active: boolean
     onSelect: () => void
   }> = !isFullScreenDuel
-    ? appView === 'triad'
+    ? appView === 'stats'
       ? [
           {
-            key: 'arena',
-            icon: 'crossed-swords',
-            label: 'Arena',
-            active: triadTab === 'arena',
-            onSelect: () => setTriadTab('arena'),
+            key: 'leaderboards',
+            id: 'stats-tab-leaderboards',
+            icon: 'leaderboards',
+            label: 'Leaderboards',
+            active: statsTab === 'leaderboards',
+            onSelect: () => setStatsTab('leaderboards'),
           },
           {
-            key: 'story',
-            icon: 'book',
-            label: 'Story',
-            active: triadTab === 'story',
-            onSelect: () => setTriadTab('story'),
-          },
-          {
-            key: 'deck',
-            icon: 'binder',
-            label: 'Binder',
-            active: triadTab === 'deck',
-            onSelect: () => setTriadTab('deck'),
-          },
-          {
-            key: 'shop',
-            icon: 'packs',
-            label: 'Shop',
-            active: triadTab === 'shop',
-            onSelect: () => setTriadTab('shop'),
-          },
-          {
-            key: 'ranks',
-            icon: 'trophy',
-            label: 'Ranks',
-            active: triadTab === 'ranks',
-            onSelect: () => setTriadTab('ranks'),
+            key: 'history',
+            id: 'stats-tab-history',
+            icon: 'graphs',
+            label: 'CXP History',
+            active: statsTab === 'history',
+            onSelect: () => setStatsTab('history'),
           },
         ]
-      : appView === 'slots'
+      : appView === 'profile'
         ? [
             {
-              key: 'play',
-              icon: 'slots',
-              label: 'Machine',
-              active: slotsTab === 'play',
-              onSelect: () => setSlotsTab('play'),
+              key: 'dossier',
+              id: 'profile-tab-dossier',
+              icon: 'dossiers',
+              label: 'Dossier',
+              active: profileTab === 'dossier',
+              onSelect: () => setProfileTab('dossier'),
             },
             {
-              key: 'upgrades',
-              icon: 'bolt',
-              label: 'Upgrades',
-              active: slotsTab === 'upgrades',
-              onSelect: () => setSlotsTab('upgrades'),
+              key: 'achievements',
+              id: 'profile-tab-achievements',
+              icon: 'achievements',
+              label: 'Achievements',
+              active: profileTab === 'achievements',
+              onSelect: () => setProfileTab('achievements'),
             },
             {
-              key: 'shop',
-              icon: 'ticket',
-              label: 'Spins',
-              active: slotsTab === 'shop',
-              onSelect: () => setSlotsTab('shop'),
+              key: 'inventory',
+              id: 'profile-tab-inventory',
+              icon: 'shop',
+              label: 'Inventory',
+              active: profileTab === 'inventory',
+              onSelect: () => setProfileTab('inventory'),
             },
-            {
-              key: 'ranks',
-              icon: 'trophy',
-              label: 'Rollers',
-              active: slotsTab === 'ranks',
-              onSelect: () => setSlotsTab('ranks'),
-            },
-          ]
-        : appView === 'clicker'
-          ? [
-              {
-                key: 'play',
-                icon: 'clicker',
-                label: 'Clicker',
-                active: clickerTab === 'play',
-                onSelect: () => setClickerTab('play'),
-              },
-              {
-                key: 'upgrades',
-                icon: 'bolt',
-                label: 'Upgrades',
-                active: clickerTab === 'upgrades',
-                onSelect: () => setClickerTab('upgrades'),
-              },
-              {
-                key: 'style',
-                icon: 'palette',
-                label: 'Style',
-                active: clickerTab === 'style',
-                onSelect: () => setClickerTab('style'),
-              },
-              {
-                key: 'ranks',
-                icon: 'trophy',
-                label: 'Clickers',
-                active: clickerTab === 'ranks',
-                onSelect: () => setClickerTab('ranks'),
-              },
-            ]
-          : appView === 'steal'
-            ? [
-                {
-                  key: 'heist',
-                  icon: 'stealth',
-                  label: 'Heist',
-                  active: stealTab === 'heist',
-                  onSelect: () => setStealTab('heist'),
-                },
-                {
-                  key: 'upgrades',
-                  icon: 'bolt',
-                  label: 'Upgrades',
-                  active: stealTab === 'upgrades',
-                  onSelect: () => setStealTab('upgrades'),
-                },
-                {
-                  key: 'defenses',
-                  icon: 'shield',
-                  label: 'Defenses',
-                  active: stealTab === 'defenses',
-                  onSelect: () => setStealTab('defenses'),
-                },
-                {
-                  key: 'ranks',
-                  icon: 'trophy',
-                  label: 'Thieves',
-                  active: stealTab === 'ranks',
-                  onSelect: () => setStealTab('ranks'),
-                },
-              ]
-            : appView === 'shop'
+            ...(viewingOwnProfile
               ? [
                   {
-                    key: 'shop',
-                    icon: 'gift',
-                    label: 'Boutique',
-                    active: shopTab === 'shop',
-                    onSelect: () => setShopTab('shop'),
-                  },
-                  {
-                    key: 'shelf',
-                    icon: 'diamond',
-                    label: 'My Shelf',
-                    active: shopTab === 'shelf',
-                    onSelect: () => setShopTab('shelf'),
-                  },
-                  {
-                    key: 'feed',
-                    icon: 'heart',
-                    label: 'Gift Feed',
-                    active: shopTab === 'feed',
-                    onSelect: () => setShopTab('feed'),
+                    key: 'theme',
+                    id: 'profile-tab-theme',
+                    icon: 'themes' as CyberIconName,
+                    label: 'Theme',
+                    active: profileTab === 'theme',
+                    onSelect: () => setProfileTab('theme'),
                   },
                 ]
-              : appView === 'memories'
+              : []),
+          ]
+        : appView === 'shop'
+          ? [
+              {
+                key: 'shop',
+                id: 'shop-tab-shop',
+                icon: 'gift',
+                label: 'Boutique',
+                active: shopTab === 'shop',
+                onSelect: () => setShopTab('shop'),
+              },
+              {
+                key: 'feed',
+                id: 'shop-tab-feed',
+                icon: 'heart',
+                label: 'Gift Feed',
+                active: shopTab === 'feed',
+                onSelect: () => setShopTab('feed'),
+              },
+            ]
+          : appView === 'triad'
+            ? [
+                {
+                  key: 'arena',
+                  id: 'triad-tab-arena',
+                  icon: 'crossed-swords',
+                  label: 'Play',
+                  active: triadTab === 'arena',
+                  onSelect: () => setTriadTab('arena'),
+                },
+                {
+                  key: 'story',
+                  id: 'triad-tab-story',
+                  icon: 'book',
+                  label: 'Story',
+                  active: triadTab === 'story',
+                  onSelect: () => setTriadTab('story'),
+                },
+                {
+                  key: 'deck',
+                  id: 'triad-tab-deck',
+                  icon: 'binder',
+                  label: 'Cards',
+                  active: triadTab === 'deck',
+                  onSelect: () => setTriadTab('deck'),
+                },
+                {
+                  key: 'shop',
+                  id: 'triad-tab-shop',
+                  icon: 'packs',
+                  label: 'Shop',
+                  active: triadTab === 'shop',
+                  onSelect: () => setTriadTab('shop'),
+                },
+              ]
+            : appView === 'quiz'
+              ? [
+                  {
+                    key: 'stage',
+                    id: 'quiz-tab-stage',
+                    icon: 'mic',
+                    label: 'Stage',
+                    active: quizTab === 'stage',
+                    onSelect: () => setQuizTab('stage'),
+                  },
+                  {
+                    key: 'host',
+                    id: 'quiz-tab-host',
+                    icon: 'sparkle',
+                    label: 'Ask Question',
+                    active: quizTab === 'host',
+                    onSelect: () => setQuizTab('host'),
+                  },
+                  {
+                    key: 'queue',
+                    id: 'quiz-tab-queue',
+                    icon: 'queue',
+                    label: 'Queue',
+                    active: quizTab === 'queue',
+                    onSelect: () => setQuizTab('queue'),
+                  },
+                ]
+              : appView === 'slots'
                 ? [
                     {
-                      key: 'archive',
-                      icon: 'memories',
-                      label: 'Memories',
-                      active: memoriesTab === 'archive',
-                      onSelect: () => setMemoriesTab('archive'),
+                      key: 'play',
+                      id: 'slots-tab-play',
+                      icon: 'slots',
+                      label: 'Machine',
+                      active: slotsTab === 'play',
+                      onSelect: () => setSlotsTab('play'),
                     },
                     {
-                      key: 'dossiers',
-                      icon: 'dossiers',
-                      label: 'Citizen Dossiers',
-                      active: memoriesTab === 'dossiers',
-                      onSelect: () => setMemoriesTab('dossiers'),
+                      key: 'upgrades',
+                      id: 'slots-tab-upgrades',
+                      icon: 'bolt',
+                      label: 'Upgrades',
+                      active: slotsTab === 'upgrades',
+                      onSelect: () => setSlotsTab('upgrades'),
+                    },
+                    {
+                      key: 'shop',
+                      id: 'slots-tab-shop',
+                      icon: 'ticket',
+                      label: 'Spin Shop',
+                      active: slotsTab === 'shop',
+                      onSelect: () => setSlotsTab('shop'),
                     },
                   ]
-                : appView === 'graphs'
+                : appView === 'clicker'
                   ? [
                       {
-                        key: 'balance',
-                        icon: 'chart-up',
-                        label: 'Balance',
-                        active: graphsTab === 'balance',
-                        onSelect: () => setGraphsTab('balance'),
+                        key: 'play',
+                        id: 'clicker-tab-play',
+                        icon: 'clicker',
+                        label: 'Button',
+                        active: clickerTab === 'play',
+                        onSelect: () => setClickerTab('play'),
                       },
                       {
-                        key: 'race',
-                        icon: 'trophy',
-                        label: 'Net Race',
-                        active: graphsTab === 'race',
-                        onSelect: () => setGraphsTab('race'),
+                        key: 'upgrades',
+                        id: 'clicker-tab-upgrades',
+                        icon: 'bolt',
+                        label: 'Upgrades',
+                        active: clickerTab === 'upgrades',
+                        onSelect: () => setClickerTab('upgrades'),
                       },
                       {
-                        key: 'daily',
-                        icon: 'graphs',
-                        label: 'Daily',
-                        active: graphsTab === 'daily',
-                        onSelect: () => setGraphsTab('daily'),
-                      },
-                      {
-                        key: 'sources',
-                        icon: 'diamond',
-                        label: 'Sources',
-                        active: graphsTab === 'sources',
-                        onSelect: () => setGraphsTab('sources'),
+                        key: 'style',
+                        id: 'clicker-tab-style',
+                        icon: 'palette',
+                        label: 'Customize',
+                        active: clickerTab === 'style',
+                        onSelect: () => setClickerTab('style'),
                       },
                     ]
-                  : appView === 'leaderboard'
+                  : appView === 'steal'
                     ? [
                         {
-                          key: 'podium',
-                          icon: 'rank-1',
-                          label: 'Podium',
-                          active: lbTab === 'podium',
-                          onSelect: () => setLbTab('podium'),
+                          key: 'heist',
+                          id: 'steal-tab-heist',
+                          icon: 'stealth',
+                          label: 'Heist',
+                          active: stealTab === 'heist',
+                          onSelect: () => setStealTab('heist'),
                         },
                         {
-                          key: 'games',
-                          icon: 'games',
-                          label: 'Games',
-                          active: lbTab === 'games',
-                          onSelect: () => setLbTab('games'),
+                          key: 'defenses',
+                          id: 'steal-tab-defenses',
+                          icon: 'shield',
+                          label: 'Defenses',
+                          active: stealTab === 'defenses',
+                          onSelect: () => setStealTab('defenses'),
                         },
                         {
-                          key: 'sources',
-                          icon: 'diamond',
-                          label: 'Sources',
-                          active: lbTab === 'sources',
-                          onSelect: () => setLbTab('sources'),
-                        },
-                        {
-                          key: 'movers',
+                          key: 'upgrades',
+                          id: 'steal-tab-upgrades',
                           icon: 'bolt',
-                          label: 'Movers',
-                          active: lbTab === 'movers',
-                          onSelect: () => setLbTab('movers'),
-                        },
-                        {
-                          key: 'table',
-                          icon: 'table',
-                          label: 'Table',
-                          active: lbTab === 'table',
-                          onSelect: () => setLbTab('table'),
+                          label: 'Upgrades',
+                          active: stealTab === 'upgrades',
+                          onSelect: () => setStealTab('upgrades'),
                         },
                       ]
                     : []
     : []
+
+  const hasSubAppTabBar = subAppTabItems.length > 0
 
   return (
     <div className={`miniapp-root ${isFullScreenDuel ? 'in-live-duel' : ''}`}>
@@ -1629,7 +1674,7 @@ export function App() {
         <div className="cyber-bg-scanlines" />
       </div>
 
-      {/* Fullscreen Desktop Command Rail (visible >= 960px) */}
+      {/* Fullscreen Desktop Navigation Rail (visible >= 960px on Web; single clean path per section) */}
       <aside className="desktop-nav-rail" aria-label="Primary navigation">
         <button
           type="button"
@@ -1649,8 +1694,7 @@ export function App() {
           </div>
         </button>
 
-        <nav className="desktop-rail-menu" aria-label="Mini App sections">
-          <div className="desktop-rail-group-label">COMMAND HUB</div>
+        <nav className="desktop-rail-menu" aria-label="Main sections">
           <button
             type="button"
             className="desktop-rail-link"
@@ -1661,8 +1705,50 @@ export function App() {
             }}
           >
             <CyberIcon name="home" size={18} />
-            <span>Home Hub</span>
+            <span>Home</span>
           </button>
+
+          <button
+            type="button"
+            className="desktop-rail-link"
+            aria-current={
+              appView === 'games' || isGameSubApp ? 'page' : undefined
+            }
+            onClick={() => {
+              triggerHaptic('select')
+              navigateTo('games')
+            }}
+          >
+            <CyberIcon name="games" size={18} />
+            <span>Games</span>
+          </button>
+
+          <button
+            type="button"
+            className="desktop-rail-link"
+            aria-current={appView === 'shop' ? 'page' : undefined}
+            onClick={() => {
+              triggerHaptic('select')
+              navigateTo('shop')
+            }}
+          >
+            <CyberIcon name="shop" size={18} />
+            <span>Curio Gift Shop</span>
+          </button>
+
+          <button
+            type="button"
+            className="desktop-rail-link"
+            aria-current={appView === 'stats' ? 'page' : undefined}
+            onClick={() => {
+              triggerHaptic('select')
+              navigateTo('stats')
+            }}
+          >
+            <CyberIcon name="graphs" size={18} />
+            <span>CXP Statistics</span>
+          </button>
+
           <button
             type="button"
             className="desktop-rail-link"
@@ -1674,173 +1760,20 @@ export function App() {
           >
             <CyberIcon name="memories" size={18} />
             <span>AI Memory Library</span>
-            {memoryStatsPreview && (
-              <span className="desktop-rail-badge">
-                {memoryStatsPreview.total_memories}
-              </span>
-            )}
           </button>
 
-          <div className="desktop-rail-group-label">ARCADE &amp; STAGE</div>
-          <button
-            type="button"
-            className="desktop-rail-link"
-            aria-current={appView === 'games' ? 'page' : undefined}
-            onClick={() => {
-              triggerHaptic('select')
-              navigateTo('games')
-            }}
-          >
-            <CyberIcon name="games" size={18} />
-            <span>Games Arcade</span>
-          </button>
-          <button
-            type="button"
-            className="desktop-rail-link is-sub-link"
-            aria-current={appView === 'triad' ? 'page' : undefined}
-            onClick={() => {
-              triggerHaptic('select')
-              setTriadTab('arena')
-              navigateTo('triad')
-            }}
-          >
-            <CyberIcon name="triad" size={17} />
-            <span>Symm Triad</span>
-            {boot.open_matches.length > 0 && (
-              <span className="desktop-rail-badge live">
-                {boot.open_matches.length} Open
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            className="desktop-rail-link is-sub-link"
-            aria-current={appView === 'quiz' ? 'page' : undefined}
-            onClick={() => {
-              triggerHaptic('select')
-              setQuizOrigin('home')
-              navigateTo('quiz')
-            }}
-          >
-            <CyberIcon name="quiz" size={17} />
-            <span>Quiz Show</span>
-            {quizPreview?.active_question && (
-              <span className="desktop-rail-badge live">LIVE</span>
-            )}
-          </button>
-          <button
-            type="button"
-            className="desktop-rail-link is-sub-link"
-            aria-current={appView === 'slots' ? 'page' : undefined}
-            onClick={() => {
-              triggerHaptic('select')
-              setSlotsTab('play')
-              navigateTo('slots')
-            }}
-          >
-            <CyberIcon name="slots" size={17} />
-            <span>Symm Slots</span>
-          </button>
-          <button
-            type="button"
-            className="desktop-rail-link is-sub-link"
-            aria-current={appView === 'clicker' ? 'page' : undefined}
-            onClick={() => {
-              triggerHaptic('select')
-              setClickerTab('play')
-              navigateTo('clicker')
-            }}
-          >
-            <CyberIcon name="clicker" size={17} />
-            <span>CXP Clicker</span>
-          </button>
-
-          <div className="desktop-rail-group-label">CITY &amp; ECONOMY</div>
-          <button
-            type="button"
-            className="desktop-rail-link"
-            aria-current={appView === 'steal' ? 'page' : undefined}
-            onClick={() => {
-              triggerHaptic('select')
-              setStealTab('heist')
-              navigateTo('steal')
-            }}
-          >
-            <CyberIcon name="steal" size={18} />
-            <span>Stealing &amp; Traps</span>
-          </button>
-          <button
-            type="button"
-            className="desktop-rail-link"
-            aria-current={appView === 'shop' ? 'page' : undefined}
-            onClick={() => {
-              triggerHaptic('select')
-              setShopTab('shop')
-              navigateTo('shop')
-            }}
-          >
-            <CyberIcon name="shop" size={18} />
-            <span>Curio Gift Shop</span>
-          </button>
-          <button
-            type="button"
-            className="desktop-rail-link"
-            aria-current={appView === 'achievements' ? 'page' : undefined}
-            onClick={() => {
-              triggerHaptic('select')
-              navigateTo('achievements')
-            }}
-          >
-            <CyberIcon name="achievements" size={18} />
-            <span>Achievements</span>
-          </button>
           <button
             type="button"
             className="desktop-rail-link"
             aria-current={appView === 'profile' ? 'page' : undefined}
-            onClick={() => openUserProfile(myUserId)}
+            onClick={() => openUserProfile(myUserId, 'dossier')}
           >
             <CyberIcon name="profile" size={18} />
-            <span>Citizen Profiles</span>
-          </button>
-          <button
-            type="button"
-            className="desktop-rail-link"
-            aria-current={appView === 'leaderboard' ? 'page' : undefined}
-            onClick={() => {
-              triggerHaptic('select')
-              navigateTo('leaderboard')
-            }}
-          >
-            <CyberIcon name="leaderboards" size={18} />
-            <span>Leaderboards</span>
-          </button>
-          <button
-            type="button"
-            className="desktop-rail-link"
-            aria-current={appView === 'graphs' ? 'page' : undefined}
-            onClick={() => {
-              triggerHaptic('select')
-              navigateTo('graphs')
-            }}
-          >
-            <CyberIcon name="graphs" size={18} />
-            <span>CXP Graphs</span>
+            <span>Citizen Profile</span>
           </button>
         </nav>
 
         <div className="desktop-rail-footer">
-          <button
-            type="button"
-            className="desktop-rail-theme-btn btn-with-icon"
-            onClick={() => {
-              triggerHaptic('select')
-              setShowThemeStudio(true)
-            }}
-          >
-            <CyberIcon name="themes" size={17} />
-            <span>Theme: {activeThemeDef.name}</span>
-          </button>
           <a
             href="https://t.me/symmcity"
             target="_blank"
@@ -1871,1606 +1804,1063 @@ export function App() {
       </aside>
 
       <div className="miniapp-workspace-col">
-      {/* Persistent Top Header */}
-      {!isFullScreenDuel && (
-        <header className="hud-header">
-          <div className="hud-identity">
-            {appView !== 'home' ? (
-              <button
-                type="button"
-                className="hud-back-btn btn-with-icon"
-                aria-label={backButtonAria}
-                onClick={navigateBack}
-              >
-                <CyberIcon name="back" size={14} />
-                <span>{backButtonText}</span>
-              </button>
-            ) : (
-              <span className="hud-logo" aria-hidden="true">
-                <CyberIcon name="city-crest" size={30} />
-              </span>
-            )}
-            <div className="hud-title-block">
-              <div className="hud-title icon-inline-row">
-                {appView !== 'home' && <CyberIcon name={headerIcon} size={18} />}
-                <span>{headerTitle}</span>
-              </div>
-              <div className="hud-sub">
-                {profile.user.display_name || profile.user.username || 'Member'} • Lvl{' '}
-                {profile.level}
+        {/* Clean Context Top Header (no duplicate navigation links) */}
+        {!isFullScreenDuel && (
+          <header className="hud-header">
+            <div className="hud-identity">
+              {appView !== 'home' ? (
+                <button
+                  type="button"
+                  className="hud-back-btn btn-with-icon"
+                  aria-label={backButtonAria}
+                  onClick={navigateBack}
+                >
+                  <CyberIcon name="back" size={14} />
+                  <span>{backButtonText}</span>
+                </button>
+              ) : (
+                <span className="hud-logo" aria-hidden="true">
+                  <CyberIcon name="city-crest" size={30} />
+                </span>
+              )}
+              <div className="hud-title-block">
+                <div className="hud-title icon-inline-row">
+                  {appView !== 'home' && <CyberIcon name={headerIcon} size={18} />}
+                  <span>{headerTitle}</span>
+                </div>
+                <div className="hud-sub">
+                  {profile.user.display_name ||
+                    profile.user.username ||
+                    'Citizen'}{' '}
+                  • Lvl {profile.level}
+                </div>
               </div>
             </div>
-          </div>
 
-          {desktopSubTabItems.length > 0 && (
-            <nav
-              className="desktop-subtab-strip"
+            <div className="hud-stats">
+              {platformMode === 'tg-desktop' && (
+                <button
+                  type="button"
+                  className="hud-chip hud-profile-pill-btn btn-with-icon"
+                  onClick={() => {
+                    triggerHaptic('select')
+                    openTelegramGroupOrExternal('https://symm.city')
+                  }}
+                  aria-label="Open widescreen web app at symm.city"
+                  title="Open symm.city in your browser for Widescreen Desktop & Mobile views"
+                >
+                  <CyberIcon name="external-link" size={14} />
+                  <span>Web</span>
+                </button>
+              )}
+              <span className="hud-cxp-pill icon-inline-row">
+                <CyberIcon name="cxp-coin" size={16} />
+                <span>{profile.user.cxp.toLocaleString()} CXP</span>
+              </span>
+              {platformMode === 'web' && (
+                <button
+                  type="button"
+                  className="hud-chip hud-profile-pill-btn hud-mobile-logout-btn btn-with-icon"
+                  onClick={handleWebLogout}
+                  aria-label="Sign out of symm.city web session"
+                  title="Sign out of web session"
+                >
+                  <CyberIcon name="lock" size={14} />
+                </button>
+              )}
+            </div>
+          </header>
+        )}
+
+        {/* Unified Sub-App Tab Bar: Top workspace bar on Desktop (>= 960px), Fixed bottom bar on Mobile */}
+        {hasSubAppTabBar && (
+          <nav
+            className="subapp-tabbar-shell"
+            aria-label={`${headerTitle} sections`}
+          >
+            <div
+              className="subapp-tablist"
+              role="tablist"
               aria-label={`${headerTitle} sections`}
+              style={{
+                gridTemplateColumns: `repeat(${subAppTabItems.length}, minmax(0, 1fr))`,
+              }}
             >
-              {desktopSubTabItems.map((st) => (
+              {subAppTabItems.map((st) => (
                 <button
                   key={st.key}
+                  id={st.id}
                   type="button"
-                  aria-pressed={st.active}
-                  className={`desktop-subtab-btn btn-with-icon ${
-                    st.active ? 'active' : ''
-                  }`}
+                  role="tab"
+                  aria-selected={st.active}
+                  className="subapp-tab-btn"
                   onClick={() => {
                     triggerHaptic('select')
                     st.onSelect()
                   }}
                 >
-                  <CyberIcon name={st.icon} size={15} />
-                  <span>{st.label}</span>
+                  <span className="tab-icon" aria-hidden="true">
+                    <CyberIcon name={st.icon} size={18} />
+                  </span>
+                  <span className="tab-label">{st.label}</span>
                 </button>
               ))}
-            </nav>
-          )}
+            </div>
+          </nav>
+        )}
 
-          <div className="hud-stats">
-            {platformMode === 'tg-desktop' && (
-              <button
-                type="button"
-                className="hud-chip hud-profile-pill-btn btn-with-icon"
-                onClick={() => {
-                  triggerHaptic('select')
-                  openTelegramGroupOrExternal('https://symm.city')
-                }}
-                aria-label="Open widescreen web app at symm.city"
-                title="Open symm.city in your browser for Widescreen Desktop & Mobile views"
-              >
-                <CyberIcon name="external-link" size={14} />
-                <span>Web</span>
-              </button>
-            )}
-            <button
-              type="button"
-              className="hud-chip hud-profile-pill-btn btn-with-icon"
-              onClick={() => {
-                triggerHaptic('select')
-                setShowThemeStudio(true)
-              }}
-              aria-label="Open App Theme Studio"
-              title="Customize App Theme (12 Colorways)"
-            >
-              <CyberIcon name="themes" size={15} />
-              <span>Theme</span>
-            </button>
-            {isInTriad ? (
-              <span className="hud-chip icon-inline-row">
-                <CyberIcon name="triad" size={15} />
-                <span>
-                  {uniqueCollectibleCount}/{totalCollectibleCount}
-                </span>
-              </span>
-            ) : (
-              <button
-                type="button"
-                className="hud-chip hud-profile-pill-btn btn-with-icon"
-                onClick={() => openUserProfile(myUserId)}
-                aria-label="Open your Citizen Profile"
-              >
-                <CyberIcon name="profile" size={15} />
-                <span>Profile</span>
-              </button>
-            )}
-            <button
-              type="button"
-              className="hud-cxp-pill hud-cxp-btn btn-with-icon"
-              onClick={() => {
-                triggerHaptic('select')
-                navigateTo('graphs')
-              }}
-            >
-              <CyberIcon name="cxp-coin" size={16} />
-              <span>{profile.user.cxp.toLocaleString()} CXP</span>
-            </button>
-            {platformMode === 'web' && (
-              <button
-                type="button"
-                className="hud-chip hud-profile-pill-btn hud-mobile-logout-btn btn-with-icon"
-                onClick={handleWebLogout}
-                aria-label="Sign out of symm.city web session"
-                title="Sign out of web session"
-              >
-                <CyberIcon name="lock" size={14} />
-              </button>
-            )}
+        {/* Toast Notification */}
+        {toast && (
+          <div className="toast-banner" role="status">
+            {toast}
           </div>
-        </header>
-      )}
+        )}
 
-      {/* Toast Notification */}
-      {toast && (
-        <div className="toast-banner" role="status">
-          {toast}
-        </div>
-      )}
-
-      {/* 1. LIVE DUEL VIEW */}
-      {isInTriad && currentMatch && triadTab === 'arena' ? (
-        <main
-          className={`main-scroll-area ${
-            isFullScreenDuel ? 'duel-viewport-main' : ''
-          }`}
-        >
-          <DuelBoardView
-            match={currentMatch}
-            myUserId={myUserId}
-            anomalies={boot.anomalies}
-            boardSkins={boot.board_skins}
-            deckColors={boot.deck_colors}
-            busyAction={busyAction}
-            onPlayMove={async (cid, r, c) => {
-              try {
-                setBusyAction(true)
-                const res = await triadApi.playMove(currentMatch.id, cid, r, c)
-                setCurrentMatch(res.match)
-                if (res.match.status === 'completed') {
-                  void refreshBootstrap(true)
+        {/* 1. LIVE DUEL VIEW */}
+        {isInTriad && currentMatch && triadTab === 'arena' ? (
+          <main
+            className={`main-scroll-area ${
+              isFullScreenDuel ? 'duel-viewport-main' : ''
+            }`}
+          >
+            <DuelBoardView
+              match={currentMatch}
+              myUserId={myUserId}
+              anomalies={boot.anomalies}
+              boardSkins={boot.board_skins}
+              deckColors={boot.deck_colors}
+              busyAction={busyAction}
+              onPlayMove={async (cid, r, c) => {
+                try {
+                  setBusyAction(true)
+                  const res = await triadApi.playMove(currentMatch.id, cid, r, c)
+                  setCurrentMatch(res.match)
+                  if (res.match.status === 'completed') {
+                    void refreshBootstrap(true)
+                  }
+                } catch (err) {
+                  triggerHaptic('error')
+                  showToast(err instanceof Error ? err.message : 'Invalid move.')
+                } finally {
+                  setBusyAction(false)
                 }
-              } catch (err) {
-                triggerHaptic('error')
-                showToast(err instanceof Error ? err.message : 'Invalid move.')
-              } finally {
-                setBusyAction(false)
-              }
-            }}
-            onClaimTrophy={async (cid) => {
-              try {
-                setBusyAction(true)
-                const res = await triadApi.claimTrophy(currentMatch.id, cid)
-                setCurrentMatch(res.match)
-                void refreshBootstrap(true)
-              } catch (err) {
-                triggerHaptic('error')
-                showToast(err instanceof Error ? err.message : 'Claim failed.')
-              } finally {
-                setBusyAction(false)
-              }
-            }}
-            onPostInviteToGroup={async () => {
-              try {
-                setBusyAction(true)
-                await triadApi.postInviteToGroup(currentMatch.id)
-                setCurrentMatch((m) => (m ? { ...m, group_message_id: 1 } : m))
-                showToast('Open Duel Invite posted to @symmcity!')
-              } catch (err) {
-                showToast(
-                  err instanceof Error ? err.message : 'Could not post invite.',
-                )
-              } finally {
-                setBusyAction(false)
-              }
-            }}
-            onCancelOpenMatch={async () => {
-              try {
-                setBusyAction(true)
-                await triadApi.cancelMatch(currentMatch.id)
-                setCurrentMatch(null)
-                void refreshBootstrap()
-              } catch (err) {
-                showToast(err instanceof Error ? err.message : 'Cancel failed.')
-              } finally {
-                setBusyAction(false)
-              }
-            }}
-            onForfeitMatch={async () => {
-              try {
-                setBusyAction(true)
-                const res = await triadApi.forfeitMatch(currentMatch.id)
-                setCurrentMatch(res.match)
-                if (res.match.status === 'completed') {
-                  void refreshBootstrap(true)
-                }
-              } catch (err) {
-                showToast(err instanceof Error ? err.message : 'Forfeit failed.')
-              } finally {
-                setBusyAction(false)
-              }
-            }}
-            onExitCompletedMatch={() => {
-              const wasStory = currentMatch.mode === 'story'
-              setCurrentMatch(null)
-              if (wasStory) {
-                setTriadTab('story')
-              }
-              void refreshBootstrap()
-            }}
-          />
-        </main>
-      ) : (
-        <main
-          className={`main-scroll-area ${
-            hasBottomTabBar ? '' : 'main-scroll-no-tabs'
-          }`}
-        >
-          {/* Global Active Match Resume Banner */}
-          {currentMatch && currentMatch.status !== 'completed' && (
-            <button
-              type="button"
-              className="resume-duel-banner btn-with-icon"
-              onClick={() => {
-                triggerHaptic('medium')
-                navigateTo('triad')
-                setTriadTab('arena')
               }}
-            >
-              <CyberIcon name="crossed-swords" size={17} />
-              <span>
-                Symm Triad Match #{currentMatch.id} is{' '}
-                {currentMatch.status.toUpperCase()} — Tap to return to Best-of-3 duel!
-              </span>
-            </button>
-          )}
+              onClaimTrophy={async (cid) => {
+                try {
+                  setBusyAction(true)
+                  const res = await triadApi.claimTrophy(currentMatch.id, cid)
+                  setCurrentMatch(res.match)
+                  void refreshBootstrap(true)
+                } catch (err) {
+                  triggerHaptic('error')
+                  showToast(err instanceof Error ? err.message : 'Claim failed.')
+                } finally {
+                  setBusyAction(false)
+                }
+              }}
+              onPostInviteToGroup={async () => {
+                try {
+                  setBusyAction(true)
+                  await triadApi.postInviteToGroup(currentMatch.id)
+                  setCurrentMatch((m) => (m ? { ...m, group_message_id: 1 } : m))
+                  showToast('Open Duel Invite posted to @symmcity!')
+                } catch (err) {
+                  showToast(
+                    err instanceof Error ? err.message : 'Could not post invite.',
+                  )
+                } finally {
+                  setBusyAction(false)
+                }
+              }}
+              onCancelOpenMatch={async () => {
+                try {
+                  setBusyAction(true)
+                  await triadApi.cancelMatch(currentMatch.id)
+                  setCurrentMatch(null)
+                  void refreshBootstrap()
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : 'Cancel failed.')
+                } finally {
+                  setBusyAction(false)
+                }
+              }}
+              onForfeitMatch={async () => {
+                try {
+                  setBusyAction(true)
+                  const res = await triadApi.forfeitMatch(currentMatch.id)
+                  setCurrentMatch(res.match)
+                  if (res.match.status === 'completed') {
+                    void refreshBootstrap(true)
+                  }
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : 'Forfeit failed.')
+                } finally {
+                  setBusyAction(false)
+                }
+              }}
+              onExitCompletedMatch={() => {
+                const wasStory = currentMatch.mode === 'story'
+                setCurrentMatch(null)
+                if (wasStory) {
+                  setTriadTab('story')
+                }
+                void refreshBootstrap()
+              }}
+            />
+          </main>
+        ) : (
+          <main
+            className={`main-scroll-area ${
+              hasSubAppTabBar ? '' : 'main-scroll-no-tabs'
+            }`}
+          >
+            {/* Global Active Match Resume Banner */}
+            {currentMatch && currentMatch.status !== 'completed' && (
+              <button
+                type="button"
+                className="resume-duel-banner btn-with-icon"
+                onClick={() => {
+                  triggerHaptic('medium')
+                  navigateTo('triad')
+                  setTriadTab('arena')
+                }}
+              >
+                <CyberIcon name="crossed-swords" size={17} />
+                <span>
+                  Symm Triad Match #{currentMatch.id} is{' '}
+                  {currentMatch.status.toUpperCase()} — Return to duel
+                </span>
+              </button>
+            )}
 
-          {/* ================= ROOT HOME MENU ================= */}
-          {appView === 'home' && (
-            <div className="hub-home-grid cyber-view-enter">
-              {/* Top Community Discovery Banner (links to t.me/symmcity & mentions symm.city) */}
-              <CommunityDiscoveryBanner />
+            {/* ================= ROOT HOME MENU (5 CLEAN DESTINATIONS) ================= */}
+            {appView === 'home' && (
+              <div className="hub-home-grid cyber-view-enter">
+                <CommunityDiscoveryBanner />
 
-              {/* Hero Welcome Card */}
-              <section className="cyber-hero-card home-cyber-hero">
-                <img
-                  src="/assets/bg-cyber-city.webp"
-                  alt=""
-                  width={960}
-                  height={540}
-                  decoding="async"
-                  className="cyber-hero-img"
-                />
-                <div className="cyber-hero-overlay">
-                  <div className="cyber-hero-top-row">
-                    <span className="quiz-status-pill live">
-                      <CyberIcon name="sparkle" size={13} />
-                      <span>SYMM.CITY NEXUS</span>
-                    </span>
-                    <button
-                      type="button"
-                      className="ghost-btn btn-with-icon tiny-btn"
-                      onClick={() => {
-                        triggerHaptic('select')
-                        setShowThemeStudio(true)
-                      }}
-                    >
-                      <CyberIcon name="themes" size={15} />
-                      <span>{activeThemeDef.name}</span>
-                    </button>
-                  </div>
-                  <div className="cyber-hero-title-row">
-                    <CyberIcon
-                      name="city-crest"
-                      size={46}
-                      className="cyber-hero-emblem"
-                    />
-                    <div>
-                      <div className="cyber-kicker">
-                        CITIZEN COMMAND DECK • 12 NEON COLORWAYS
+                <section className="cyber-hero-card home-cyber-hero">
+                  <img
+                    src="/assets/bg-cyber-city.webp"
+                    alt=""
+                    width={960}
+                    height={540}
+                    decoding="async"
+                    className="cyber-hero-img"
+                  />
+                  <div className="cyber-hero-overlay">
+                    <div className="cyber-hero-title-row">
+                      <CyberIcon
+                        name="city-crest"
+                        size={46}
+                        className="cyber-hero-emblem"
+                      />
+                      <div>
+                        <div className="cyber-kicker">SYMM.CITY NEXUS</div>
+                        <h1 className="cyber-hero-title">Welcome to symm.city</h1>
+                        <p className="cyber-hero-sub">
+                          Play community games, send curios, track CXP rankings,
+                          and explore city lore.
+                        </p>
                       </div>
-                      <h1 className="cyber-hero-title">symm.city Hub</h1>
-                      <p className="cyber-hero-sub">
-                        Games, Live Quiz Show, Vault Heists, Curio Boutique &amp;
-                        Economy Telemetry
-                      </p>
                     </div>
                   </div>
-                </div>
-              </section>
+                </section>
 
-              {/* Card 1: GAMES */}
-              <article className="hub-section-card hub-card-games cyber-bracket-card">
-                <header className="hub-card-header">
-                  <span className="hub-card-orb" aria-hidden="true">
-                    <CyberIcon name="games" size={38} />
-                  </span>
-                  <div className="hub-card-heading-wrap">
-                    <div className="row-between">
-                      <h2 className="hub-card-title">
-                        <button
-                          type="button"
-                          className="hub-stretched-btn"
-                          onClick={() => {
-                            triggerHaptic('medium')
-                            navigateTo('games')
-                          }}
-                        >
-                          Games Arcade
-                        </button>
-                      </h2>
-                      {boot.open_matches.length > 0 ? (
-                        <span className="open-duels-live-pill icon-inline-row">
-                          <CyberIcon name="crossed-swords" size={13} />
-                          <span>{boot.open_matches.length} Open!</span>
-                        </span>
-                      ) : (
-                        <span className="hub-chevron" aria-hidden="true">
-                          →
-                        </span>
-                      )}
-                    </div>
-                    <p className="hub-card-tagline">
-                      Symm Triad (256 Cards + Story), Wagered Slots, Clicker &amp; Quiz
-                    </p>
-                  </div>
-                </header>
-
-                <p className="hub-card-desc">
-                  Battle in Best-of-3 <strong>Symm Triad</strong> PvP &amp; 6-Chapter
-                  Story Mode, wager CXP on <strong>Symm Slots</strong>, or smash the{' '}
-                  <strong>CXP Clicker</strong> Big Dumb Button.
-                </p>
-
-                <div className="hub-card-chips">
-                  <span className="icon-inline-row">
-                    <CyberIcon name="triad" size={14} />
-                    <span>
-                      Triad ({uniqueCollectibleCount}/{totalCollectibleCount})
-                    </span>
-                  </span>
-                  <span className="icon-inline-row">
-                    <CyberIcon name="book" size={14} />
-                    <span>Story ({totalStoryCleared}/24)</span>
-                  </span>
-                  <span className="icon-inline-row">
-                    <CyberIcon name="slots" size={14} />
-                    <span>
-                      Slots (
-                      {slotsPreview
-                        ? `${slotsPreview.state.spins} Spins`
-                        : 'Wagered Spins'}
-                      )
-                    </span>
-                  </span>
-                </div>
-              </article>
-
-              {/* Card 2: QUIZ SHOW (DUAL CHAT + MINI APP STAGE) */}
-              <article className="hub-section-card hub-card-quiz cyber-bracket-card">
-                <header className="hub-card-header">
-                  <span className="hub-card-orb" aria-hidden="true">
-                    <CyberIcon name="quiz" size={38} />
-                  </span>
-                  <div className="hub-card-heading-wrap">
-                    <div className="row-between">
-                      <h2 className="hub-card-title">
-                        <button
-                          type="button"
-                          className="hub-stretched-btn"
-                          onClick={() => {
-                            triggerHaptic('medium')
-                            setQuizOrigin('home')
-                            navigateTo('quiz')
-                          }}
-                        >
-                          Quiz Show
-                        </button>
-                      </h2>
-                      {quizPreview?.active_question ? (
-                        <span className="open-duels-live-pill icon-inline-row">
-                          <CyberIcon name="broadcast" size={13} />
-                          <span>
-                            LIVE •{' '}
-                            {quizPreview.active_question.prize_cxp.toLocaleString()}{' '}
-                            CXP
-                          </span>
-                        </span>
-                      ) : (
-                        <span className="hub-chevron" aria-hidden="true">
-                          →
-                        </span>
-                      )}
-                    </div>
-                    <p className="hub-card-tagline">
-                      Live Group + Mini App Trivia • 24h Timer • Queue Manager
-                    </p>
-                  </div>
-                </header>
-
-                <p className="hub-card-desc">
-                  Host CXP bounty questions or buzz in with guesses from both{' '}
-                  <strong>@symmcity</strong> chat (<code>/quiz</code>) and here! Track
-                  your exact <strong>queue position</strong>, cancel queued entries,
-                  and see revealed answers.
-                </p>
-
-                <div className="hub-card-chips">
-                  <span className="icon-inline-row">
-                    <CyberIcon name="mic" size={14} />
-                    <span>
-                      {quizPreview?.active_question ? '1 Active Stage' : 'Stage Open'}
-                    </span>
-                  </span>
-                  <span className="icon-inline-row">
-                    <CyberIcon name="queue" size={14} />
-                    <span>{quizPreview?.total_queued ?? 0} in Queue</span>
-                  </span>
-                  <span className="icon-inline-row">
-                    <CyberIcon name="clock" size={14} />
-                    <span>24h Expiration</span>
-                  </span>
-                </div>
-              </article>
-
-              {/* Card 2B: AI MEMORY LIBRARY (EXPLORE WHAT THE CHATBOT KNOWS) */}
-              <article className="hub-section-card hub-card-memories cyber-bracket-card">
-                <header className="hub-card-header">
-                  <span className="hub-card-orb" aria-hidden="true">
-                    <CyberIcon name="memories" size={38} />
-                  </span>
-                  <div className="hub-card-heading-wrap">
-                    <div className="row-between">
-                      <h2 className="hub-card-title">
-                        <button
-                          type="button"
-                          className="hub-stretched-btn"
-                          onClick={() => {
-                            triggerHaptic('medium')
-                            setMemoriesTab('archive')
-                            navigateTo('memories')
-                          }}
-                        >
-                          AI Memory Library
-                        </button>
-                      </h2>
-                      <span className="open-duels-live-pill icon-inline-row">
-                        <CyberIcon name="bot" size={13} />
-                        <span>
-                          {memoryStatsPreview
-                            ? `${memoryStatsPreview.total_memories} Entries`
-                            : 'Neural DB'}
-                        </span>
-                      </span>
-                    </div>
-                    <p className="hub-card-tagline">
-                      Explore &amp; Search Everything @symmcitybot Knows
-                    </p>
-                  </div>
-                </header>
-
-                <p className="hub-card-desc">
-                  Read through the AI chatbot&apos;s long-term brain: inside
-                  jokes, Bluesky chronicles, software builds, hot takes, and
-                  living Citizen Dossiers across 7 searchable shelves!
-                </p>
-
-                <div className="hub-card-chips">
-                  <span className="icon-inline-row">
-                    <CyberIcon name="memories" size={14} />
-                    <span>7 Lore Shelves</span>
-                  </span>
-                  <span className="icon-inline-row">
-                    <CyberIcon name="dossiers" size={14} />
-                    <span>
-                      {memoryStatsPreview?.total_dossiers ?? 14} Citizen Dossiers
-                    </span>
-                  </span>
-                  <span className="icon-inline-row">
-                    <CyberIcon name="search" size={14} />
-                    <span>Instant Search</span>
-                  </span>
-                </div>
-              </article>
-
-              {/* Card 3: STEALING & VAULT DEFENSES (MAIN PAGE MENU) */}
-              <article className="hub-section-card hub-card-steal cyber-bracket-card">
-                <header className="hub-card-header">
-                  <span className="hub-card-orb" aria-hidden="true">
-                    <CyberIcon name="steal" size={38} />
-                  </span>
-                  <div className="hub-card-heading-wrap">
-                    <div className="row-between">
-                      <h2 className="hub-card-title">
-                        <button
-                          type="button"
-                          className="hub-stretched-btn"
-                          onClick={() => {
-                            triggerHaptic('medium')
-                            setStealTab('heist')
-                            navigateTo('steal')
-                          }}
-                        >
-                          Stealing &amp; Traps
-                        </button>
-                      </h2>
-                      <span className="hub-chevron" aria-hidden="true">
-                        →
-                      </span>
-                    </div>
-                    <p className="hub-card-tagline">
-                      Heist Upgrades, Shields, 50% Dampeners &amp; Reversal Traps
-                    </p>
-                  </div>
-                </header>
-
-                <p className="hub-card-desc">
-                  Upgrade your max heist up to <strong>200 CXP</strong>, raise your
-                  floor to <strong>50 CXP</strong>, cut cooldowns to{' '}
-                  <strong>30m</strong>, arm <strong>Uno-Reverse Traps</strong>, or
-                  run <strong>50-CXP Targeted Steals</strong>!
-                </p>
-
-                <div className="hub-card-chips">
-                  <span className="icon-inline-row">
-                    <CyberIcon name="cxp-coin" size={14} />
-                    <span>
-                      {stealPreview?.state.min_steal ?? 25}–
-                      {stealPreview?.state.max_steal ?? 100} CXP
-                    </span>
-                  </span>
-                  <span className="icon-inline-row">
-                    <CyberIcon name="reversal-trap" size={14} />
-                    <span>{stealPreview?.state.traps ?? 0} Traps</span>
-                  </span>
-                  <span className="icon-inline-row">
-                    <CyberIcon name="aegis-shield" size={14} />
-                    <span>{stealPreview?.state.single_shields ?? 0} Shields</span>
-                  </span>
-                </div>
-              </article>
-
-              {/* Card 4: CURIO GIFT SHOP */}
-              <article className="hub-section-card hub-card-shop cyber-bracket-card">
-                <header className="hub-card-header">
-                  <span className="hub-card-orb" aria-hidden="true">
-                    <CyberIcon name="shop" size={38} />
-                  </span>
-                  <div className="hub-card-heading-wrap">
-                    <div className="row-between">
-                      <h2 className="hub-card-title">
-                        <button
-                          type="button"
-                          className="hub-stretched-btn"
-                          onClick={() => {
-                            triggerHaptic('medium')
-                            setShopTab('shop')
-                            navigateTo('shop')
-                          }}
-                        >
-                          Curio Gift Shop
-                        </button>
-                      </h2>
-                      <span className="hub-chevron" aria-hidden="true">
-                        →
-                      </span>
-                    </div>
-                    <p className="hub-card-tagline">
-                      64 Collectibles × 8 Neon Color Variants • Member Gifting
-                    </p>
-                  </div>
-                </header>
-
-                <p className="hub-card-desc">
-                  Browse 64 curios from 75 CXP pocket charms to 250K CXP mythic
-                  singularities, customize their colorway, and gift them to{' '}
-                  <strong>@symmcity</strong> friends!
-                </p>
-
-                <div className="hub-card-chips">
-                  <span className="icon-inline-row">
-                    <CyberIcon name="diamond" size={14} />
-                    <span>64 Objects</span>
-                  </span>
-                  <span className="icon-inline-row">
-                    <CyberIcon name="palette" size={14} />
-                    <span>8 Colorways</span>
-                  </span>
-                  <span className="icon-inline-row">
-                    <CyberIcon name="heart" size={14} />
-                    <span>Live Chat Announcements</span>
-                  </span>
-                </div>
-              </article>
-
-              {/* Card 5: ACHIEVEMENTS & CITIZEN PROFILES (2-UP COMPACT HUB ROW) */}
-              <div className="hub-two-col-row">
-                <article className="hub-section-card hub-mini-card cyber-bracket-card">
+                {/* 1. GAMES */}
+                <article className="hub-section-card hub-card-games cyber-bracket-card">
                   <header className="hub-card-header">
                     <span className="hub-card-orb" aria-hidden="true">
-                      <CyberIcon name="achievements" size={34} />
+                      <CyberIcon name="games" size={38} />
                     </span>
                     <div className="hub-card-heading-wrap">
-                      <h2 className="hub-card-title">
-                        <button
-                          type="button"
-                          className="hub-stretched-btn"
-                          onClick={() => {
-                            triggerHaptic('medium')
-                            navigateTo('achievements')
-                          }}
-                        >
-                          Achievements
-                        </button>
-                      </h2>
+                      <div className="row-between">
+                        <h2 className="hub-card-title">
+                          <button
+                            type="button"
+                            className="hub-stretched-btn"
+                            onClick={() => {
+                              triggerHaptic('medium')
+                              navigateTo('games')
+                            }}
+                          >
+                            Games
+                          </button>
+                        </h2>
+                        <span className="hub-chevron" aria-hidden="true">
+                          →
+                        </span>
+                      </div>
                       <p className="hub-card-tagline">
-                        109 Badges Across 10 Categories
+                        Symm Triad, Quiz Show, Symm Slots, CXP Clicker, and CXP
+                        Heists.
                       </p>
                     </div>
                   </header>
                 </article>
 
-                <article className="hub-section-card hub-mini-card cyber-bracket-card">
+                {/* 2. CURIO GIFT SHOP */}
+                <article className="hub-section-card hub-card-shop cyber-bracket-card">
                   <header className="hub-card-header">
                     <span className="hub-card-orb" aria-hidden="true">
-                      <CyberIcon name="profile" size={34} />
+                      <CyberIcon name="shop" size={38} />
                     </span>
                     <div className="hub-card-heading-wrap">
-                      <h2 className="hub-card-title">
-                        <button
-                          type="button"
-                          className="hub-stretched-btn"
-                          onClick={() => openUserProfile(myUserId)}
-                        >
-                          Profiles
-                        </button>
-                      </h2>
+                      <div className="row-between">
+                        <h2 className="hub-card-title">
+                          <button
+                            type="button"
+                            className="hub-stretched-btn"
+                            onClick={() => {
+                              triggerHaptic('medium')
+                              setShopTab('shop')
+                              navigateTo('shop')
+                            }}
+                          >
+                            Curio Gift Shop
+                          </button>
+                        </h2>
+                        <span className="hub-chevron" aria-hidden="true">
+                          →
+                        </span>
+                      </div>
                       <p className="hub-card-tagline">
-                        Stats, Curio Cabinets &amp; Activity
+                        Collect 64 cyber curios in 8 neon glazes and send gifts
+                        to citizens.
+                      </p>
+                    </div>
+                  </header>
+                </article>
+
+                {/* 3. CXP STATISTICS */}
+                <article className="hub-section-card hub-card-graphs cyber-bracket-card">
+                  <header className="hub-card-header">
+                    <span className="hub-card-orb" aria-hidden="true">
+                      <CyberIcon name="graphs" size={38} />
+                    </span>
+                    <div className="hub-card-heading-wrap">
+                      <div className="row-between">
+                        <h2 className="hub-card-title">
+                          <button
+                            type="button"
+                            className="hub-stretched-btn"
+                            onClick={() => {
+                              triggerHaptic('medium')
+                              setStatsTab('leaderboards')
+                              navigateTo('stats')
+                            }}
+                          >
+                            CXP Statistics
+                          </button>
+                        </h2>
+                        <span className="hub-chevron" aria-hidden="true">
+                          →
+                        </span>
+                      </div>
+                      <p className="hub-card-tagline">
+                        Community leaderboards, game &amp; achievement rankings,
+                        and CXP history charts.
+                      </p>
+                    </div>
+                  </header>
+                </article>
+
+                {/* 4. AI MEMORY LIBRARY */}
+                <article className="hub-section-card hub-card-memories cyber-bracket-card">
+                  <header className="hub-card-header">
+                    <span className="hub-card-orb" aria-hidden="true">
+                      <CyberIcon name="memories" size={38} />
+                    </span>
+                    <div className="hub-card-heading-wrap">
+                      <div className="row-between">
+                        <h2 className="hub-card-title">
+                          <button
+                            type="button"
+                            className="hub-stretched-btn"
+                            onClick={() => {
+                              triggerHaptic('medium')
+                              navigateTo('memories')
+                            }}
+                          >
+                            AI Memory Library
+                          </button>
+                        </h2>
+                        <span className="hub-chevron" aria-hidden="true">
+                          →
+                        </span>
+                      </div>
+                      <p className="hub-card-tagline">
+                        Search and read the AI chatbot&apos;s long-term memories
+                        by topic or citizen.
+                      </p>
+                    </div>
+                  </header>
+                </article>
+
+                {/* 5. CITIZEN PROFILE */}
+                <article className="hub-section-card hub-card-leaderboards hub-card-span-full cyber-bracket-card">
+                  <header className="hub-card-header">
+                    <span className="hub-card-orb" aria-hidden="true">
+                      <CyberIcon name="profile" size={38} />
+                    </span>
+                    <div className="hub-card-heading-wrap">
+                      <div className="row-between">
+                        <h2 className="hub-card-title">
+                          <button
+                            type="button"
+                            className="hub-stretched-btn"
+                            onClick={() => openUserProfile(myUserId, 'dossier')}
+                          >
+                            Citizen Profile
+                          </button>
+                        </h2>
+                        <span className="hub-chevron" aria-hidden="true">
+                          →
+                        </span>
+                      </div>
+                      <p className="hub-card-tagline">
+                        View citizen dossiers, achievement progress, curio
+                        inventories, and your App &amp; Profile Theme.
                       </p>
                     </div>
                   </header>
                 </article>
               </div>
+            )}
 
-              {/* Card 6: APP THEME STUDIO (12 PURCHASABLE COLORWAYS) */}
-              <article className="hub-section-card hub-card-themes cyber-bracket-card">
-                <header className="hub-card-header">
-                  <span className="hub-card-orb" aria-hidden="true">
-                    <CyberIcon name="themes" size={38} />
-                  </span>
-                  <div className="hub-card-heading-wrap">
-                    <div className="row-between">
-                      <h2 className="hub-card-title">
-                        <button
-                          type="button"
-                          className="hub-stretched-btn"
-                          onClick={() => {
-                            triggerHaptic('medium')
-                            setShowThemeStudio(true)
-                          }}
-                        >
-                          App Theme Studio
-                        </button>
-                      </h2>
-                      <span className="open-duels-live-pill icon-inline-row">
-                        <CyberIcon name="palette" size={13} />
-                        <span>
-                          {unlockedThemes.length}/{appThemes.length} Unlocked
-                        </span>
-                      </span>
+            {/* ================= GAMES MENU (5 CLEAN GAME CARDS) ================= */}
+            {appView === 'games' && (
+              <div className="tab-panel-inner cyber-view-enter">
+                <section className="cyber-hero-card">
+                  <img
+                    src="/assets/banner-arcade.webp"
+                    alt=""
+                    width={960}
+                    height={540}
+                    decoding="async"
+                    className="cyber-hero-img"
+                  />
+                  <div className="cyber-hero-overlay">
+                    <div className="cyber-hero-title-row">
+                      <CyberIcon
+                        name="games"
+                        size={44}
+                        className="cyber-hero-emblem"
+                      />
+                      <div>
+                        <div className="cyber-kicker">SYMM.CITY ARCADE</div>
+                        <h2 className="cyber-hero-title">Games</h2>
+                        <p className="cyber-hero-sub">
+                          Choose a game to play, compete with @symmcity, and earn
+                          CXP.
+                        </p>
+                      </div>
                     </div>
-                    <p className="hub-card-tagline">
-                      12 Purchasable Cyberpunk Colorways • Live Preview • Active:{' '}
-                      {activeThemeDef.name}
-                    </p>
                   </div>
-                </header>
-              </article>
+                </section>
 
-              {/* Card 7: LEADERBOARDS (WITH ALL-GAMES SUB-TAB) */}
-              <article className="hub-section-card hub-card-leaderboards cyber-bracket-card">
-                <header className="hub-card-header">
-                  <span className="hub-card-orb" aria-hidden="true">
-                    <CyberIcon name="leaderboards" size={38} />
-                  </span>
-                  <div className="hub-card-heading-wrap">
-                    <div className="row-between">
-                      <h2 className="hub-card-title">
-                        <button
-                          type="button"
-                          className="hub-stretched-btn"
-                          onClick={() => {
-                            triggerHaptic('medium')
-                            navigateTo('leaderboard')
-                          }}
-                        >
-                          Leaderboards
-                        </button>
-                      </h2>
-                      {contestActive ? (
-                        <span className="open-duels-live-pill icon-inline-row">
-                          <CyberIcon name="trophy" size={13} />
-                          <span>Contest Live</span>
-                        </span>
+                <section className="games-arcade-grid">
+                  {/* 1. Symm Triad */}
+                  <article className="panel-card game-launcher-card cyber-bracket-card">
+                    <div className="game-launcher-top">
+                      {leadOwnedCard ? (
+                        <div className="game-launcher-thumb">
+                          <TriadCardView
+                            card={leadOwnedCard}
+                            deckColor={equippedMyDeckColor}
+                          />
+                        </div>
                       ) : (
-                        <span className="hub-chevron" aria-hidden="true">
-                          →
-                        </span>
-                      )}
-                    </div>
-                    <p className="hub-card-tagline">
-                      Overall Standings, All-Games Sub-Tab &amp; Top Movers
-                    </p>
-                  </div>
-                </header>
-
-                <div className="hub-card-chips">
-                  <span className="icon-inline-row">
-                    <CyberIcon name="rank-1" size={14} />
-                    <span>CXP Podium</span>
-                  </span>
-                  <span className="icon-inline-row">
-                    <CyberIcon name="games" size={14} />
-                    <span>All 6 Game Boards</span>
-                  </span>
-                  <span className="icon-inline-row">
-                    <CyberIcon name="bolt" size={14} />
-                    <span>Movers</span>
-                  </span>
-                </div>
-              </article>
-
-              {/* Card 8: CXP GRAPHS */}
-              <article className="hub-section-card hub-card-graphs cyber-bracket-card">
-                <header className="hub-card-header">
-                  <span className="hub-card-orb" aria-hidden="true">
-                    <CyberIcon name="graphs" size={38} />
-                  </span>
-                  <div className="hub-card-heading-wrap">
-                    <div className="row-between">
-                      <h2 className="hub-card-title">
-                        <button
-                          type="button"
-                          className="hub-stretched-btn"
-                          onClick={() => {
-                            triggerHaptic('medium')
-                            navigateTo('graphs')
-                          }}
-                        >
-                          CXP Graphs
-                        </button>
-                      </h2>
-                      <span className="hub-chevron" aria-hidden="true">
-                        →
-                      </span>
-                    </div>
-                    <p className="hub-card-tagline">
-                      Multi-Member Trajectories &amp; 12-Source Economy Explorer
-                    </p>
-                  </div>
-                </header>
-
-                <div className="hub-card-chips">
-                  <span className="icon-inline-row">
-                    <CyberIcon name="cxp-coin" size={14} />
-                    <span>{formatCompactCxp(profile.user.cxp)} CXP</span>
-                  </span>
-                  <span className="icon-inline-row">
-                    <CyberIcon name="chart-up" size={14} />
-                    <span>1–6 User Race</span>
-                  </span>
-                  <span className="icon-inline-row">
-                    <CyberIcon name="diamond" size={14} />
-                    <span>12 Sources</span>
-                  </span>
-                </div>
-              </article>
-            </div>
-          )}
-
-          {/* ================= GAMES MENU ================= */}
-          {appView === 'games' && (
-            <div className="tab-panel-inner cyber-view-enter">
-              <section className="cyber-hero-card">
-                <img
-                  src="/assets/banner-arcade.webp"
-                  alt=""
-                  width={960}
-                  height={540}
-                  decoding="async"
-                  className="cyber-hero-img"
-                />
-                <div className="cyber-hero-overlay">
-                  <div className="cyber-hero-title-row">
-                    <CyberIcon
-                      name="games"
-                      size={44}
-                      className="cyber-hero-emblem"
-                    />
-                    <div>
-                      <div className="cyber-kicker">SYMM.CITY NEON ARCADE</div>
-                      <h2 className="cyber-hero-title">Select a Game</h2>
-                      <p className="cyber-hero-sub">
-                        Compete with <strong>@symmcity</strong>, win boosted CXP
-                        rewards, unlock achievements, and expand your collection.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </section>
-
-              <section className="panel-card hero-duel-card cyber-bracket-card games-arcade-grid">
-                {/* Flagship Game Card: Symm Triad */}
-                <article className="game-launcher-card">
-                  <div className="game-launcher-top">
-                    {leadOwnedCard && (
-                      <div className="game-launcher-thumb">
-                        <TriadCardView
-                          card={leadOwnedCard}
-                          deckColor={equippedMyDeckColor}
-                        />
-                      </div>
-                    )}
-                    <div className="game-launcher-meta">
-                      <div className="row-between">
-                        <h3 className="game-launcher-title icon-inline-row">
-                          <CyberIcon name="triad" size={22} />
-                          <span>Symm Triad</span>
-                        </h3>
-                        {boot.open_matches.length > 0 && (
-                          <span className="open-duels-live-pill icon-inline-row">
-                            <CyberIcon name="crossed-swords" size={13} />
-                            <span>{boot.open_matches.length} Open!</span>
-                          </span>
-                        )}
-                      </div>
-                      <p className="game-launcher-desc">
-                        Best-of-3 tactical 3×3 card duels with 256 cards, 12 rule
-                        modifiers, board &amp; deck cosmetics, and a 6-Chapter Story
-                        Campaign that awards bonus cards!
-                      </p>
-                      <div className="game-launcher-stats">
-                        <span className="icon-inline-row">
-                          <CyberIcon name="binder" size={14} />
-                          <span>
-                            {uniqueCollectibleCount}/{totalCollectibleCount} Cards
-                          </span>
-                        </span>
-                        <span className="icon-inline-row">
-                          <CyberIcon name="book" size={14} />
-                          <span>{totalStoryCleared}/24 Story</span>
-                        </span>
-                        <span className="icon-inline-row">
-                          <CyberIcon name="crossed-swords" size={14} />
-                          <span>
-                            {profile.stats.pvp_wins}W-{profile.stats.pvp_losses}L
-                          </span>
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="btn-primary btn-wide btn-with-icon"
-                    onClick={() => {
-                      triggerHaptic('medium')
-                      setTriadTab('arena')
-                      navigateTo('triad')
-                    }}
-                  >
-                    <CyberIcon name="crossed-swords" size={16} />
-                    <span>Play Symm Triad</span>
-                  </button>
-
-                  <div className="game-quick-shortcuts">
-                    <button
-                      type="button"
-                      className="btn-secondary btn-compact btn-with-icon"
-                      onClick={() => {
-                        triggerHaptic('select')
-                        setTriadTab('story')
-                        navigateTo('triad')
-                      }}
-                    >
-                      <CyberIcon name="book" size={14} />
-                      <span>Story Mode</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-secondary btn-compact btn-with-icon"
-                      onClick={() => {
-                        triggerHaptic('select')
-                        setTriadTab('deck')
-                        navigateTo('triad')
-                      }}
-                    >
-                      <CyberIcon name="binder" size={14} />
-                      <span>256 Binder</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-secondary btn-compact btn-with-icon"
-                      onClick={() => {
-                        triggerHaptic('select')
-                        setTriadTab('shop')
-                        navigateTo('triad')
-                      }}
-                    >
-                      <CyberIcon name="palette" size={14} />
-                      <span>Packs &amp; Style</span>
-                    </button>
-                  </div>
-                </article>
-
-                {/* Second Game Card: Quiz Show */}
-                <article className="game-launcher-card">
-                  <div className="game-launcher-top">
-                    <div
-                      className="clicker-launcher-dome-wrap"
-                      aria-hidden="true"
-                    >
-                      <CyberIcon name="quiz" size={56} />
-                    </div>
-                    <div className="game-launcher-meta">
-                      <div className="row-between">
-                        <h3 className="game-launcher-title icon-inline-row">
-                          <CyberIcon name="quiz" size={22} />
-                          <span>Quiz Show</span>
-                        </h3>
-                        {quizPreview?.active_question && (
-                          <span className="open-duels-live-pill icon-inline-row">
-                            <CyberIcon name="broadcast" size={13} />
-                            <span>
-                              {quizPreview.active_question.prize_cxp.toLocaleString()}{' '}
-                              CXP Live!
-                            </span>
-                          </span>
-                        )}
-                      </div>
-                      <p className="game-launcher-desc">
-                        Dual-channel CXP Quiz Show synced between{' '}
-                        <strong>@symmcity</strong> chat and the Mini App! Host bounty
-                        questions, buzz in with answers, inspect your queue slot, or
-                        cancel queued questions anytime.
-                      </p>
-                      <div className="game-launcher-stats">
-                        <span className="icon-inline-row">
-                          <CyberIcon name="mic" size={14} />
-                          <span>
-                            {quizPreview?.active_question
-                              ? `${quizPreview.active_question.guess_cost} CXP/guess`
-                              : 'Stage Ready'}
-                          </span>
-                        </span>
-                        <span className="icon-inline-row">
-                          <CyberIcon name="queue" size={14} />
-                          <span>{quizPreview?.total_queued ?? 0} Queued</span>
-                        </span>
-                        <span className="icon-inline-row">
-                          <CyberIcon name="clock" size={14} />
-                          <span>24h Auto-Reveal</span>
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="btn-primary btn-wide btn-with-icon"
-                    onClick={() => {
-                      triggerHaptic('medium')
-                      setQuizOrigin('games')
-                      navigateTo('quiz')
-                    }}
-                  >
-                    <CyberIcon name="quiz" size={17} />
-                    <span>Enter Quiz Show Stage</span>
-                  </button>
-                </article>
-
-                {/* Third Game Card: Symm Slots */}
-                <article className="game-launcher-card slots-launcher-card">
-                  <div className="game-launcher-top">
-                    <div
-                      className="slots-launcher-mini-reels"
-                      aria-hidden="true"
-                    >
-                      <span className="slots-launcher-mini-cell">
-                        <SlotSymbolIcon symbol="seven" />
-                      </span>
-                      <span className="slots-launcher-mini-cell">
-                        <SlotSymbolIcon symbol="vault" />
-                      </span>
-                      <span className="slots-launcher-mini-cell">
-                        <SlotSymbolIcon symbol="diamond" />
-                      </span>
-                    </div>
-                    <div className="game-launcher-meta">
-                      <div className="row-between">
-                        <h3 className="game-launcher-title icon-inline-row">
-                          <CyberIcon name="slots" size={22} />
-                          <span>Symm Slots</span>
-                        </h3>
-                        {slotsPreview && slotsPreview.state.spins > 0 && (
-                          <span className="open-duels-live-pill icon-inline-row">
-                            <CyberIcon name="ticket" size={13} />
-                            <span>
-                              {slotsPreview.state.spins}/
-                              {slotsPreview.state.bank_capacity} Spins!
-                            </span>
-                          </span>
-                        )}
-                      </div>
-                      <p className="game-launcher-desc">
-                        High-stakes wagered neon reels! Pick your CXP bet per spin
-                        (10–10K+ CXP), rip 1×–25× Multi-Spins, crack 3-Hammer Piggy
-                        Vault Raids, and broadcast jackpots to chat!
-                      </p>
-                      <div className="game-launcher-stats">
-                        <span className="icon-inline-row">
-                          <CyberIcon name="bolt" size={14} />
-                          <span>
-                            +{slotsPreview?.state.regen_batch ?? 5}/
-                            {slotsPreview?.state.regen_interval_min ?? 20}m
-                          </span>
-                        </span>
-                        <span className="icon-inline-row">
-                          <CyberIcon name="cxp-coin" size={14} />
-                          <span>
-                            Bet {slotsPreview?.state.last_bet_cxp ?? 100} CXP/spin
-                          </span>
-                        </span>
-                        <span className="icon-inline-row">
-                          <CyberIcon name="trophy" size={14} />
-                          <span>
-                            +
-                            {(
-                              slotsPreview?.state.total_won_cxp ?? 0
-                            ).toLocaleString()}{' '}
-                            Won
-                          </span>
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="btn-primary btn-wide btn-with-icon"
-                    onClick={() => {
-                      triggerHaptic('medium')
-                      setSlotsTab('play')
-                      navigateTo('slots')
-                    }}
-                  >
-                    <CyberIcon name="slots" size={17} />
-                    <span>Spin Symm Slots</span>
-                  </button>
-
-                  <div className="game-quick-shortcuts">
-                    <button
-                      type="button"
-                      className="btn-secondary btn-compact btn-with-icon"
-                      onClick={() => {
-                        triggerHaptic('select')
-                        setSlotsTab('upgrades')
-                        navigateTo('slots')
-                      }}
-                    >
-                      <CyberIcon name="bolt" size={14} />
-                      <span>Upgrades</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-secondary btn-compact btn-with-icon"
-                      onClick={() => {
-                        triggerHaptic('select')
-                        setSlotsTab('shop')
-                        navigateTo('slots')
-                      }}
-                    >
-                      <CyberIcon name="ticket" size={14} />
-                      <span>Spin Shop</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-secondary btn-compact btn-with-icon"
-                      onClick={() => {
-                        triggerHaptic('select')
-                        setSlotsTab('ranks')
-                        navigateTo('slots')
-                      }}
-                    >
-                      <CyberIcon name="trophy" size={14} />
-                      <span>High Rollers</span>
-                    </button>
-                  </div>
-                </article>
-
-                {/* Fourth Game Card: CXP Clicker */}
-                <article className="game-launcher-card clicker-launcher-card">
-                  <div className="game-launcher-top">
-                    {(() => {
-                      const cwList = clickerPreview?.catalog.colorways ?? []
-                      const eqKey = clickerPreview?.state.equipped_colorway
-                      const cw = cwList.find((c) => c.key === eqKey)
-                      return (
                         <div
                           className="clicker-launcher-dome-wrap"
                           aria-hidden="true"
                         >
-                          <span
-                            className="clicker-launcher-dome"
-                            style={{
-                              background:
-                                cw?.top_grad ??
-                                'linear-gradient(145deg, #ff5f6d 0%, #e11d48 58%, #9f1239 100%)',
-                              boxShadow: `0 6px 0 ${cw?.rim_color ?? '#881337'}, 0 0 18px ${
-                                cw?.glow_color ?? 'rgba(244, 63, 94, 0.5)'
-                              }`,
-                            }}
-                          >
-                            +1
-                          </span>
+                          <CyberIcon name="triad" size={54} />
                         </div>
-                      )
-                    })()}
-                    <div className="game-launcher-meta">
-                      <div className="row-between">
+                      )}
+                      <div className="game-launcher-meta">
                         <h3 className="game-launcher-title icon-inline-row">
-                          <CyberIcon name="clicker" size={22} />
-                          <span>CXP Clicker</span>
+                          <CyberIcon name="triad" size={22} />
+                          <span>Symm Triad</span>
                         </h3>
-                        {clickerPreview &&
-                          clickerPreview.state.bank_stored > 0 && (
-                            <span className="open-duels-live-pill icon-inline-row">
-                              <CyberIcon name="bank" size={13} />
-                              <span>+{clickerPreview.state.bank_stored} Ready!</span>
-                            </span>
-                          )}
-                      </div>
-                      <p className="game-launcher-desc">
-                        Smash a big dumb button for CXP with outrageous cyber
-                        particles &amp; fanfare! Upgrade tap power, collect your
-                        Auto-Click Piggy Bank, and unlock 10 button colorways.
-                      </p>
-                      <div className="game-launcher-stats">
-                        <span className="icon-inline-row">
-                          <CyberIcon name="bolt" size={14} />
-                          <span>+{clickerPreview?.state.tap_power ?? 1} CXP/tap</span>
-                        </span>
-                        <span className="icon-inline-row">
-                          <CyberIcon name="bot" size={14} />
-                          <span>
-                            +{clickerPreview?.state.auto_per_min ?? 0}/min Bank
-                          </span>
-                        </span>
-                        <span className="icon-inline-row">
-                          <CyberIcon name="crosshair" size={14} />
-                          <span>
-                            {(
-                              clickerPreview?.state.total_taps ?? 0
-                            ).toLocaleString()}{' '}
-                            Taps
-                          </span>
-                        </span>
+                        <p className="game-launcher-desc">
+                          Tactical Best-of-3 3×3 card duels featuring 256
+                          collectible cards, 12 rule modifiers, and a 6-chapter
+                          story campaign.
+                        </p>
                       </div>
                     </div>
-                  </div>
 
-                  <button
-                    type="button"
-                    className="btn-primary btn-wide btn-with-icon"
-                    onClick={() => {
-                      triggerHaptic('medium')
-                      setClickerTab('play')
-                      navigateTo('clicker')
-                    }}
-                  >
-                    <CyberIcon name="clicker" size={17} />
-                    <span>Smash the Big Dumb Button</span>
-                  </button>
-                </article>
-              </section>
-            </div>
-          )}
-
-          {/* ================= SUB-APP: QUIZ SHOW ================= */}
-          {appView === 'quiz' && (
-            <QuizShowView
-              onBack={navigateBack}
-              onCxpSync={handleLiveCxpChange}
-              onOpenProfile={openUserProfile}
-            />
-          )}
-
-          {/* ================= SUB-APP: AI MEMORY LIBRARY ================= */}
-          {appView === 'memories' && (
-            <MemoryLibraryView
-              activeTab={memoriesTab}
-              onChangeTab={setMemoriesTab}
-              onOpenProfile={openUserProfile}
-            />
-          )}
-
-          {/* ================= SUB-APP: SYMM TRIAD ================= */}
-          {isInTriad && (
-            <>
-              {/* TRIAD TAB 1: ARENA */}
-              <div
-                role="tabpanel"
-                aria-labelledby="triad-tab-arena"
-                hidden={triadTab !== 'arena'}
-              >
-                <div className="tab-panel-inner triad-arena-desktop-grid">
-                  <section className="panel-card hero-duel-card">
-                    <div className="hero-top-row">
-                      <div>
-                        <span className="pill-badge">
-                          Best-of-3 PvP Arena • Choose Rule &amp; 5 Cards
-                        </span>
-                        <h2 className="section-heading">Challenge @symmcity</h2>
-                      </div>
-                      <div className="record-mini">
-                        {profile.stats.pvp_wins}W-{profile.stats.pvp_losses}L
-                        {profile.stats.pvp_draws
-                          ? `-${profile.stats.pvp_draws}D`
-                          : ''}
-                      </div>
-                    </div>
-                    <p className="muted-copy">
-                      Pick your <strong>5 match cards</strong> and{' '}
-                      <strong>Rule Modifier</strong>! Best-of-3 winner steals{' '}
-                      <strong>1 card for keeps</strong> and earns{' '}
-                      <strong>+2,650 to +5,400 CXP</strong>{' '}
-                      <em>(+950 CXP runner-up reward)</em>!
-                    </p>
-
-                    <div className="cta-stack">
-                      <button
-                        type="button"
-                        className="btn-primary btn-wide btn-with-icon"
-                        disabled={busyAction}
-                        onClick={() =>
-                          openMatchSetupModal({
-                            kind: 'create',
-                            mode: 'pvp',
-                            postToGroup: true,
-                          })
-                        }
-                      >
-                        <CyberIcon name="broadcast" size={16} />
-                        <span>Pick 5 Cards &amp; Post Open Invite to Chat</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-secondary btn-wide btn-with-icon"
-                        disabled={busyAction}
-                        onClick={() =>
-                          openMatchSetupModal({
-                            kind: 'create',
-                            mode: 'pvp',
-                            postToGroup: false,
-                          })
-                        }
-                      >
-                        <CyberIcon name="crossed-swords" size={16} />
-                        <span>Create In-App Lobby Invite</span>
-                      </button>
-                    </div>
-                  </section>
-
-                  {/* Open Community Challenges */}
-                  <section className="panel-card">
-                    <div className="row-between">
-                      <h3 className="sub-heading icon-inline-row">
-                        <CyberIcon name="crossed-swords" size={17} />
-                        <span>
-                          Open Best-of-3 Invites ({boot.open_matches.length})
-                        </span>
-                      </h3>
-                      <button
-                        type="button"
-                        className="btn-text btn-with-icon"
-                        onClick={() => void refreshBootstrap()}
-                      >
-                        <CyberIcon name="refresh" size={14} />
-                        <span>Refresh</span>
-                      </button>
-                    </div>
-
-                    {boot.open_matches.length === 0 ? (
-                      <p className="empty-hint">
-                        No open invites waiting right now — tap{' '}
-                        <strong>Pick 5 Cards &amp; Post Open Invite</strong> above
-                        to rally the chat!
-                      </p>
-                    ) : (
-                      <div className="open-invites-list">
-                        {boot.open_matches.map((m) => {
-                          const anom = boot.anomalies[m.anomaly]
-                          const isMine =
-                            Number(m.challenger_id) === Number(myUserId)
-                          return (
-                            <div key={m.id} className="invite-row-item">
-                              <div>
-                                <div className="invite-host">
-                                  {m.challenger_name}{' '}
-                                  <span className="muted-tag">#{m.id} • Bo3</span>
-                                </div>
-                                <div className="invite-anom icon-inline-row">
-                                  <CyberIcon name="vortex" size={13} />
-                                  <span>
-                                    {anom?.name ?? m.anomaly} ({anom?.short})
-                                  </span>
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                className="btn-primary btn-compact btn-with-icon"
-                                disabled={busyAction}
-                                onClick={() =>
-                                  isMine
-                                    ? setCurrentMatch(m)
-                                    : openMatchSetupModal({
-                                        kind: 'join',
-                                        matchId: m.id,
-                                        challengerName: m.challenger_name,
-                                        anomaly: m.anomaly,
-                                      })
-                                }
-                              >
-                                {!isMine && (
-                                  <CyberIcon name="crossed-swords" size={14} />
-                                )}
-                                <span>
-                                  {isMine ? 'Open' : 'Pick 5 & Accept'}
-                                </span>
-                              </button>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </section>
-
-                  {/* Story Campaign Quick Banner */}
-                  <section className="panel-card">
-                    <div className="row-between">
-                      <div>
-                        <span className="pill-badge gold-pill-inline">
-                          6 Chapters • 24 Preset Battles • Bonus Card Drops
-                        </span>
-                        <h3 className="sub-heading icon-inline-row">
-                          <CyberIcon name="book" size={17} />
-                          <span>
-                            Single-Player Story Campaign ({totalStoryCleared}/24)
-                          </span>
-                        </h3>
-                      </div>
-                    </div>
-                    <p className="muted-copy">
-                      Conquer sequential chapter battles with preset rule modifiers
-                      and boss decks to earn big CXP and exclusive bonus cards!
-                    </p>
                     <button
                       type="button"
                       className="btn-primary btn-wide btn-with-icon"
                       onClick={() => {
                         triggerHaptic('medium')
-                        setTriadTab('story')
+                        setTriadTab('arena')
+                        navigateTo('triad')
                       }}
                     >
-                      <CyberIcon name="book" size={16} />
-                      <span>Enter Story Campaign</span>
+                      <CyberIcon name="crossed-swords" size={16} />
+                      <span>Play Symm Triad</span>
                     </button>
-                  </section>
+                  </article>
 
-                  {/* Solo Practice vs. City Bot */}
-                  <section className="panel-card">
-                    <span className="pill-badge">
-                      Best of 3 • Zero Card Risk • Boosted Practice CXP
-                    </span>
-                    <h3 className="sub-heading icon-inline-row">
-                      <CyberIcon name="bot" size={17} />
-                      <span>Solo Practice vs. City Bot</span>
-                    </h3>
-                    <p className="muted-copy">
-                      Test any 5 cards and any of the 12 rule modifiers against
-                      City Bot:
-                    </p>
-                    <div className="practice-tier-grid">
-                      <button
-                        type="button"
-                        className="practice-card-btn"
-                        disabled={busyAction}
-                        onClick={() =>
-                          openMatchSetupModal({
-                            kind: 'create',
-                            mode: 'practice',
-                            npcDifficulty: 'casual',
-                          })
-                        }
+                  {/* 2. Quiz Show */}
+                  <article className="panel-card game-launcher-card cyber-bracket-card">
+                    <div className="game-launcher-top">
+                      <div
+                        className="clicker-launcher-dome-wrap"
+                        aria-hidden="true"
                       >
-                        <strong>Cadet Bot</strong>
-                        <span>★1–★2 Deck</span>
-                        <span className="prac-reward">+360 / +125 CXP</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="practice-card-btn"
-                        disabled={busyAction}
-                        onClick={() =>
-                          openMatchSetupModal({
-                            kind: 'create',
-                            mode: 'practice',
-                            npcDifficulty: 'tactician',
-                          })
-                        }
-                      >
-                        <strong>Tactician Bot</strong>
-                        <span>★2–★4 Deck</span>
-                        <span className="prac-reward">+560 / +190 CXP</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="practice-card-btn"
-                        disabled={busyAction}
-                        onClick={() =>
-                          openMatchSetupModal({
-                            kind: 'create',
-                            mode: 'practice',
-                            npcDifficulty: 'architect',
-                          })
-                        }
-                      >
-                        <strong>Architect Bot</strong>
-                        <span>★3–★5 Minimax</span>
-                        <span className="prac-reward">+860 / +275 CXP</span>
-                      </button>
-                    </div>
-                  </section>
-
-                  {/* Collapsible Rules Guide */}
-                  <section className="panel-card">
-                    <button
-                      type="button"
-                      className="rules-toggle-btn"
-                      onClick={() => setShowRules((v) => !v)}
-                    >
-                      <span className="icon-inline-row">
-                        <CyberIcon name="book" size={16} />
-                        <span>How Best-of-3 Symm Triad &amp; 12 Rules Work</span>
-                      </span>
-                      <span>{showRules ? '▲' : '▼'}</span>
-                    </button>
-                    {showRules && (
-                      <ul className="rules-list">
-                        <li>
-                          <strong>Best of 3 Series:</strong> First duelist to win{' '}
-                          <strong>2 rounds</strong> wins the match! Your 5 selected
-                          cards refresh each round, and starting turn alternates. A
-                          tied series after Round 3 triggers a{' '}
-                          <strong>Round 4 Sudden Symmetry Decider</strong>!
-                        </li>
-                        <li>
-                          <strong>Per-Match 5-Card Draft:</strong> Every match
-                          prompts you to hand-pick the exact 5 cards you want to
-                          bring for that opponent &amp; rule modifier.
-                        </li>
-                        <li>
-                          <strong>✦ Symmetry Flip &amp; Plus Harmony:</strong>{' '}
-                          Matching equal edge ranks on 2+ sides (or equal edge sums
-                          under <em>Plus Harmony</em>) flips matching rival cards
-                          and chains a <strong>Ripple Combo</strong>!
-                        </li>
-                        <li>
-                          <strong>12 Rule Modifiers:</strong> Choose from Pure
-                          Board, Nexus Overcharge, Mirror Inversion, Crystalline
-                          Lock, Reverse Hierarchy, Fallen Ace, Plus Harmony, Corner
-                          Bastions, Theme Ascension, Fog of War, Cardinal Seal, or
-                          Chaos Anomaly Shift!
-                        </li>
-                      </ul>
-                    )}
-                  </section>
-                </div>
-              </div>
-
-              {/* TRIAD TAB 2: 6-CHAPTER STORY CAMPAIGN */}
-              <div
-                role="tabpanel"
-                aria-labelledby="triad-tab-story"
-                hidden={triadTab !== 'story'}
-              >
-                <div className="tab-panel-inner">
-                  <section className="cyber-hero-card">
-                    <img
-                      src="/assets/banner-triad-story.webp"
-                      alt=""
-                      width={960}
-                      height={540}
-                      decoding="async"
-                      className="cyber-hero-img"
-                    />
-                    <div className="cyber-hero-overlay">
-                      <div className="cyber-hero-title-row">
-                        <CyberIcon
-                          name="triad"
-                          size={44}
-                          className="cyber-hero-emblem"
-                        />
-                        <div>
-                          <div className="cyber-kicker">
-                            SEQUENTIAL PROGRESSION • {totalStoryCleared}/24 CLEARED
-                          </div>
-                          <h2 className="cyber-hero-title">
-                            Symm Triad Story Campaign
-                          </h2>
-                          <p className="cyber-hero-sub">
-                            6 Chapters of preset rule modifiers, boss decks, Play
-                            Bonus cards, and Chapter Clear Foil cards!
-                          </p>
-                        </div>
+                        <CyberIcon name="quiz" size={54} />
+                      </div>
+                      <div className="game-launcher-meta">
+                        <h3 className="game-launcher-title icon-inline-row">
+                          <CyberIcon name="quiz" size={22} />
+                          <span>Quiz Show</span>
+                        </h3>
+                        <p className="game-launcher-desc">
+                          Host CXP bounty trivia questions or buzz in with live
+                          guesses synced between @symmcity chat and the Mini
+                          App.
+                        </p>
                       </div>
                     </div>
-                  </section>
 
-                  <section className="panel-card">
-                    <p className="muted-copy">
-                      Complete each battle in order to unlock the next! Playing a
-                      chapter awards <strong>instant Play Bonus Cards</strong>, and
-                      clearing all 4 stages grants massive CXP +{' '}
-                      <strong>Chapter Clear Foil Cards</strong>!
-                    </p>
-
-                    {/* Chapter Selector Strip */}
-                    <div
-                      className="filter-scroll-row"
-                      role="tablist"
-                      aria-label="Story chapters"
+                    <button
+                      type="button"
+                      className="btn-primary btn-wide btn-with-icon"
+                      onClick={() => {
+                        triggerHaptic('medium')
+                        setQuizTab('stage')
+                        navigateTo('quiz')
+                      }}
                     >
-                      {storyChapters.map((ch) => (
-                        <button
-                          key={ch.chapter_num}
-                          type="button"
-                          role="tab"
-                          aria-selected={
-                            activeStoryChapter?.chapter_num === ch.chapter_num
-                          }
-                          className={`mini-filter-btn btn-with-icon ${
-                            activeStoryChapter?.chapter_num === ch.chapter_num
-                              ? 'active'
-                              : ''
-                          }`}
-                          onClick={() => {
-                            triggerHaptic('select')
-                            setSelectedChapterNum(ch.chapter_num)
-                          }}
-                        >
-                          {ch.completed ? (
-                            <CyberIcon name="check" size={14} />
-                          ) : ch.unlocked ? (
-                            <CyberTokenIcon
-                              token={ch.badge}
-                              fallback="book"
-                              size={14}
-                            />
-                          ) : (
-                            <CyberIcon name="lock" size={14} />
-                          )}
-                          <span>
-                            Ch.{ch.chapter_num} ({ch.cleared_count}/
-                            {ch.total_stages})
-                          </span>
-                        </button>
-                      ))}
+                      <CyberIcon name="quiz" size={17} />
+                      <span>Enter Quiz Show</span>
+                    </button>
+                  </article>
+
+                  {/* 3. Symm Slots */}
+                  <article className="panel-card game-launcher-card cyber-bracket-card">
+                    <div className="game-launcher-top">
+                      <div
+                        className="slots-launcher-mini-reels"
+                        aria-hidden="true"
+                      >
+                        <span className="slots-launcher-mini-cell">
+                          <SlotSymbolIcon symbol="seven" />
+                        </span>
+                        <span className="slots-launcher-mini-cell">
+                          <SlotSymbolIcon symbol="vault" />
+                        </span>
+                        <span className="slots-launcher-mini-cell">
+                          <SlotSymbolIcon symbol="diamond" />
+                        </span>
+                      </div>
+                      <div className="game-launcher-meta">
+                        <h3 className="game-launcher-title icon-inline-row">
+                          <CyberIcon name="slots" size={22} />
+                          <span>Symm Slots</span>
+                        </h3>
+                        <p className="game-launcher-desc">
+                          Wager CXP on 3×3 neon reels with custom bet sizes,
+                          multi-spins, permanent upgrades, and 3-hammer vault
+                          raids.
+                        </p>
+                      </div>
                     </div>
 
-                    {activeStoryChapter && (
-                      <div className="story-chapter-detail">
-                        <div className="story-chapter-banner">
+                    <button
+                      type="button"
+                      className="btn-primary btn-wide btn-with-icon"
+                      onClick={() => {
+                        triggerHaptic('medium')
+                        setSlotsTab('play')
+                        navigateTo('slots')
+                      }}
+                    >
+                      <CyberIcon name="slots" size={17} />
+                      <span>Play Symm Slots</span>
+                    </button>
+                  </article>
+
+                  {/* 4. CXP Clicker */}
+                  <article className="panel-card game-launcher-card cyber-bracket-card">
+                    <div className="game-launcher-top">
+                      <div
+                        className="clicker-launcher-dome-wrap"
+                        aria-hidden="true"
+                      >
+                        <span
+                          className="clicker-launcher-dome"
+                          style={{
+                            background:
+                              'linear-gradient(145deg, #ff5f6d 0%, #e11d48 58%, #9f1239 100%)',
+                            boxShadow:
+                              '0 6px 0 #881337, 0 0 18px rgba(244, 63, 94, 0.5)',
+                          }}
+                        >
+                          +1
+                        </span>
+                      </div>
+                      <div className="game-launcher-meta">
+                        <h3 className="game-launcher-title icon-inline-row">
+                          <CyberIcon name="clicker" size={22} />
+                          <span>CXP Clicker</span>
+                        </h3>
+                        <p className="game-launcher-desc">
+                          Smash the Big Dumb Button for CXP, upgrade tap power
+                          and passive auto-clickers, and customize button
+                          effects.
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="btn-primary btn-wide btn-with-icon"
+                      onClick={() => {
+                        triggerHaptic('medium')
+                        setClickerTab('play')
+                        navigateTo('clicker')
+                      }}
+                    >
+                      <CyberIcon name="clicker" size={17} />
+                      <span>Play CXP Clicker</span>
+                    </button>
+                  </article>
+
+                  {/* 5. CXP Heists */}
+                  <article className="panel-card game-launcher-card hub-card-span-full cyber-bracket-card">
+                    <div className="game-launcher-top">
+                      <div
+                        className="clicker-launcher-dome-wrap"
+                        aria-hidden="true"
+                      >
+                        <CyberIcon name="steal" size={54} />
+                      </div>
+                      <div className="game-launcher-meta">
+                        <h3 className="game-launcher-title icon-inline-row">
+                          <CyberIcon name="steal" size={22} />
+                          <span>CXP Heists</span>
+                        </h3>
+                        <p className="game-launcher-desc">
+                          Run random or targeted CXP heists against citizens,
+                          upgrade your heist tools, and arm vault shields or
+                          reversal traps.
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="btn-primary btn-wide btn-with-icon"
+                      onClick={() => {
+                        triggerHaptic('medium')
+                        setStealTab('heist')
+                        navigateTo('steal')
+                      }}
+                    >
+                      <CyberIcon name="stealth" size={17} />
+                      <span>Open CXP Heists</span>
+                    </button>
+                  </article>
+                </section>
+              </div>
+            )}
+
+            {/* ================= SUB-APP: QUIZ SHOW ================= */}
+            {appView === 'quiz' && (
+              <QuizShowView
+                activePage={quizTab}
+                onNavigateSubTab={setQuizTab}
+                onCxpSync={handleLiveCxpChange}
+                onOpenProfile={(uid) => openUserProfile(uid, 'dossier')}
+              />
+            )}
+
+            {/* ================= SUB-APP: AI MEMORY LIBRARY ================= */}
+            {appView === 'memories' && (
+              <MemoryLibraryView
+                initialUserFilter={memoryUserFilter}
+                onConsumeInitialUserFilter={() => setMemoryUserFilter(null)}
+                onOpenProfile={(uid) => openUserProfile(uid, 'dossier')}
+              />
+            )}
+
+            {/* ================= SUB-APP: SYMM TRIAD ================= */}
+            {isInTriad && (
+              <>
+                {/* TRIAD TAB 1: PLAY (MULTIPLAYER DUEL vs. BOT PRACTICE) */}
+                <div
+                  role="tabpanel"
+                  aria-labelledby="triad-tab-arena"
+                  hidden={triadTab !== 'arena'}
+                >
+                  <div className="tab-panel-inner">
+                    <div
+                      className="segmented-two-switch"
+                      role="group"
+                      aria-label="Duel mode"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={triadPlayMode === 'pvp'}
+                        className={`mini-filter-btn btn-with-icon ${
+                          triadPlayMode === 'pvp' ? 'active' : ''
+                        }`}
+                        onClick={() => {
+                          triggerHaptic('select')
+                          setTriadPlayMode('pvp')
+                        }}
+                      >
+                        <CyberIcon name="crossed-swords" size={14} />
+                        <span>Multiplayer Duel</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={triadPlayMode === 'practice'}
+                        className={`mini-filter-btn btn-with-icon ${
+                          triadPlayMode === 'practice' ? 'active' : ''
+                        }`}
+                        onClick={() => {
+                          triggerHaptic('select')
+                          setTriadPlayMode('practice')
+                        }}
+                      >
+                        <CyberIcon name="bot" size={14} />
+                        <span>Practice vs. Bot</span>
+                      </button>
+                    </div>
+
+                    {triadPlayMode === 'pvp' ? (
+                      <div className="triad-arena-desktop-grid">
+                        <section className="panel-card hero-duel-card">
+                          <div className="hero-top-row">
+                            <div>
+                              <span className="pill-badge">
+                                Best-of-3 PvP • Pick 5 Cards &amp; Rule
+                              </span>
+                              <h2 className="section-heading">
+                                Challenge @symmcity
+                              </h2>
+                            </div>
+                            <div className="record-mini">
+                              {profile.stats.pvp_wins}W-
+                              {profile.stats.pvp_losses}L
+                              {profile.stats.pvp_draws
+                                ? `-${profile.stats.pvp_draws}D`
+                                : ''}
+                            </div>
+                          </div>
+                          <p className="muted-copy">
+                            Draft 5 cards and choose a board rule modifier.
+                            Best-of-3 winner claims{' '}
+                            <strong>1 opponent card</strong> and earns{' '}
+                            <strong>+2,650 to +5,400 CXP</strong>.
+                          </p>
+
+                          <div className="cta-stack">
+                            <button
+                              type="button"
+                              className="btn-primary btn-wide btn-with-icon"
+                              disabled={busyAction}
+                              onClick={() =>
+                                openMatchSetupModal({
+                                  kind: 'create',
+                                  mode: 'pvp',
+                                  postToGroup: true,
+                                })
+                              }
+                            >
+                              <CyberIcon name="broadcast" size={16} />
+                              <span>Post Open Duel Invite to Chat</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-secondary btn-wide btn-with-icon"
+                              disabled={busyAction}
+                              onClick={() =>
+                                openMatchSetupModal({
+                                  kind: 'create',
+                                  mode: 'pvp',
+                                  postToGroup: false,
+                                })
+                              }
+                            >
+                              <CyberIcon name="crossed-swords" size={16} />
+                              <span>Create In-App Lobby Invite</span>
+                            </button>
+                          </div>
+                        </section>
+
+                        <section className="panel-card">
+                          <div className="row-between">
+                            <h3 className="sub-heading icon-inline-row">
+                              <CyberIcon name="crossed-swords" size={17} />
+                              <span>
+                                Open Invites ({boot.open_matches.length})
+                              </span>
+                            </h3>
+                            <button
+                              type="button"
+                              className="btn-text btn-with-icon"
+                              onClick={() => void refreshBootstrap()}
+                            >
+                              <CyberIcon name="refresh" size={14} />
+                              <span>Refresh</span>
+                            </button>
+                          </div>
+
+                          {boot.open_matches.length === 0 ? (
+                            <p className="empty-hint">
+                              No open invites waiting right now. Start one above
+                              to challenge the chat!
+                            </p>
+                          ) : (
+                            <div className="open-invites-list">
+                              {boot.open_matches.map((m) => {
+                                const anom = boot.anomalies[m.anomaly]
+                                const isMine =
+                                  Number(m.challenger_id) === Number(myUserId)
+                                return (
+                                  <div key={m.id} className="invite-row-item">
+                                    <div>
+                                      <div className="invite-host">
+                                        {m.challenger_name}{' '}
+                                        <span className="muted-tag">
+                                          #{m.id} • Bo3
+                                        </span>
+                                      </div>
+                                      <div className="invite-anom icon-inline-row">
+                                        <CyberIcon name="vortex" size={13} />
+                                        <span>
+                                          {anom?.name ?? m.anomaly} (
+                                          {anom?.short})
+                                        </span>
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      className="btn-primary btn-compact btn-with-icon"
+                                      disabled={busyAction}
+                                      onClick={() =>
+                                        isMine
+                                          ? setCurrentMatch(m)
+                                          : openMatchSetupModal({
+                                              kind: 'join',
+                                              matchId: m.id,
+                                              challengerName: m.challenger_name,
+                                              anomaly: m.anomaly,
+                                            })
+                                      }
+                                    >
+                                      {!isMine && (
+                                        <CyberIcon
+                                          name="crossed-swords"
+                                          size={14}
+                                        />
+                                      )}
+                                      <span>
+                                        {isMine ? 'Open' : 'Accept Duel'}
+                                      </span>
+                                    </button>
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          )}
+                        </section>
+                      </div>
+                    ) : (
+                      <section className="panel-card">
+                        <span className="pill-badge">
+                          Best of 3 • Zero Card Risk • Practice CXP
+                        </span>
+                        <h3 className="sub-heading icon-inline-row">
+                          <CyberIcon name="bot" size={17} />
+                          <span>Practice vs. City Bot</span>
+                        </h3>
+                        <p className="muted-copy">
+                          Test any 5 cards and rule modifier against City Bot
+                          with zero card loss risk:
+                        </p>
+                        <div className="practice-tier-grid">
+                          <button
+                            type="button"
+                            className="practice-card-btn"
+                            disabled={busyAction}
+                            onClick={() =>
+                              openMatchSetupModal({
+                                kind: 'create',
+                                mode: 'practice',
+                                npcDifficulty: 'casual',
+                              })
+                            }
+                          >
+                            <strong>Cadet Bot</strong>
+                            <span>★1–★2 Deck</span>
+                            <span className="prac-reward">+360 / +125 CXP</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="practice-card-btn"
+                            disabled={busyAction}
+                            onClick={() =>
+                              openMatchSetupModal({
+                                kind: 'create',
+                                mode: 'practice',
+                                npcDifficulty: 'tactician',
+                              })
+                            }
+                          >
+                            <strong>Tactician Bot</strong>
+                            <span>★2–★4 Deck</span>
+                            <span className="prac-reward">+560 / +190 CXP</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="practice-card-btn"
+                            disabled={busyAction}
+                            onClick={() =>
+                              openMatchSetupModal({
+                                kind: 'create',
+                                mode: 'practice',
+                                npcDifficulty: 'architect',
+                              })
+                            }
+                          >
+                            <strong>Architect Bot</strong>
+                            <span>★3–★5 Minimax</span>
+                            <span className="prac-reward">+860 / +275 CXP</span>
+                          </button>
+                        </div>
+                      </section>
+                    )}
+
+                    {/* Progressive Disclosure: Rules & Modifiers Guide */}
+                    <details className="cyber-disclosure">
+                      <summary className="cyber-disclosure-summary">
+                        <CyberIcon name="book" size={15} />
+                        <span>Duel Rules &amp; 12 Board Modifiers</span>
+                      </summary>
+                      <div className="cyber-disclosure-body">
+                        <ul className="rules-list">
+                          <li>
+                            <strong>Best of 3 Series:</strong> First duelist to
+                            win 2 rounds wins the match. Your 5 drafted cards
+                            refresh each round and starting turn alternates. A
+                            tied series after Round 3 triggers a Round 4 Sudden
+                            Symmetry Decider.
+                          </li>
+                          <li>
+                            <strong>Per-Match 5-Card Draft:</strong> Before
+                            every duel, hand-pick the 5 cards you want to bring
+                            for that opponent and rule modifier.
+                          </li>
+                          <li>
+                            <strong>Symmetry Flip &amp; Plus Harmony:</strong>{' '}
+                            Matching equal edge ranks on 2+ sides (or equal edge
+                            sums under <em>Plus Harmony</em>) flips matching
+                            rival cards and chains a Ripple Combo.
+                          </li>
+                          <li>
+                            <strong>12 Rule Modifiers:</strong> Pure Board,
+                            Nexus Overcharge, Mirror Inversion, Crystalline
+                            Lock, Reverse Hierarchy, Fallen Ace, Plus Harmony,
+                            Corner Bastions, Theme Ascension, Fog of War,
+                            Cardinal Seal, and Chaos Anomaly Shift.
+                          </li>
+                        </ul>
+                      </div>
+                    </details>
+                  </div>
+                </div>
+
+                {/* TRIAD TAB 2: 6-CHAPTER STORY CAMPAIGN */}
+                <div
+                  role="tabpanel"
+                  aria-labelledby="triad-tab-story"
+                  hidden={triadTab !== 'story'}
+                >
+                  <div className="tab-panel-inner">
+                    <section className="cyber-hero-card">
+                      <img
+                        src="/assets/banner-triad-story.webp"
+                        alt=""
+                        width={960}
+                        height={540}
+                        decoding="async"
+                        className="cyber-hero-img"
+                      />
+                      <div className="cyber-hero-overlay">
+                        <div className="cyber-hero-title-row">
+                          <CyberIcon
+                            name="triad"
+                            size={44}
+                            className="cyber-hero-emblem"
+                          />
+                          <div>
+                            <div className="cyber-kicker">
+                              STORY CAMPAIGN • {totalStoryCleared}/24 CLEARED
+                            </div>
+                            <h2 className="cyber-hero-title">
+                              6-Chapter Campaign
+                            </h2>
+                            <p className="cyber-hero-sub">
+                              Clear sequential battles to unlock chapters and
+                              claim bonus cards.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+
+                    <section className="panel-card">
+                      <div
+                        className="filter-scroll-row"
+                        role="tablist"
+                        aria-label="Story chapters"
+                      >
+                        {storyChapters.map((ch) => (
+                          <button
+                            key={ch.chapter_num}
+                            type="button"
+                            role="tab"
+                            aria-selected={
+                              activeStoryChapter?.chapter_num === ch.chapter_num
+                            }
+                            className={`mini-filter-btn btn-with-icon ${
+                              activeStoryChapter?.chapter_num === ch.chapter_num
+                                ? 'active'
+                                : ''
+                            }`}
+                            onClick={() => {
+                              triggerHaptic('select')
+                              setSelectedChapterNum(ch.chapter_num)
+                            }}
+                          >
+                            {ch.completed ? (
+                              <CyberIcon name="check" size={14} />
+                            ) : ch.unlocked ? (
+                              <CyberTokenIcon
+                                token={ch.badge}
+                                fallback="book"
+                                size={14}
+                              />
+                            ) : (
+                              <CyberIcon name="lock" size={14} />
+                            )}
+                            <span>
+                              Ch.{ch.chapter_num} ({ch.cleared_count}/
+                              {ch.total_stages})
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+
+                      {activeStoryChapter && (
+                        <div className="story-chapter-detail">
                           <div className="row-between">
                             <div>
                               <span className="pill-badge">
@@ -3493,1062 +2883,773 @@ export function App() {
                               </span>
                             )}
                           </div>
-                          <p className="tiny-hint">
-                            {activeStoryChapter.description}
-                          </p>
 
-                          <div className="story-chapter-rewards-box">
-                            <div>
-                              <strong className="icon-inline-row">
-                                <CyberIcon name="gift" size={14} />
-                                <span>Play Chapter Bonus:</span>
-                              </strong>{' '}
-                              {activeStoryChapter.play_bonus_cards
-                                .filter(Boolean)
-                                .map(
-                                  (c) =>
-                                    `${c!.name} (★${c!.rarity}${
-                                      c!.is_foil ? ' FOIL' : ''
-                                    })`,
-                                )
-                                .join(' + ')}{' '}
-                              <span
-                                className={
-                                  activeStoryChapter.play_bonus_claimed
-                                    ? 'pos-txt'
-                                    : 'muted-tag'
-                                }
-                              >
-                                {activeStoryChapter.play_bonus_claimed
-                                  ? '✓ Claimed'
-                                  : '(Granted on 1st battle!)'}
-                              </span>
+                          <details className="cyber-disclosure">
+                            <summary className="cyber-disclosure-summary">
+                              <CyberIcon name="gift" size={14} />
+                              <span>Chapter Lore &amp; Bonus Card Rewards</span>
+                            </summary>
+                            <div className="cyber-disclosure-body">
+                              <p className="tiny-hint">
+                                {activeStoryChapter.description}
+                              </p>
+                              <div className="story-chapter-rewards-box">
+                                <div>
+                                  <strong className="icon-inline-row">
+                                    <CyberIcon name="gift" size={14} />
+                                    <span>Play Chapter Bonus:</span>
+                                  </strong>{' '}
+                                  {activeStoryChapter.play_bonus_cards
+                                    .filter(Boolean)
+                                    .map(
+                                      (c) =>
+                                        `${c!.name} (★${c!.rarity}${
+                                          c!.is_foil ? ' FOIL' : ''
+                                        })`,
+                                    )
+                                    .join(' + ')}{' '}
+                                  <span
+                                    className={
+                                      activeStoryChapter.play_bonus_claimed
+                                        ? 'pos-txt'
+                                        : 'muted-tag'
+                                    }
+                                  >
+                                    {activeStoryChapter.play_bonus_claimed
+                                      ? '✓ Claimed'
+                                      : '(Granted on 1st battle)'}
+                                  </span>
+                                </div>
+                                <div>
+                                  <strong className="icon-inline-row">
+                                    <CyberIcon name="crown" size={14} />
+                                    <span>Chapter Clear Bonus:</span>
+                                  </strong>{' '}
+                                  +
+                                  {activeStoryChapter.clear_bonus_cxp.toLocaleString()}{' '}
+                                  CXP +{' '}
+                                  {activeStoryChapter.clear_bonus_cards
+                                    .filter(Boolean)
+                                    .map(
+                                      (c) =>
+                                        `${c!.name} (★${c!.rarity}${
+                                          c!.is_foil ? ' FOIL' : ''
+                                        })`,
+                                    )
+                                    .join(' + ')}{' '}
+                                  <span
+                                    className={
+                                      activeStoryChapter.clear_bonus_claimed
+                                        ? 'pos-txt'
+                                        : 'muted-tag'
+                                    }
+                                  >
+                                    {activeStoryChapter.clear_bonus_claimed
+                                      ? '✓ Claimed'
+                                      : ''}
+                                  </span>
+                                </div>
+                              </div>
                             </div>
-                            <div>
-                              <strong className="icon-inline-row">
-                                <CyberIcon name="crown" size={14} />
-                                <span>Chapter Clear Bonus:</span>
-                              </strong>{' '}
-                              +
-                              {activeStoryChapter.clear_bonus_cxp.toLocaleString()}{' '}
-                              CXP +{' '}
-                              {activeStoryChapter.clear_bonus_cards
-                                .filter(Boolean)
-                                .map(
-                                  (c) =>
-                                    `${c!.name} (★${c!.rarity}${
-                                      c!.is_foil ? ' FOIL' : ''
-                                    })`,
-                                )
-                                .join(' + ')}{' '}
-                              <span
-                                className={
-                                  activeStoryChapter.clear_bonus_claimed
-                                    ? 'pos-txt'
-                                    : 'muted-tag'
-                                }
-                              >
-                                {activeStoryChapter.clear_bonus_claimed
-                                  ? '✓ Claimed'
-                                  : ''}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
+                          </details>
 
-                        <div className="story-stages-list">
-                          {activeStoryChapter.stages.map((st) => {
-                            const stAnom = boot.anomalies[st.anomaly]
-                            return (
-                              <article
-                                key={st.stage_key}
-                                className={`story-stage-card ${
-                                  st.cleared
-                                    ? 'is-cleared'
-                                    : st.unlocked
-                                      ? 'is-unlocked'
-                                      : 'is-locked'
-                                } ${st.is_boss ? 'is-boss-stage' : ''}`}
-                              >
-                                <div className="row-between">
-                                  <div className="story-stage-head">
-                                    <span
-                                      className="story-avatar-orb"
-                                      aria-hidden="true"
-                                    >
-                                      {st.unlocked ? (
-                                        <CyberTokenIcon
-                                          token={st.avatar}
-                                          fallback="bot"
-                                          size={22}
-                                        />
-                                      ) : (
-                                        <CyberIcon name="lock" size={19} />
-                                      )}
-                                    </span>
-                                    <div>
-                                      <div className="story-stage-title-row">
-                                        <strong>
-                                          {st.chapter_num}-{st.stage_num}:{' '}
-                                          {st.title}
-                                        </strong>
-                                        {st.is_boss && (
-                                          <span className="popular-ribbon">
-                                            BOSS
-                                          </span>
+                          <div className="story-stages-list">
+                            {activeStoryChapter.stages.map((st) => {
+                              const stAnom = boot.anomalies[st.anomaly]
+                              return (
+                                <article
+                                  key={st.stage_key}
+                                  className={`story-stage-card ${
+                                    st.cleared
+                                      ? 'is-cleared'
+                                      : st.unlocked
+                                        ? 'is-unlocked'
+                                        : 'is-locked'
+                                  } ${st.is_boss ? 'is-boss-stage' : ''}`}
+                                >
+                                  <div className="row-between">
+                                    <div className="story-stage-head">
+                                      <span
+                                        className="story-avatar-orb"
+                                        aria-hidden="true"
+                                      >
+                                        {st.unlocked ? (
+                                          <CyberTokenIcon
+                                            token={st.avatar}
+                                            fallback="bot"
+                                            size={22}
+                                          />
+                                        ) : (
+                                          <CyberIcon name="lock" size={19} />
                                         )}
-                                        {st.cleared && (
-                                          <span className="pos-txt">
-                                            ✓ {st.wins}W
+                                      </span>
+                                      <div>
+                                        <div className="story-stage-title-row">
+                                          <strong>
+                                            {st.chapter_num}-{st.stage_num}:{' '}
+                                            {st.title}
+                                          </strong>
+                                          {st.is_boss && (
+                                            <span className="popular-ribbon">
+                                              BOSS
+                                            </span>
+                                          )}
+                                          {st.cleared && (
+                                            <span className="pos-txt">
+                                              ✓ {st.wins}W
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="tiny-hint icon-inline-row">
+                                          <span>
+                                            vs.{' '}
+                                            <strong>{st.opponent_name}</strong>{' '}
+                                            •
                                           </span>
-                                        )}
-                                      </div>
-                                      <div className="tiny-hint icon-inline-row">
-                                        <span>
-                                          vs. <strong>{st.opponent_name}</strong> •
-                                        </span>
-                                        <CyberIcon name="vortex" size={13} />
-                                        <span>
-                                          {stAnom?.name ?? st.anomaly} (
-                                          {stAnom?.short})
-                                        </span>
+                                          <CyberIcon name="vortex" size={13} />
+                                          <span>
+                                            {stAnom?.name ?? st.anomaly}
+                                          </span>
+                                        </div>
                                       </div>
                                     </div>
                                   </div>
+
+                                  <p className="story-intro-quote">
+                                    “{st.intro}”
+                                  </p>
+
+                                  <div className="row-between">
+                                    <span className="tiny-hint">
+                                      {st.cleared
+                                        ? `Replay: +${st.replay_cxp.toLocaleString()} CXP`
+                                        : `Clear: +${st.first_clear_cxp.toLocaleString()} CXP`}
+                                      {st.first_clear_card && !st.cleared
+                                        ? ` + ${st.first_clear_card.name}`
+                                        : ''}
+                                    </span>
+
+                                    <button
+                                      type="button"
+                                      className={`${
+                                        st.unlocked
+                                          ? 'btn-primary btn-compact'
+                                          : 'btn-secondary btn-compact'
+                                      } btn-with-icon`}
+                                      disabled={!st.unlocked || busyAction}
+                                      onClick={() =>
+                                        openMatchSetupModal({
+                                          kind: 'create',
+                                          mode: 'story',
+                                          storyStage: st,
+                                        })
+                                      }
+                                    >
+                                      <CyberIcon
+                                        name={
+                                          !st.unlocked
+                                            ? 'lock'
+                                            : 'crossed-swords'
+                                        }
+                                        size={14}
+                                      />
+                                      <span>
+                                        {!st.unlocked
+                                          ? 'Locked'
+                                          : st.cleared
+                                            ? 'Replay'
+                                            : 'Battle'}
+                                      </span>
+                                    </button>
+                                  </div>
+                                </article>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </section>
+                  </div>
+                </div>
+
+                {/* TRIAD TAB 3: 256-CARD COLLECTION */}
+                <div
+                  role="tabpanel"
+                  aria-labelledby="triad-tab-deck"
+                  hidden={triadTab !== 'deck'}
+                >
+                  <div className="tab-panel-inner">
+                    <section className="panel-card">
+                      <div className="row-between">
+                        <div>
+                          <h3 className="sub-heading icon-inline-row">
+                            <CyberIcon name="binder" size={18} />
+                            <span>
+                              Cards ({uniqueCollectibleCount}/
+                              {totalCollectibleCount} Unique •{' '}
+                              {profile.cards.length} Owned)
+                            </span>
+                          </h3>
+                          <p className="tiny-hint">
+                            Tap an owned card to inspect lore, scrap duplicates,
+                            or fuse 3 copies.
+                          </p>
+                        </div>
+                        <div className="toggle-pill-group">
+                          <button
+                            type="button"
+                            className={`mini-filter-btn ${
+                              binderView === 'owned' ? 'active' : ''
+                            }`}
+                            onClick={() => setBinderView('owned')}
+                          >
+                            Owned
+                          </button>
+                          <button
+                            type="button"
+                            className={`mini-filter-btn ${
+                              binderView === 'all' ? 'active' : ''
+                            }`}
+                            onClick={() => setBinderView('all')}
+                          >
+                            All {totalCollectibleCount}
+                          </button>
+                        </div>
+                      </div>
+
+                      <details className="cyber-disclosure">
+                        <summary className="cyber-disclosure-summary">
+                          <CyberIcon name="search" size={14} />
+                          <span>
+                            Filter by Season, Rarity or Theme
+                            {activeBinderFilterCount > 0
+                              ? ` (${activeBinderFilterCount} active)`
+                              : ''}
+                          </span>
+                        </summary>
+                        <div className="cyber-disclosure-body">
+                          <div className="filter-scroll-row">
+                            {(
+                              [
+                                ['ALL', `All ${totalCollectibleCount}`, 'cards'],
+                                [1, 'S1 Origins (#1–128)', 'city-crest'],
+                                [2, 'S2 Bluesky (#129–256)', 'sparkle'],
+                              ] as const
+                            ).map(([sKey, sLbl, sIcon]) => (
+                              <button
+                                key={String(sKey)}
+                                type="button"
+                                className={`mini-filter-btn btn-with-icon ${
+                                  seriesFilter === sKey ? 'active' : ''
+                                }`}
+                                onClick={() => setSeriesFilter(sKey)}
+                              >
+                                <CyberIcon name={sIcon} size={13} />
+                                <span>{sLbl}</span>
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="filter-scroll-row">
+                            {(['ALL', 5, 4, 3, 2, 1] as const).map((r) => (
+                              <button
+                                key={String(r)}
+                                type="button"
+                                className={`mini-filter-btn ${
+                                  rarityFilter === r ? 'active' : ''
+                                }`}
+                                onClick={() => setRarityFilter(r)}
+                              >
+                                {r === 'ALL' ? 'All ★' : `${'★'.repeat(r)}`}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="filter-scroll-row">
+                            {(
+                              [
+                                'ALL',
+                                'GEOMETRY',
+                                'SYNTH',
+                                'ARCADE',
+                                'CYBER',
+                                'LORE',
+                              ] as const
+                            ).map((th) => (
+                              <button
+                                key={th}
+                                type="button"
+                                className={`mini-filter-btn ${
+                                  themeFilter === th ? 'active' : ''
+                                }`}
+                                onClick={() => setThemeFilter(th)}
+                              >
+                                {th === 'ALL' ? 'All Themes' : th}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </details>
+
+                      <div className="binder-card-grid">
+                        {filteredBinderCards.map((cat) => {
+                          const copies = groupedOwnedByKey.get(cat.card_key) ?? []
+                          const isOwned = copies.length > 0
+                          const hasFoil = copies.some((c) => c.is_foil)
+
+                          if (!isOwned) {
+                            return (
+                              <div
+                                key={cat.card_key}
+                                className="unowned-dex-slot"
+                              >
+                                <span className="dex-num">
+                                  #{String(cat.card_number).padStart(3, '0')}
+                                </span>
+                                <span className="dex-stars">
+                                  {'★'.repeat(cat.rarity)}
+                                </span>
+                                <span className="dex-unknown">???</span>
+                                <span className="dex-theme">{cat.theme}</span>
+                              </div>
+                            )
+                          }
+
+                          return (
+                            <div key={cat.card_key} className="binder-grid-cell">
+                              <TriadCardView
+                                card={{ ...cat, is_foil: hasFoil }}
+                                countBadge={copies.length}
+                                deckColor={equippedMyDeckColor}
+                                onClick={() => {
+                                  triggerHaptic('light')
+                                  setInspectedOwned({ cat, instances: copies })
+                                }}
+                              />
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </section>
+                  </div>
+                </div>
+
+                {/* TRIAD TAB 4: SHOP (CARD PACKS vs. BOARD & DECK STYLE) */}
+                <div
+                  role="tabpanel"
+                  aria-labelledby="triad-tab-shop"
+                  hidden={triadTab !== 'shop'}
+                >
+                  <div className="tab-panel-inner">
+                    <div
+                      className="segmented-two-switch"
+                      role="group"
+                      aria-label="Symm Triad shop sections"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={triadShopSection === 'packs'}
+                        className={`mini-filter-btn btn-with-icon ${
+                          triadShopSection === 'packs' ? 'active' : ''
+                        }`}
+                        onClick={() => {
+                          triggerHaptic('select')
+                          setTriadShopSection('packs')
+                        }}
+                      >
+                        <CyberIcon name="packs" size={14} />
+                        <span>Card Packs</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={triadShopSection === 'style'}
+                        className={`mini-filter-btn btn-with-icon ${
+                          triadShopSection === 'style' ? 'active' : ''
+                        }`}
+                        onClick={() => {
+                          triggerHaptic('select')
+                          setTriadShopSection('style')
+                        }}
+                      >
+                        <CyberIcon name="palette" size={14} />
+                        <span>Board &amp; Deck Style</span>
+                      </button>
+                    </div>
+
+                    {triadShopSection === 'packs' ? (
+                      <section className="panel-card">
+                        <span className="pill-badge">
+                          256 Collectibles • Season 1 + Season 2
+                        </span>
+                        <h2 className="section-heading icon-inline-row">
+                          <CyberIcon name="packs" size={20} />
+                          <span>Card Packs</span>
+                        </h2>
+                        <p className="muted-copy">
+                          Pull new cards, scrap duplicates for CXP, or fuse 3
+                          copies into a Foil + Rarity Upgrade.
+                        </p>
+
+                        <div className="pack-shop-list">
+                          {boot.packs.map((p) => {
+                            const canAfford = profile.user.cxp >= p.cost_cxp
+                            const packArt: CyberIconName =
+                              p.pack_type === 'vault'
+                                ? 'pack-vault'
+                                : p.pack_type === 'bluesky'
+                                  ? 'pack-bluesky'
+                                  : p.pack_type === 'harmonic'
+                                    ? 'pack-harmonic'
+                                    : 'pack-street'
+                            return (
+                              <div
+                                key={p.pack_type}
+                                className={`pack-tier-card pack-${p.pack_type}`}
+                              >
+                                <div className="pack-visual-icon">
+                                  <CyberIcon name={packArt} size={58} />
                                 </div>
-
-                                <p className="story-intro-quote">“{st.intro}”</p>
-
-                                <div className="row-between">
-                                  <span className="tiny-hint">
-                                    {st.cleared
-                                      ? `Replay Win: +${st.replay_cxp.toLocaleString()} CXP`
-                                      : `First Clear: +${st.first_clear_cxp.toLocaleString()} CXP`}
-                                    {st.first_clear_card && !st.cleared
-                                      ? ` + Card: ${st.first_clear_card.name}${
-                                          st.first_clear_card.is_foil
-                                            ? ' (FOIL)'
-                                            : ''
-                                        }`
-                                      : ''}
-                                  </span>
-
+                                <div className="pack-info">
+                                  <div className="pack-title-row">
+                                    <h4>{p.name}</h4>
+                                    <span className="pack-count-pill">
+                                      {p.card_count} Cards
+                                    </span>
+                                  </div>
+                                  <p className="pack-desc">{p.description}</p>
+                                  {p.pack_type === 'vault' && (
+                                    <div className="pity-meter">
+                                      ★5 Pity Counter:{' '}
+                                      {profile.stats.vault_pity}/
+                                      {p.pity_threshold ?? 10} Vaults
+                                    </div>
+                                  )}
                                   <button
                                     type="button"
-                                    className={`${
-                                      st.unlocked
-                                        ? 'btn-primary btn-compact'
-                                        : 'btn-secondary btn-compact'
-                                    } btn-with-icon`}
-                                    disabled={!st.unlocked || busyAction}
+                                    className="btn-primary btn-wide"
+                                    disabled={busyAction || !canAfford}
                                     onClick={() =>
-                                      openMatchSetupModal({
-                                        kind: 'create',
-                                        mode: 'story',
-                                        storyStage: st,
-                                      })
+                                      void handleBuyPack(p.pack_type, p.name)
                                     }
                                   >
-                                    <CyberIcon
-                                      name={
-                                        !st.unlocked
-                                          ? 'lock'
-                                          : 'crossed-swords'
-                                      }
-                                      size={14}
-                                    />
-                                    <span>
-                                      {!st.unlocked
-                                        ? 'Locked'
-                                        : st.cleared
-                                          ? 'Replay Bo3'
-                                          : 'Pick 5 & Battle'}
-                                    </span>
+                                    {canAfford
+                                      ? `Open for ${p.cost_cxp.toLocaleString()} CXP`
+                                      : `Need ${p.cost_cxp.toLocaleString()} CXP`}
                                   </button>
                                 </div>
-                              </article>
+                              </div>
                             )
                           })}
                         </div>
-                      </div>
+                      </section>
+                    ) : (
+                      <>
+                        <section className="panel-card">
+                          <span className="pill-badge">3×3 Arena Surface</span>
+                          <h3 className="sub-heading icon-inline-row">
+                            <CyberIcon name="palette" size={18} />
+                            <span>Board Skins</span>
+                          </h3>
+                          <div className="cosmetic-grid">
+                            {(boot.board_skins ?? []).map((bs) => {
+                              const unlockedList =
+                                profile.stats.unlocked_board_skins ?? [
+                                  'obsidian_nexus',
+                                ]
+                              const owned =
+                                bs.cost === 0 || unlockedList.includes(bs.key)
+                              const equipped =
+                                (profile.stats.equipped_board_skin ||
+                                  'obsidian_nexus') === bs.key
+                              const canAfford = profile.user.cxp >= bs.cost
+
+                              return (
+                                <article
+                                  key={bs.key}
+                                  className={`cosmetic-item-card ${
+                                    equipped ? 'is-equipped' : ''
+                                  }`}
+                                >
+                                  <div className="cosmetic-preview-row">
+                                    <span
+                                      className="mini-button-swatch"
+                                      style={{
+                                        background: bs.board_bg,
+                                        border: `2px solid ${bs.border_color}`,
+                                        boxShadow: `0 0 12px ${bs.glow_color}`,
+                                      }}
+                                      aria-hidden="true"
+                                    />
+                                    <div className="cosmetic-meta">
+                                      <strong className="icon-inline-row">
+                                        <CyberTokenIcon
+                                          token={bs.badge}
+                                          fallback="palette"
+                                          size={15}
+                                        />
+                                        <span>{bs.name}</span>
+                                      </strong>
+                                      <span className="tiny-hint">
+                                        {bs.tagline}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className={
+                                      equipped
+                                        ? 'btn-secondary btn-compact'
+                                        : 'btn-primary btn-compact'
+                                    }
+                                    disabled={
+                                      busyAction ||
+                                      equipped ||
+                                      (!owned && !canAfford)
+                                    }
+                                    onClick={() =>
+                                      void handleTriadCosmetic('board', bs.key)
+                                    }
+                                  >
+                                    {equipped
+                                      ? '✓ Equipped'
+                                      : owned
+                                        ? 'Equip'
+                                        : canAfford
+                                          ? `Unlock (${bs.cost.toLocaleString()} CXP)`
+                                          : `Need ${bs.cost.toLocaleString()} CXP`}
+                                  </button>
+                                </article>
+                              )
+                            })}
+                          </div>
+                        </section>
+
+                        <section className="panel-card">
+                          <span className="pill-badge">Card Frame Trim</span>
+                          <h3 className="sub-heading icon-inline-row">
+                            <CyberIcon name="sparkle" size={18} />
+                            <span>Deck &amp; Card Colors</span>
+                          </h3>
+                          <div className="cosmetic-grid">
+                            {(boot.deck_colors ?? []).map((dc) => {
+                              const unlockedList =
+                                profile.stats.unlocked_deck_colors ?? [
+                                  'cyber_cyan',
+                                ]
+                              const owned =
+                                dc.cost === 0 || unlockedList.includes(dc.key)
+                              const equipped =
+                                (profile.stats.equipped_deck_color ||
+                                  'cyber_cyan') === dc.key
+                              const canAfford = profile.user.cxp >= dc.cost
+
+                              return (
+                                <article
+                                  key={dc.key}
+                                  className={`cosmetic-item-card ${
+                                    equipped ? 'is-equipped' : ''
+                                  }`}
+                                >
+                                  <div className="cosmetic-preview-row">
+                                    <span
+                                      className="mini-button-swatch"
+                                      style={{
+                                        background: dc.bg_tint,
+                                        border: `2px solid ${dc.border}`,
+                                        boxShadow: `0 0 12px ${dc.glow}`,
+                                      }}
+                                      aria-hidden="true"
+                                    />
+                                    <div className="cosmetic-meta">
+                                      <strong className="icon-inline-row">
+                                        <CyberTokenIcon
+                                          token={dc.badge}
+                                          fallback="sparkle"
+                                          size={15}
+                                        />
+                                        <span>{dc.name}</span>
+                                      </strong>
+                                      <span className="tiny-hint">
+                                        {dc.tagline}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className={
+                                      equipped
+                                        ? 'btn-secondary btn-compact'
+                                        : 'btn-primary btn-compact'
+                                    }
+                                    disabled={
+                                      busyAction ||
+                                      equipped ||
+                                      (!owned && !canAfford)
+                                    }
+                                    onClick={() =>
+                                      void handleTriadCosmetic('deck', dc.key)
+                                    }
+                                  >
+                                    {equipped
+                                      ? '✓ Equipped'
+                                      : owned
+                                        ? 'Equip'
+                                        : canAfford
+                                          ? `Unlock (${dc.cost.toLocaleString()} CXP)`
+                                          : `Need ${dc.cost.toLocaleString()} CXP`}
+                                  </button>
+                                </article>
+                              )
+                            })}
+                          </div>
+                        </section>
+                      </>
                     )}
-                  </section>
+                  </div>
                 </div>
-              </div>
+              </>
+            )}
 
-              {/* TRIAD TAB 3: 256-CARD COLLECTION BINDER */}
-              <div
-                role="tabpanel"
-                aria-labelledby="triad-tab-deck"
-                hidden={triadTab !== 'deck'}
-              >
-                <div className="tab-panel-inner">
-                  <section className="panel-card">
-                    <div className="row-between">
-                      <div>
-                        <h3 className="sub-heading icon-inline-row">
-                          <CyberIcon name="binder" size={18} />
-                          <span>
-                            Card Binder ({uniqueCollectibleCount}/
-                            {totalCollectibleCount} Unique • {profile.cards.length}{' '}
-                            Owned)
-                          </span>
-                        </h3>
-                        <p className="tiny-hint">
-                          Tap any owned card to inspect lore, scrap duplicates for
-                          boosted CXP, or Symmetrize-Fuse 3 copies! (You choose
-                          your 5 play cards fresh before every match.)
-                        </p>
-                      </div>
-                      <div className="toggle-pill-group">
-                        <button
-                          type="button"
-                          className={`mini-filter-btn ${
-                            binderView === 'owned' ? 'active' : ''
-                          }`}
-                          onClick={() => setBinderView('owned')}
-                        >
-                          Owned
-                        </button>
-                        <button
-                          type="button"
-                          className={`mini-filter-btn ${
-                            binderView === 'all' ? 'active' : ''
-                          }`}
-                          onClick={() => setBinderView('all')}
-                        >
-                          All {totalCollectibleCount}
-                        </button>
-                      </div>
-                    </div>
+            {/* ================= SUB-APP: SYMM SLOTS ================= */}
+            {appView === 'slots' && (
+              <SlotsGameView
+                activePage={slotsTab}
+                onLiveCxpChange={handleLiveCxpChange}
+                onNavigateSubTab={setSlotsTab}
+                onShowToast={showToast}
+              />
+            )}
 
-                    {/* Season 1 / Season 2 Bluesky Filter */}
-                    <div className="filter-scroll-row">
-                      {(
-                        [
-                          ['ALL', `All ${totalCollectibleCount}`, 'cards'],
-                          [1, 'S1 Origins (#1–128)', 'city-crest'],
-                          [2, 'S2 Bluesky (#129–256)', 'sparkle'],
-                        ] as const
-                      ).map(([sKey, sLbl, sIcon]) => (
-                        <button
-                          key={String(sKey)}
-                          type="button"
-                          className={`mini-filter-btn btn-with-icon ${
-                            seriesFilter === sKey ? 'active' : ''
-                          }`}
-                          onClick={() => setSeriesFilter(sKey)}
-                        >
-                          <CyberIcon name={sIcon} size={13} />
-                          <span>{sLbl}</span>
-                        </button>
-                      ))}
-                    </div>
+            {/* ================= SUB-APP: CXP CLICKER ================= */}
+            {appView === 'clicker' && (
+              <ClickerGameView
+                activePage={clickerTab}
+                onLiveCxpChange={handleLiveCxpChange}
+                onShowToast={showToast}
+              />
+            )}
 
-                    <div className="filter-scroll-row">
-                      {(['ALL', 5, 4, 3, 2, 1] as const).map((r) => (
-                        <button
-                          key={String(r)}
-                          type="button"
-                          className={`mini-filter-btn ${
-                            rarityFilter === r ? 'active' : ''
-                          }`}
-                          onClick={() => setRarityFilter(r)}
-                        >
-                          {r === 'ALL' ? 'All ★' : `${'★'.repeat(r)}`}
-                        </button>
-                      ))}
-                    </div>
+            {/* ================= SUB-APP: CXP HEISTS ================= */}
+            {appView === 'steal' && (
+              <StealMenuView
+                activePage={stealTab}
+                myUserId={myUserId}
+                initialTargetUserId={pendingStealTargetId}
+                onClearInitialTarget={() => setPendingStealTargetId(null)}
+                onLiveCxpChange={handleLiveCxpChange}
+                onShowToast={showToast}
+              />
+            )}
 
-                    <div className="filter-scroll-row">
-                      {(
-                        [
-                          'ALL',
-                          'GEOMETRY',
-                          'SYNTH',
-                          'ARCADE',
-                          'CYBER',
-                          'LORE',
-                        ] as const
-                      ).map((th) => (
-                        <button
-                          key={th}
-                          type="button"
-                          className={`mini-filter-btn ${
-                            themeFilter === th ? 'active' : ''
-                          }`}
-                          onClick={() => setThemeFilter(th)}
-                        >
-                          {th === 'ALL' ? 'All Themes' : th}
-                        </button>
-                      ))}
-                    </div>
+            {/* ================= SUB-APP: CURIO GIFT SHOP ================= */}
+            {appView === 'shop' && (
+              <GiftShopView
+                activePage={shopTab}
+                myUserId={myUserId}
+                initialRecipientUserId={pendingGiftRecipientId}
+                onClearInitialRecipient={() => setPendingGiftRecipientId(null)}
+                onLiveCxpChange={handleLiveCxpChange}
+                onOpenProfile={(uid) => openUserProfile(uid, 'dossier')}
+                onOpenMyInventory={() => openUserProfile(myUserId, 'inventory')}
+                onShowToast={showToast}
+              />
+            )}
 
-                    <div className="binder-card-grid">
-                      {filteredBinderCards.map((cat) => {
-                        const copies = groupedOwnedByKey.get(cat.card_key) ?? []
-                        const isOwned = copies.length > 0
-                        const hasFoil = copies.some((c) => c.is_foil)
-
-                        if (!isOwned) {
-                          return (
-                            <div key={cat.card_key} className="unowned-dex-slot">
-                              <span className="dex-num">
-                                #{String(cat.card_number).padStart(3, '0')}
-                              </span>
-                              <span className="dex-stars">
-                                {'★'.repeat(cat.rarity)}
-                              </span>
-                              <span className="dex-unknown">???</span>
-                              <span className="dex-theme">{cat.theme}</span>
-                            </div>
-                          )
-                        }
-
-                        return (
-                          <div key={cat.card_key} className="binder-grid-cell">
-                            <TriadCardView
-                              card={{ ...cat, is_foil: hasFoil }}
-                              countBadge={copies.length}
-                              deckColor={equippedMyDeckColor}
-                              onClick={() => {
-                                triggerHaptic('light')
-                                setInspectedOwned({ cat, instances: copies })
-                              }}
-                            />
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </section>
-                </div>
-              </div>
-
-              {/* TRIAD TAB 4: PACK SHOP + BOARD & DECK COSMETICS */}
-              <div
-                role="tabpanel"
-                aria-labelledby="triad-tab-shop"
-                hidden={triadTab !== 'shop'}
-              >
-                <div className="tab-panel-inner">
-                  <section className="panel-card">
-                    <span className="pill-badge">
-                      256 Collectibles (Season 1 + Season 2 Bluesky)
-                    </span>
-                    <h2 className="section-heading icon-inline-row">
-                      <CyberIcon name="packs" size={20} />
-                      <span>CXP Card Pack Shop</span>
-                    </h2>
-                    <p className="muted-copy">
-                      Expand your 256-card arsenal! Scrapping duplicates now pays
-                      boosted CXP (up to <strong>7,800 CXP</strong> for ★5 Foil),
-                      or fuse 3 copies into a Foil + Rarity Upgrade!
-                    </p>
-
-                    <div className="pack-shop-list">
-                      {boot.packs.map((p) => {
-                        const canAfford = profile.user.cxp >= p.cost_cxp
-                        const packArt: CyberIconName =
-                          p.pack_type === 'vault'
-                            ? 'pack-vault'
-                            : p.pack_type === 'bluesky'
-                              ? 'pack-bluesky'
-                              : p.pack_type === 'harmonic'
-                                ? 'pack-harmonic'
-                                : 'pack-street'
-                        return (
-                          <div
-                            key={p.pack_type}
-                            className={`pack-tier-card pack-${p.pack_type}`}
-                          >
-                            <div className="pack-visual-icon">
-                              <CyberIcon name={packArt} size={58} />
-                            </div>
-                            <div className="pack-info">
-                              <div className="pack-title-row">
-                                <h4>{p.name}</h4>
-                                <span className="pack-count-pill">
-                                  {p.card_count} Cards
-                                </span>
-                              </div>
-                              <p className="pack-desc">{p.description}</p>
-                              {p.pack_type === 'vault' && (
-                                <div className="pity-meter">
-                                  ★5 Pity Counter: {profile.stats.vault_pity}/
-                                  {p.pity_threshold ?? 10} Vaults
-                                </div>
-                              )}
-                              <button
-                                type="button"
-                                className="btn-primary btn-wide"
-                                disabled={busyAction || !canAfford}
-                                onClick={() =>
-                                  void handleBuyPack(p.pack_type, p.name)
-                                }
-                              >
-                                {canAfford
-                                  ? `Open for ${p.cost_cxp.toLocaleString()} CXP`
-                                  : `Need ${p.cost_cxp.toLocaleString()} CXP`}
-                              </button>
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </section>
-
-                  {/* COSMETIC BOARD SKINS */}
-                  <section className="panel-card">
-                    <span className="pill-badge">3×3 Arena Surface Customization</span>
-                    <h3 className="sub-heading icon-inline-row">
-                      <CyberIcon name="palette" size={18} />
-                      <span>Cosmetic Board Skins</span>
-                    </h3>
-                    <div className="cosmetic-grid">
-                      {(boot.board_skins ?? []).map((bs) => {
-                        const unlockedList =
-                          profile.stats.unlocked_board_skins ?? ['obsidian_nexus']
-                        const owned =
-                          bs.cost === 0 || unlockedList.includes(bs.key)
-                        const equipped =
-                          (profile.stats.equipped_board_skin ||
-                            'obsidian_nexus') === bs.key
-                        const canAfford = profile.user.cxp >= bs.cost
-
-                        return (
-                          <article
-                            key={bs.key}
-                            className={`cosmetic-item-card ${
-                              equipped ? 'is-equipped' : ''
-                            }`}
-                          >
-                            <div className="cosmetic-preview-row">
-                              <span
-                                className="mini-button-swatch"
-                                style={{
-                                  background: bs.board_bg,
-                                  border: `2px solid ${bs.border_color}`,
-                                  boxShadow: `0 0 12px ${bs.glow_color}`,
-                                }}
-                                aria-hidden="true"
-                              />
-                              <div className="cosmetic-meta">
-                                <strong className="icon-inline-row">
-                                  <CyberTokenIcon
-                                    token={bs.badge}
-                                    fallback="palette"
-                                    size={15}
-                                  />
-                                  <span>{bs.name}</span>
-                                </strong>
-                                <span className="tiny-hint">{bs.tagline}</span>
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              className={
-                                equipped
-                                  ? 'btn-secondary btn-compact'
-                                  : 'btn-primary btn-compact'
-                              }
-                              disabled={
-                                busyAction || equipped || (!owned && !canAfford)
-                              }
-                              onClick={() =>
-                                void handleTriadCosmetic('board', bs.key)
-                              }
-                            >
-                              {equipped
-                                ? '✓ Equipped'
-                                : owned
-                                  ? 'Equip'
-                                  : canAfford
-                                    ? `Unlock (${bs.cost.toLocaleString()} CXP)`
-                                    : `Need ${bs.cost.toLocaleString()} CXP`}
-                            </button>
-                          </article>
-                        )
-                      })}
-                    </div>
-                  </section>
-
-                  {/* COSMETIC DECK & CARD COLORS */}
-                  <section className="panel-card">
-                    <span className="pill-badge">
-                      Customizes Your Card Trim in Duels &amp; Binder
-                    </span>
-                    <h3 className="sub-heading icon-inline-row">
-                      <CyberIcon name="sparkle" size={18} />
-                      <span>Deck &amp; Card Colors</span>
-                    </h3>
-                    <div className="cosmetic-grid">
-                      {(boot.deck_colors ?? []).map((dc) => {
-                        const unlockedList =
-                          profile.stats.unlocked_deck_colors ?? ['cyber_cyan']
-                        const owned =
-                          dc.cost === 0 || unlockedList.includes(dc.key)
-                        const equipped =
-                          (profile.stats.equipped_deck_color || 'cyber_cyan') ===
-                          dc.key
-                        const canAfford = profile.user.cxp >= dc.cost
-
-                        return (
-                          <article
-                            key={dc.key}
-                            className={`cosmetic-item-card ${
-                              equipped ? 'is-equipped' : ''
-                            }`}
-                          >
-                            <div className="cosmetic-preview-row">
-                              <span
-                                className="mini-button-swatch"
-                                style={{
-                                  background: dc.bg_tint,
-                                  border: `2px solid ${dc.border}`,
-                                  boxShadow: `0 0 12px ${dc.glow}`,
-                                }}
-                                aria-hidden="true"
-                              />
-                              <div className="cosmetic-meta">
-                                <strong className="icon-inline-row">
-                                  <CyberTokenIcon
-                                    token={dc.badge}
-                                    fallback="sparkle"
-                                    size={15}
-                                  />
-                                  <span>{dc.name}</span>
-                                </strong>
-                                <span className="tiny-hint">{dc.tagline}</span>
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              className={
-                                equipped
-                                  ? 'btn-secondary btn-compact'
-                                  : 'btn-primary btn-compact'
-                              }
-                              disabled={
-                                busyAction || equipped || (!owned && !canAfford)
-                              }
-                              onClick={() =>
-                                void handleTriadCosmetic('deck', dc.key)
-                              }
-                            >
-                              {equipped
-                                ? '✓ Equipped'
-                                : owned
-                                  ? 'Equip'
-                                  : canAfford
-                                    ? `Unlock (${dc.cost.toLocaleString()} CXP)`
-                                    : `Need ${dc.cost.toLocaleString()} CXP`}
-                            </button>
-                          </article>
-                        )
-                      })}
-                    </div>
-                  </section>
-                </div>
-              </div>
-
-              {/* TRIAD TAB 5: DUELIST RANKINGS */}
-              <div
-                role="tabpanel"
-                aria-labelledby="triad-tab-ranks"
-                hidden={triadTab !== 'ranks'}
-              >
-                <div className="tab-panel-inner">
-                  <section className="panel-card">
-                    <h2 className="section-heading icon-inline-row">
-                      <CyberIcon name="trophy" size={20} />
-                      <span>Symm Triad Duelists</span>
-                    </h2>
-                    <p className="muted-copy">
-                      Your Stats: <strong>{profile.stats.pvp_wins}W</strong> /{' '}
-                      <strong>{profile.stats.pvp_losses}L</strong> •{' '}
-                      <strong>{totalStoryCleared}/24</strong> Story •{' '}
-                      <strong>{profile.stats.cards_stolen}</strong> Stolen •{' '}
-                      <strong>
-                        {uniqueCollectibleCount}/{totalCollectibleCount}
-                      </strong>{' '}
-                      Dex
-                    </p>
-
-                    <div className="leaderboard-list">
-                      {boot.leaderboard.map((row, idx) => (
-                        <div
-                          key={row.user_id}
-                          className={`lb-row ${
-                            Number(row.user_id) === Number(myUserId)
-                              ? 'lb-me'
-                              : ''
-                          }`}
-                        >
-                          <span className="lb-rank">
-                            {idx === 0 ? (
-                              <CyberIcon name="rank-1" size={20} />
-                            ) : idx === 1 ? (
-                              <CyberIcon name="rank-2" size={20} />
-                            ) : idx === 2 ? (
-                              <CyberIcon name="rank-3" size={20} />
-                            ) : (
-                              `#${idx + 1}`
-                            )}
-                          </span>
-                          <div className="lb-user">
-                            <div className="lb-name">
-                              <button
-                                type="button"
-                                className="inline-profile-link-btn"
-                                onClick={() => openUserProfile(row.user_id)}
-                              >
-                                {row.display_name}
-                              </button>
-                            </div>
-                            <div className="lb-sub icon-inline-row">
-                              <CyberIcon name="cards" size={13} />
-                              <span>{row.cards_stolen} stolen •</span>
-                              <CyberIcon name="binder" size={13} />
-                              <span>
-                                {row.unique_cards}/{totalCollectibleCount} cards
-                              </span>
-                            </div>
-                          </div>
-                          <div className="lb-record">
-                            <strong>
-                              {row.pvp_wins}W-{row.pvp_losses}L
-                            </strong>
-                            <span>{row.practice_wins} bot W</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                </div>
-              </div>
-            </>
-          )}
-
-          {/* ================= SUB-APP: SYMM SLOTS ================= */}
-          {appView === 'slots' && (
-            <SlotsGameView
-              activePage={slotsTab}
-              myUserId={myUserId}
-              onLiveCxpChange={handleLiveCxpChange}
-              onNavigateSubTab={(tab) => setSlotsTab(tab)}
-              onShowToast={showToast}
-            />
-          )}
-
-          {/* ================= SUB-APP: CXP CLICKER ================= */}
-          {appView === 'clicker' && (
-            <ClickerGameView
-              activePage={clickerTab}
-              myUserId={myUserId}
-              onLiveCxpChange={handleLiveCxpChange}
-              onShowToast={showToast}
-            />
-          )}
-
-          {/* ================= SUB-APP: STEALING & VAULT DEFENSES ================= */}
-          {appView === 'steal' && (
-            <StealMenuView
-              activePage={stealTab}
-              myUserId={myUserId}
-              initialTargetUserId={pendingStealTargetId}
-              onClearInitialTarget={() => setPendingStealTargetId(null)}
-              onLiveCxpChange={handleLiveCxpChange}
-              onOpenProfile={openUserProfile}
-              onShowToast={showToast}
-            />
-          )}
-
-          {/* ================= SUB-APP: CURIO GIFT SHOP ================= */}
-          {appView === 'shop' && (
-            <GiftShopView
-              activePage={shopTab}
-              myUserId={myUserId}
-              initialRecipientUserId={pendingGiftRecipientId}
-              onClearInitialRecipient={() => setPendingGiftRecipientId(null)}
-              onLiveCxpChange={handleLiveCxpChange}
-              onOpenProfile={openUserProfile}
-              onShowToast={showToast}
-            />
-          )}
-
-          {/* ================= SUB-APP: CENTRAL ACHIEVEMENTS HUB ================= */}
-          {appView === 'achievements' && (
-            <AchievementsView
-              myUserId={myUserId}
-              onLiveCxpChange={handleLiveCxpChange}
-              onOpenProfile={openUserProfile}
-              onShowToast={showToast}
-            />
-          )}
-
-          {/* ================= SUB-APP: CITIZEN USER PROFILES ================= */}
-          {appView === 'profile' && (
-            <ProfileView
-              myUserId={myUserId}
-              targetUserId={profileTargetUserId || myUserId}
-              onSelectTargetUser={(uid) => setProfileTargetUserId(uid)}
-              onSendCurioGift={(recipientUid) => {
-                setPendingGiftRecipientId(recipientUid)
-                setShopTab('shop')
-                navigateTo('shop')
-              }}
-              onTargetedSteal={(targetUid) => {
-                setPendingStealTargetId(targetUid)
-                setStealTab('heist')
-                navigateTo('steal')
-              }}
-              onCompareGraph={(ids) => {
-                setComparedUserIds(ids.slice(0, 6))
-                if (ids.length >= 2) setGraphsTab('race')
-                navigateTo('graphs')
-              }}
-            />
-          )}
-
-          {/* ================= SUB-APP: INTERACTIVE CXP GRAPHS ================= */}
-          {appView === 'graphs' && (
-            <CxpGraphsView
-              activePage={graphsTab}
-              myUserId={myUserId}
-              comparedUserIds={comparedUserIds}
-              onChangeComparedUserIds={setComparedUserIds}
-              directory={cxpDirectory}
-              contestActive={contestActive}
-            />
-          )}
-
-          {/* ================= SUB-APP: INTERACTIVE CXP LEADERBOARDS ================= */}
-          {appView === 'leaderboard' && (
-            <CxpLeaderboardView
-              activePage={lbTab}
-              myUserId={myUserId}
-              comparedUserIds={comparedUserIds}
-              onToggleCompareUser={handleToggleCompareUser}
-              onOpenProfile={openUserProfile}
-              onOpenCompareGraph={(ids) => {
-                if (ids && ids.length > 0) {
+            {/* ================= SUB-APP: CITIZEN PROFILE ================= */}
+            {appView === 'profile' && (
+              <ProfileView
+                activeTab={profileTab}
+                onChangeTab={setProfileTab}
+                myUserId={myUserId}
+                myCxp={profile.user.cxp}
+                targetUserId={profileTargetUserId || myUserId}
+                onSelectTargetUser={(uid) => {
+                  setProfileTargetUserId(uid)
+                  if (
+                    Number(uid) !== Number(myUserId) &&
+                    profileTab === 'theme'
+                  ) {
+                    setProfileTab('dossier')
+                  }
+                }}
+                onSendCurioGift={(recipientUid) => {
+                  setPendingGiftRecipientId(recipientUid)
+                  setShopTab('shop')
+                  navigateTo('shop')
+                }}
+                onOpenGiftShop={() => {
+                  setShopTab('shop')
+                  navigateTo('shop')
+                }}
+                onTargetedSteal={(targetUid) => {
+                  setPendingStealTargetId(targetUid)
+                  setStealTab('heist')
+                  navigateTo('steal')
+                }}
+                onCompareGraph={(ids) => {
                   setComparedUserIds(ids.slice(0, 6))
-                }
-                if ((ids?.length ?? comparedUserIds.length) >= 2) {
-                  setGraphsTab('race')
-                }
-                navigateTo('graphs')
-              }}
-              onDirectoryLoaded={handleDirectoryLoaded}
-            />
-          )}
-        </main>
-      )}
+                  setGraphsTab(ids.length >= 2 ? 'race' : 'balance')
+                  setStatsTab('history')
+                  navigateTo('stats')
+                }}
+                onExploreUserMemories={(preset) => {
+                  setMemoryUserFilter(preset)
+                  navigateTo('memories')
+                }}
+                themesCatalog={appThemes}
+                myEquippedTheme={equippedTheme}
+                myUnlockedThemes={unlockedThemes}
+                motionPaused={motionPaused}
+                onToggleMotionPaused={() => setMotionPaused((p) => !p)}
+                onThemeUpdated={({
+                  equippedTheme: nextEquipped,
+                  unlockedThemes: nextUnlocked,
+                  newCxp,
+                }) => {
+                  setEquippedTheme(nextEquipped)
+                  setUnlockedThemes(nextUnlocked)
+                  handleLiveCxpChange(newCxp)
+                }}
+                onProfileDisplayThemeChange={setProfileDisplayTheme}
+                onShowToast={showToast}
+              />
+            )}
+
+            {/* ================= SUB-APP: UNIFIED CXP STATISTICS ================= */}
+            {appView === 'stats' && (
+              <>
+                {statsTab === 'leaderboards' ? (
+                  <CxpLeaderboardView
+                    activePage={lbTab}
+                    myUserId={myUserId}
+                    comparedUserIds={comparedUserIds}
+                    onToggleCompareUser={handleToggleCompareUser}
+                    onOpenProfile={(uid) => openUserProfile(uid, 'dossier')}
+                    onOpenCompareGraph={(ids) => {
+                      if (ids && ids.length > 0) {
+                        setComparedUserIds(ids.slice(0, 6))
+                      }
+                      const count = ids?.length ?? comparedUserIds.length
+                      setGraphsTab(count >= 2 ? 'race' : 'balance')
+                      setStatsTab('history')
+                    }}
+                    onDirectoryLoaded={handleDirectoryLoaded}
+                  />
+                ) : (
+                  <CxpGraphsView
+                    activePage={graphsTab}
+                    myUserId={myUserId}
+                    comparedUserIds={comparedUserIds}
+                    onChangeComparedUserIds={setComparedUserIds}
+                    directory={cxpDirectory}
+                    contestActive={contestActive}
+                  />
+                )}
+              </>
+            )}
+          </main>
+        )}
       </div>
-
-      {/* ================= DEDICATED PER-SUB-APP BOTTOM TAB BARS (MOBILE) ================= */}
-      {appView === 'memories' && (
-        <nav
-          className="bottom-tabbar-shell"
-          aria-label="AI Memory Library sections"
-        >
-          <div
-            className="bottom-tablist bottom-tablist-2"
-            role="tablist"
-            aria-label="AI Memory Library sections"
-          >
-            {(
-              [
-                ['archive', 'memories', 'Memory Archive'],
-                ['dossiers', 'dossiers', 'Citizen Dossiers'],
-              ] as const
-            ).map(([key, icon, label]) => (
-              <button
-                key={key}
-                id={`memories-tab-${key}`}
-                type="button"
-                role="tab"
-                aria-selected={memoriesTab === key}
-                className="bottom-tab-btn"
-                onClick={() => {
-                  triggerHaptic('select')
-                  setMemoriesTab(key)
-                }}
-              >
-                <span className="tab-icon" aria-hidden="true">
-                  <CyberIcon name={icon} size={19} />
-                </span>
-                <span className="tab-label">{label}</span>
-              </button>
-            ))}
-          </div>
-        </nav>
-      )}
-      {appView === 'triad' && !isFullScreenDuel && (
-        <nav className="bottom-tabbar-shell" aria-label="Symm Triad sections">
-          <div
-            className="bottom-tablist bottom-tablist-5"
-            role="tablist"
-            aria-label="Symm Triad sections"
-          >
-            {(
-              [
-                ['arena', 'crossed-swords', 'Arena'],
-                ['story', 'book', 'Story'],
-                ['deck', 'binder', 'Binder'],
-                ['shop', 'packs', 'Shop'],
-                ['ranks', 'trophy', 'Ranks'],
-              ] as const
-            ).map(([key, icon, label]) => (
-              <button
-                key={key}
-                id={`triad-tab-${key}`}
-                type="button"
-                role="tab"
-                aria-selected={triadTab === key}
-                className="bottom-tab-btn"
-                onClick={() => {
-                  triggerHaptic('select')
-                  setTriadTab(key)
-                }}
-              >
-                <span className="tab-icon" aria-hidden="true">
-                  <CyberIcon name={icon} size={19} />
-                </span>
-                <span className="tab-label">{label}</span>
-              </button>
-            ))}
-          </div>
-        </nav>
-      )}
-
-      {appView === 'slots' && (
-        <nav className="bottom-tabbar-shell" aria-label="Symm Slots sections">
-          <div
-            className="bottom-tablist"
-            role="tablist"
-            aria-label="Symm Slots sections"
-          >
-            {(
-              [
-                ['play', 'slots', 'Machine'],
-                ['upgrades', 'bolt', 'Upgrades'],
-                ['shop', 'ticket', 'Spins'],
-                ['ranks', 'trophy', 'Rollers'],
-              ] as const
-            ).map(([key, icon, label]) => (
-              <button
-                key={key}
-                id={`slots-tab-${key}`}
-                type="button"
-                role="tab"
-                aria-selected={slotsTab === key}
-                className="bottom-tab-btn"
-                onClick={() => {
-                  triggerHaptic('select')
-                  setSlotsTab(key)
-                }}
-              >
-                <span className="tab-icon" aria-hidden="true">
-                  <CyberIcon name={icon} size={19} />
-                </span>
-                <span className="tab-label">{label}</span>
-              </button>
-            ))}
-          </div>
-        </nav>
-      )}
-
-      {appView === 'clicker' && (
-        <nav className="bottom-tabbar-shell" aria-label="CXP Clicker sections">
-          <div
-            className="bottom-tablist"
-            role="tablist"
-            aria-label="CXP Clicker sections"
-          >
-            {(
-              [
-                ['play', 'clicker', 'Clicker'],
-                ['upgrades', 'bolt', 'Upgrades'],
-                ['style', 'palette', 'Style'],
-                ['ranks', 'trophy', 'Clickers'],
-              ] as const
-            ).map(([key, icon, label]) => (
-              <button
-                key={key}
-                id={`clicker-tab-${key}`}
-                type="button"
-                role="tab"
-                aria-selected={clickerTab === key}
-                className="bottom-tab-btn"
-                onClick={() => {
-                  triggerHaptic('select')
-                  setClickerTab(key)
-                }}
-              >
-                <span className="tab-icon" aria-hidden="true">
-                  <CyberIcon name={icon} size={19} />
-                </span>
-                <span className="tab-label">{label}</span>
-              </button>
-            ))}
-          </div>
-        </nav>
-      )}
-
-      {appView === 'steal' && (
-        <nav
-          className="bottom-tabbar-shell"
-          aria-label="Stealing and defenses sections"
-        >
-          <div
-            className="bottom-tablist"
-            role="tablist"
-            aria-label="Stealing and defenses sections"
-          >
-            {(
-              [
-                ['heist', 'stealth', 'Heist'],
-                ['upgrades', 'bolt', 'Upgrades'],
-                ['defenses', 'shield', 'Defenses'],
-                ['ranks', 'trophy', 'Thieves'],
-              ] as const
-            ).map(([key, icon, label]) => (
-              <button
-                key={key}
-                id={`steal-tab-${key}`}
-                type="button"
-                role="tab"
-                aria-selected={stealTab === key}
-                className="bottom-tab-btn"
-                onClick={() => {
-                  triggerHaptic('select')
-                  setStealTab(key)
-                }}
-              >
-                <span className="tab-icon" aria-hidden="true">
-                  <CyberIcon name={icon} size={19} />
-                </span>
-                <span className="tab-label">{label}</span>
-              </button>
-            ))}
-          </div>
-        </nav>
-      )}
-
-      {appView === 'shop' && (
-        <nav className="bottom-tabbar-shell" aria-label="Curio Gift Shop tabs">
-          <div
-            className="bottom-tablist bottom-tablist-3"
-            role="tablist"
-            aria-label="Curio Gift Shop tabs"
-          >
-            {(
-              [
-                ['shop', 'gift', 'Boutique'],
-                ['shelf', 'diamond', 'My Shelf'],
-                ['feed', 'heart', 'Gift Feed'],
-              ] as const
-            ).map(([key, icon, label]) => (
-              <button
-                key={key}
-                id={`shop-tab-${key}`}
-                type="button"
-                role="tab"
-                aria-selected={shopTab === key}
-                className="bottom-tab-btn"
-                onClick={() => {
-                  triggerHaptic('select')
-                  setShopTab(key)
-                }}
-              >
-                <span className="tab-icon" aria-hidden="true">
-                  <CyberIcon name={icon} size={19} />
-                </span>
-                <span className="tab-label">{label}</span>
-              </button>
-            ))}
-          </div>
-        </nav>
-      )}
-
-      {appView === 'graphs' && (
-        <nav className="bottom-tabbar-shell" aria-label="CXP Graphs pages">
-          <div
-            className="bottom-tablist"
-            role="tablist"
-            aria-label="CXP Graphs pages"
-          >
-            {(
-              [
-                ['balance', 'chart-up', 'Balance'],
-                ['race', 'trophy', 'Net Race'],
-                ['daily', 'graphs', 'Daily'],
-                ['sources', 'diamond', 'Sources'],
-              ] as const
-            ).map(([key, icon, label]) => (
-              <button
-                key={key}
-                id={`graphs-tab-${key}`}
-                type="button"
-                role="tab"
-                aria-selected={graphsTab === key}
-                className="bottom-tab-btn"
-                onClick={() => {
-                  triggerHaptic('select')
-                  setGraphsTab(key)
-                }}
-              >
-                <span className="tab-icon" aria-hidden="true">
-                  <CyberIcon name={icon} size={19} />
-                </span>
-                <span className="tab-label">{label}</span>
-              </button>
-            ))}
-          </div>
-        </nav>
-      )}
-
-      {appView === 'leaderboard' && (
-        <nav
-          className="bottom-tabbar-shell"
-          aria-label="CXP Leaderboards pages"
-        >
-          <div
-            className="bottom-tablist bottom-tablist-5"
-            role="tablist"
-            aria-label="CXP Leaderboards pages"
-          >
-            {(
-              [
-                ['podium', 'rank-1', 'Podium'],
-                ['games', 'games', 'Games'],
-                ['sources', 'diamond', 'Sources'],
-                ['movers', 'bolt', 'Movers'],
-                ['table', 'table', 'Table'],
-              ] as const
-            ).map(([key, icon, label]) => (
-              <button
-                key={key}
-                id={`lb-tab-${key}`}
-                type="button"
-                role="tab"
-                aria-selected={lbTab === key}
-                className="bottom-tab-btn"
-                onClick={() => {
-                  triggerHaptic('select')
-                  setLbTab(key)
-                }}
-              >
-                <span className="tab-icon" aria-hidden="true">
-                  <CyberIcon name={icon} size={19} />
-                </span>
-                <span className="tab-label">{label}</span>
-              </button>
-            ))}
-          </div>
-        </nav>
-      )}
 
       {/* ================= NATIVE <dialog>: MANDATORY PER-MATCH 5-CARD DRAFT & RULE MODIFIER SETUP ================= */}
       <dialog
@@ -4622,7 +3723,6 @@ export function App() {
               )}
             </h1>
 
-            {/* Rule Modifier Selector (selectable for Open PvP & Practice; preset shown for Join & Story) */}
             {matchSetup.kind === 'create' &&
             (matchSetup.mode === 'pvp' || matchSetup.mode === 'practice') ? (
               <div className="control-group-block">
@@ -4682,7 +3782,6 @@ export function App() {
               </div>
             )}
 
-            {/* 5 Selected Hand Slots */}
             <div className="control-group-block">
               <div className="row-between">
                 <span className="control-group-label">
@@ -4744,7 +3843,6 @@ export function App() {
               </span>
             </button>
 
-            {/* Filterable Owned Card Pool */}
             <div className="filter-scroll-row">
               {(['ALL', 5, 4, 3, 2, 1, 0] as const).map((r) => (
                 <button
@@ -5037,27 +4135,6 @@ export function App() {
           </div>
         )}
       </dialog>
-
-      {/* Native <dialog> Modal: 12 Purchasable App Themes Studio */}
-      <ThemeStudioModal
-        open={showThemeStudio}
-        onClose={() => setShowThemeStudio(false)}
-        cxp={profile.user.cxp}
-        themes={appThemes}
-        equippedTheme={equippedTheme}
-        unlockedThemes={unlockedThemes}
-        motionPaused={motionPaused}
-        onToggleMotionPaused={() => setMotionPaused((p) => !p)}
-        onThemeUpdated={({
-          equippedTheme: nextEquipped,
-          unlockedThemes: nextUnlocked,
-          newCxp,
-        }) => {
-          setEquippedTheme(nextEquipped)
-          setUnlockedThemes(nextUnlocked)
-          handleLiveCxpChange(newCxp)
-        }}
-      />
     </div>
   )
 }

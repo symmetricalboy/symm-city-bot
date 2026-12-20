@@ -22,14 +22,15 @@ export type CxpLeaderboardTab =
 
 type GameBoardKey =
   | 'triad'
+  | 'trivia'
   | 'slots'
   | 'clicker'
   | 'steal'
-  | 'trivia'
+  | 'achievements'
   | 'collectors'
 
 interface CxpLeaderboardViewProps {
-  activePage: CxpLeaderboardTab
+  activePage?: CxpLeaderboardTab
   myUserId: number
   comparedUserIds: number[]
   onToggleCompareUser: (userId: number) => void
@@ -57,7 +58,7 @@ const SOURCE_STACK_KEYS: CxpCategoryKey[] = [
 ]
 
 export function CxpLeaderboardView({
-  activePage,
+  activePage = 'podium',
   myUserId,
   comparedUserIds,
   onToggleCompareUser,
@@ -66,6 +67,11 @@ export function CxpLeaderboardView({
   onDirectoryLoaded,
 }: CxpLeaderboardViewProps) {
   const searchInputId = useId()
+  const [viewMode, setViewMode] = useState<CxpLeaderboardTab>(activePage)
+
+  useEffect(() => {
+    setViewMode(activePage)
+  }, [activePage])
 
   const [timeframe, setTimeframe] = useState<CxpTimeframeKey>('all')
   const [sourceFilter, setSourceFilter] = useState<'all' | CxpCategoryKey>('all')
@@ -88,7 +94,7 @@ export function CxpLeaderboardView({
   const [loadingGames, setLoadingGames] = useState(false)
 
   useEffect(() => {
-    if (activePage !== 'games') return
+    if (viewMode !== 'games') return
     let cancelled = false
     setLoadingGames(true)
     void cxpApi
@@ -103,11 +109,11 @@ export function CxpLeaderboardView({
     return () => {
       cancelled = true
     }
-  }, [activePage])
+  }, [viewMode])
 
-  // Only apply single-category filtering when viewing the Sources tab!
+  // Only apply single-category filtering when viewing the Sources breakdown!
   const effectiveCategory: 'all' | CxpCategoryKey =
-    activePage === 'sources' ? sourceFilter : 'all'
+    viewMode === 'sources' ? sourceFilter : 'all'
 
   const fetchBoard = useCallback(async () => {
     try {
@@ -251,6 +257,9 @@ export function CxpLeaderboardView({
     </div>
   )
 
+  const isAdvancedOverallView =
+    viewMode === 'sources' || viewMode === 'movers' || viewMode === 'table'
+
   const renderMemberCardsList = (showStackedBars: boolean) => (
     <div className="leaderboard-list">
       {filteredEntries.map((row) => {
@@ -295,29 +304,33 @@ export function CxpLeaderboardView({
                     </button>
                   ) : (
                     row.display_name
-                  )}{' '}
-                  <span className="muted-tag">Lvl {row.level}</span>
+                  )}
                 </div>
                 <div className="lb-sub">
-                  Bal: {formatCompactCxp(row.total_cxp)} • Δ{' '}
-                  <span
-                    className={
-                      row.period_net > 0
-                        ? 'pos-txt'
-                        : row.period_net < 0
-                          ? 'neg-txt'
-                          : ''
-                    }
-                  >
-                    {formatCompactCxp(row.period_net, true)}
-                  </span>{' '}
-                  • {row.event_count}×
+                  Level {row.level}
+                  {timeframe !== 'all' || isAdvancedOverallView ? (
+                    <>
+                      {' '}
+                      &bull; Net{' '}
+                      <span
+                        className={
+                          row.period_net > 0
+                            ? 'pos-txt'
+                            : row.period_net < 0
+                              ? 'neg-txt'
+                              : ''
+                        }
+                      >
+                        {formatCompactCxp(row.period_net, true)}
+                      </span>
+                    </>
+                  ) : null}
                 </div>
               </div>
 
               <div className="cxp-lb-right">
                 <strong className="cxp-lb-metric">{formatMetricValue(row)}</strong>
-                <div className="cxp-lb-btn-pair">
+                {isAdvancedOverallView ? (
                   <button
                     type="button"
                     aria-pressed={inCompare}
@@ -333,21 +346,24 @@ export function CxpLeaderboardView({
                     } ${row.display_name} for graph comparison`}
                   >
                     <CyberIcon name={inCompare ? 'check' : 'chart-up'} size={12} />
+                    <span>{inCompare ? 'Selected' : 'Compare'}</span>
                   </button>
+                ) : (
                   <button
                     type="button"
-                    className="btn-ghost btn-xs"
+                    className="btn-ghost btn-xs btn-with-icon"
                     onClick={() => {
                       triggerHaptic('light')
                       onOpenCompareGraph(
                         isMe ? [myUserId] : [myUserId, row.user_id],
                       )
                     }}
-                    aria-label={`Plot ${row.display_name} on CXP graph`}
+                    aria-label={`View CXP history for ${row.display_name}`}
                   >
-                    Plot
+                    <CyberIcon name="chart-up" size={12} />
+                    <span>History</span>
                   </button>
-                </div>
+                )}
               </div>
             </div>
 
@@ -411,7 +427,7 @@ export function CxpLeaderboardView({
           <span className="icon-inline-row">
             <CyberIcon name="graphs" size={16} />
             <span>
-              <strong>{comparedUserIds.length}</strong> members selected to compare
+              <strong>{comparedUserIds.length}</strong> citizens selected to compare
             </span>
           </span>
           <button
@@ -423,29 +439,18 @@ export function CxpLeaderboardView({
             }}
           >
             <CyberIcon name="chart-up" size={14} />
-            <span>Plot Together</span>
+            <span>Compare in CXP History</span>
           </button>
         </div>
       )}
 
-      {/* Shared Top Card: Economy Pulse, Timeframe, Admin Toggle & Search */}
+      {/* Primary Beginner-Friendly Leaderboard Header & Mode Switcher */}
       <section className="panel-card cyber-bracket-card">
         <div className="row-between">
-          <div>
-            <span className="pill-badge">
-              {data ? `${data.totals.ranked_members} Ranked Members` : 'Loading...'}
-            </span>
-            <h2 className="section-heading icon-inline-row">
-              <CyberIcon name="leaderboards" size={24} />
-              <span>
-                {activePage === 'podium' && 'Podium & Standings'}
-                {activePage === 'games' && 'All-Game Leaderboards'}
-                {activePage === 'sources' && 'Standings by Source'}
-                {activePage === 'movers' && 'Movers & High-Rollers'}
-                {activePage === 'table' && 'Full Rankings Table'}
-              </span>
-            </h2>
-          </div>
+          <h2 className="section-heading icon-inline-row">
+            <CyberIcon name="leaderboards" size={22} />
+            <span>Community Leaderboards</span>
+          </h2>
           <button
             type="button"
             className="btn-text btn-with-icon"
@@ -459,59 +464,51 @@ export function CxpLeaderboardView({
           </button>
         </div>
 
-        {data && (
-          <div className="economy-pulse-grid">
-            <div className="pulse-tile">
-              <span className="pulse-lbl">Community CXP</span>
-              <strong>{formatCompactCxp(data.totals.total_community_cxp)}</strong>
-            </div>
-            <div className="pulse-tile">
-              <span className="pulse-lbl">Period +Earned</span>
-              <strong className="pos-txt">
-                +{formatCompactCxp(data.totals.period_total_gained)}
-              </strong>
-            </div>
-            <div className="pulse-tile">
-              <span className="pulse-lbl">Period -Spent</span>
-              <strong className="neg-txt">
-                -{formatCompactCxp(data.totals.period_total_lost)}
-              </strong>
-            </div>
-          </div>
-        )}
+        {/* Simple 2-Way Primary Switcher: Overall CXP vs Games & Achievements */}
+        <div
+          className="segmented-two-switch"
+          role="group"
+          aria-label="Leaderboard category"
+        >
+          <button
+            type="button"
+            aria-pressed={viewMode !== 'games'}
+            className={`mini-filter-btn btn-with-icon ${
+              viewMode !== 'games' ? 'active' : ''
+            }`}
+            onClick={() => {
+              triggerHaptic('select')
+              if (viewMode === 'games') setViewMode('podium')
+            }}
+          >
+            <CyberIcon name="rank-1" size={15} />
+            <span>Overall CXP</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={viewMode === 'games'}
+            className={`mini-filter-btn btn-with-icon ${
+              viewMode === 'games' ? 'active' : ''
+            }`}
+            onClick={() => {
+              triggerHaptic('select')
+              setViewMode('games')
+            }}
+          >
+            <CyberIcon name="games" size={15} />
+            <span>Games &amp; Achievements</span>
+          </button>
+        </div>
 
-        {/* Timeframe Filter */}
-        <div className="control-group-block">
-          <div className="row-between">
-            <span className="control-group-label">
-              Timeframe: {data?.window_label ?? timeframe}
-            </span>
-            <button
-              type="button"
-              aria-pressed={!includeAdmins}
-              className={`micro-toggle-chip btn-with-icon ${
-                !includeAdmins ? 'on' : ''
-              }`}
-              onClick={() => {
-                triggerHaptic('light')
-                setIncludeAdmins((v) => !v)
-              }}
-            >
-              <CyberIcon name={includeAdmins ? 'user' : 'medal'} size={12} />
-              <span>{includeAdmins ? 'Admins Shown' : 'Non-Admins Only'}</span>
-            </button>
-          </div>
+        {/* Simple Timeframes (only when viewing Overall CXP) */}
+        {viewMode !== 'games' && (
           <div className="filter-scroll-row">
             {(
               [
                 ['all', 'All-Time'],
-                ['today', 'Today'],
-                ['24h', '24H'],
-                ['week', 'This Week'],
-                ['7d', '7D'],
-                ['month', 'This Month'],
-                ['30d', '30D'],
-                ['year', 'This Year'],
+                ['30d', '30 Days'],
+                ['7d', '7 Days'],
+                ['24h', '24 Hours'],
                 ...(data?.contest.active
                   ? ([['contest', 'Contest']] as Array<[CxpTimeframeKey, string]>)
                   : []),
@@ -530,28 +527,28 @@ export function CxpLeaderboardView({
               </button>
             ))}
           </div>
-        </div>
+        )}
 
-        {/* Search & Caller Quick Standing */}
+        {/* Member Search */}
         <div className="lb-search-row">
           <label htmlFor={searchInputId} className="visually-hidden">
-            Filter leaderboard members
+            Search citizens on leaderboard
           </label>
           <input
             id={searchInputId}
             type="search"
             className="text-search-input"
-            placeholder="Search member name or @username..."
+            placeholder="Search citizen name or @username..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
         </div>
 
-        {data?.my_entry && (
+        {viewMode !== 'games' && data?.my_entry && (
           <div className="my-rank-callout">
             <div>
-              <span className="muted-tag">Your Standing:</span>{' '}
-              <strong>#{data.my_entry.rank}</strong> •{' '}
+              <span className="muted-tag">Your Rank:</span>{' '}
+              <strong>#{data.my_entry.rank}</strong> &bull;{' '}
               <strong>{formatMetricValue(data.my_entry)}</strong>
             </div>
             <button
@@ -560,9 +557,113 @@ export function CxpLeaderboardView({
               onClick={() => onOpenCompareGraph([myUserId])}
             >
               <CyberIcon name="chart-up" size={13} />
-              <span>My Graph</span>
+              <span>My CXP History</span>
             </button>
           </div>
+        )}
+
+        {/* Progressive Disclosure: Advanced Ranking Views, Metrics & Breakdowns */}
+        {viewMode !== 'games' && (
+          <details className="cyber-disclosure" open={isAdvancedOverallView}>
+            <summary className="cyber-disclosure-summary">
+              <span>Advanced Ranking Views &amp; Filters</span>
+            </summary>
+            <div className="cyber-disclosure-body">
+              <div className="control-group-block">
+                <span className="control-group-label">Ranking View Mode</span>
+                <div className="filter-scroll-row">
+                  {(
+                    [
+                      ['podium', 'Standard Standings', 'rank-1'],
+                      ['sources', 'By CXP Source', 'diamond'],
+                      ['movers', 'Biggest Movers', 'bolt'],
+                      ['table', 'Full Data Table', 'table'],
+                    ] as const
+                  ).map(([vk, vlbl, vIcon]) => (
+                    <button
+                      key={vk}
+                      type="button"
+                      className={`mini-filter-btn btn-with-icon ${
+                        viewMode === vk ? 'active' : ''
+                      }`}
+                      onClick={() => {
+                        triggerHaptic('select')
+                        setViewMode(vk)
+                      }}
+                    >
+                      <CyberIcon name={vIcon} size={14} />
+                      <span>{vlbl}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {renderMetricAndSortControls()}
+
+              <div className="control-group-block">
+                <div className="row-between">
+                  <span className="control-group-label">Calendar Windows</span>
+                  <button
+                    type="button"
+                    aria-pressed={!includeAdmins}
+                    className={`micro-toggle-chip btn-with-icon ${
+                      !includeAdmins ? 'on' : ''
+                    }`}
+                    onClick={() => {
+                      triggerHaptic('light')
+                      setIncludeAdmins((v) => !v)
+                    }}
+                  >
+                    <CyberIcon name={includeAdmins ? 'user' : 'medal'} size={12} />
+                    <span>{includeAdmins ? 'Admins Included' : 'Non-Admins Only'}</span>
+                  </button>
+                </div>
+                <div className="filter-scroll-row">
+                  {(
+                    [
+                      ['today', 'Today'],
+                      ['week', 'This Week'],
+                      ['month', 'This Month'],
+                      ['year', 'This Year'],
+                    ] as Array<[CxpTimeframeKey, string]>
+                  ).map(([tf, lbl]) => (
+                    <button
+                      key={tf}
+                      type="button"
+                      className={`mini-filter-btn ${timeframe === tf ? 'active' : ''}`}
+                      onClick={() => {
+                        triggerHaptic('select')
+                        setTimeframe(tf)
+                      }}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {data && (
+                <div className="economy-pulse-grid">
+                  <div className="pulse-tile">
+                    <span className="pulse-lbl">Community CXP</span>
+                    <strong>{formatCompactCxp(data.totals.total_community_cxp)}</strong>
+                  </div>
+                  <div className="pulse-tile">
+                    <span className="pulse-lbl">Period +Earned</span>
+                    <strong className="pos-txt">
+                      +{formatCompactCxp(data.totals.period_total_gained)}
+                    </strong>
+                  </div>
+                  <div className="pulse-tile">
+                    <span className="pulse-lbl">Period -Spent</span>
+                    <strong className="neg-txt">
+                      -{formatCompactCxp(data.totals.period_total_lost)}
+                    </strong>
+                  </div>
+                </div>
+              )}
+            </div>
+          </details>
         )}
       </section>
 
@@ -570,12 +671,10 @@ export function CxpLeaderboardView({
       <div
         role="tabpanel"
         aria-labelledby="lb-tab-podium"
-        hidden={activePage !== 'podium'}
+        hidden={viewMode !== 'podium'}
       >
-        {activePage === 'podium' && (
+        {viewMode === 'podium' && (
           <div className="tab-panel-inner">
-            <section className="panel-card">{renderMetricAndSortControls()}</section>
-
             {topThree.length >= 2 && (
               <section className="panel-card podium-panel">
                 <div className="podium-columns">
@@ -592,23 +691,21 @@ export function CxpLeaderboardView({
                         <div className="podium-medal">
                           <CyberIcon name={medalName} size={32} />
                         </div>
-                        <div className="podium-name">{p.display_name}</div>
+                        <div className="podium-name">
+                          {onOpenProfile ? (
+                            <button
+                              type="button"
+                              className="inline-profile-link-btn"
+                              onClick={() => onOpenProfile(p.user_id)}
+                            >
+                              {p.display_name}
+                            </button>
+                          ) : (
+                            p.display_name
+                          )}
+                        </div>
                         <div className="podium-lvl">Lvl {p.level}</div>
                         <div className="podium-val">{formatMetricValue(p)}</div>
-                        <button
-                          type="button"
-                          className="btn-secondary btn-xs btn-with-icon"
-                          onClick={() =>
-                            onOpenCompareGraph(
-                              p.user_id === myUserId
-                                ? [myUserId]
-                                : [myUserId, p.user_id],
-                            )
-                          }
-                        >
-                          <CyberIcon name="chart-up" size={12} />
-                          <span>Compare</span>
-                        </button>
                       </div>
                     )
                   })}
@@ -625,7 +722,7 @@ export function CxpLeaderboardView({
               )}
               {filteredEntries.length === 0 && !loading ? (
                 <p className="empty-hint">
-                  No members match these filters in this window.
+                  No citizens match these filters in this window.
                 </p>
               ) : (
                 renderMemberCardsList(false)
@@ -635,29 +732,30 @@ export function CxpLeaderboardView({
         )}
       </div>
 
-      {/* ================= PAGE 1B: ALL-GAMES DEDICATED LEADERBOARDS ================= */}
+      {/* ================= PAGE 1B: ALL-GAMES & ACHIEVEMENTS LEADERBOARDS ================= */}
       <div
         role="tabpanel"
         aria-labelledby="lb-tab-games"
-        hidden={activePage !== 'games'}
+        hidden={viewMode !== 'games'}
       >
-        {activePage === 'games' && (
+        {viewMode === 'games' && (
           <div className="tab-panel-inner">
             <section className="panel-card">
-              <div className="control-group-label">Select Game or Activity</div>
+              <div className="control-group-label">Choose Leaderboard</div>
               <div
                 className="filter-scroll-row"
                 role="tablist"
-                aria-label="Game leaderboards"
+                aria-label="Game and achievement leaderboards"
               >
                 {(
                   [
                     ['triad', 'Symm Triad', 'triad'],
+                    ['trivia', 'Quiz Show', 'quiz'],
                     ['slots', 'Symm Slots', 'slots'],
                     ['clicker', 'CXP Clicker', 'clicker'],
-                    ['steal', 'Steal & Traps', 'steal'],
-                    ['trivia', 'Quiz Show', 'quiz'],
-                    ['collectors', 'Achiev. & Curios', 'achievements'],
+                    ['steal', 'CXP Heists', 'steal'],
+                    ['achievements', 'Achievements', 'achievements'],
+                    ['collectors', 'Curio Collectors', 'shop'],
                   ] as const
                 ).map(([gk, glbl, gIcon]) => (
                   <button
@@ -928,6 +1026,57 @@ export function CxpLeaderboardView({
                         </div>
                       ))}
 
+                  {selectedGameBoard === 'achievements' &&
+                    (gameBoards?.achievements ?? [])
+                      .filter(
+                        (r) =>
+                          !searchQuery.trim() ||
+                          r.display_name
+                            .toLowerCase()
+                            .includes(searchQuery.trim().toLowerCase()),
+                      )
+                      .map((r) => (
+                        <div
+                          key={r.user_id}
+                          className={`lb-row ${r.user_id === myUserId ? 'lb-me' : ''}`}
+                        >
+                          <span className="lb-rank">
+                            {r.rank === 1 ? (
+                              <CyberIcon name="rank-1" size={22} />
+                            ) : r.rank === 2 ? (
+                              <CyberIcon name="rank-2" size={22} />
+                            ) : r.rank === 3 ? (
+                              <CyberIcon name="rank-3" size={22} />
+                            ) : (
+                              `#${r.rank}`
+                            )}
+                          </span>
+                          <div className="cxp-lb-identity">
+                            <div className="lb-name">
+                              <button
+                                type="button"
+                                className="inline-profile-link-btn"
+                                onClick={() => onOpenProfile?.(r.user_id)}
+                              >
+                                {r.display_name}
+                              </button>{' '}
+                              <span className="muted-tag">Lvl {r.level}</span>
+                            </div>
+                            <div className="lb-sub">
+                              +{formatCompactCxp(r.bonus_cxp_earned)} achievement bonus CXP earned
+                            </div>
+                          </div>
+                          <div className="lb-record">
+                            <strong className="icon-inline-row">
+                              <CyberIcon name="achievements" size={14} />
+                              <span>
+                                {r.unlocked_count}/{r.total_achievements}
+                              </span>
+                            </strong>
+                          </div>
+                        </div>
+                      ))}
+
                   {selectedGameBoard === 'collectors' &&
                     (gameBoards?.collectors ?? [])
                       .filter(
@@ -964,16 +1113,13 @@ export function CxpLeaderboardView({
                               </button>
                             </div>
                             <div className="lb-sub">
-                              {r.unique_curios}/64 curios &bull; {r.gifts_sent} gifts sent
-                              &bull; +{formatCompactCxp(r.ach_cxp)} bonus CXP
+                              {r.gifts_sent} curios gifted &bull; {r.ach_count} achievements
                             </div>
                           </div>
                           <div className="lb-record">
                             <strong className="icon-inline-row">
-                              <CyberIcon name="medal" size={14} />
-                              <span>
-                                {r.ach_count}/{r.ach_total}
-                              </span>
+                              <CyberIcon name="shop" size={14} />
+                              <span>{r.unique_curios}/64</span>
                             </strong>
                           </div>
                         </div>
@@ -989,9 +1135,9 @@ export function CxpLeaderboardView({
       <div
         role="tabpanel"
         aria-labelledby="lb-tab-sources"
-        hidden={activePage !== 'sources'}
+        hidden={viewMode !== 'sources'}
       >
-        {activePage === 'sources' && (
+        {viewMode === 'sources' && (
           <div className="tab-panel-inner">
             <section className="panel-card">
               <div className="control-group-block">
@@ -1098,9 +1244,9 @@ export function CxpLeaderboardView({
       <div
         role="tabpanel"
         aria-labelledby="lb-tab-movers"
-        hidden={activePage !== 'movers'}
+        hidden={viewMode !== 'movers'}
       >
-        {activePage === 'movers' && (
+        {viewMode === 'movers' && (
           <div className="tab-panel-inner">
             {/* Top Net Gainers */}
             <section className="panel-card">
@@ -1287,12 +1433,10 @@ export function CxpLeaderboardView({
       <div
         role="tabpanel"
         aria-labelledby="lb-tab-table"
-        hidden={activePage !== 'table'}
+        hidden={viewMode !== 'table'}
       >
-        {activePage === 'table' && (
+        {viewMode === 'table' && (
           <div className="tab-panel-inner">
-            <section className="panel-card">{renderMetricAndSortControls()}</section>
-
             <section className="panel-card">
               {err && (
                 <div className="error-note icon-inline-row">

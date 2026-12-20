@@ -56,7 +56,7 @@ const ALL_CATEGORY_KEYS: CxpCategoryKey[] = [
 ]
 
 interface CxpGraphsViewProps {
-  activePage: CxpGraphsTab
+  activePage?: CxpGraphsTab
   myUserId: number
   comparedUserIds: number[]
   onChangeComparedUserIds: (ids: number[]) => void
@@ -111,7 +111,7 @@ function symlog(val: number): number {
 }
 
 export function CxpGraphsView({
-  activePage,
+  activePage = 'balance',
   myUserId,
   comparedUserIds,
   onChangeComparedUserIds,
@@ -121,6 +121,11 @@ export function CxpGraphsView({
   const searchInputId = useId()
   const startDateId = useId()
   const endDateId = useId()
+
+  const [chartMode, setChartMode] = useState<CxpGraphsTab>(activePage)
+  useEffect(() => {
+    setChartMode(activePage)
+  }, [activePage])
 
   const [timeframe, setTimeframe] = useState<CxpTimeframeKey>('30d')
   const [customStart, setCustomStart] = useState<string>(() => {
@@ -154,10 +159,10 @@ export function CxpGraphsView({
   const [scrubFraction, setScrubFraction] = useState<number | null>(null)
   const svgRef = useRef<SVGSVGElement | null>(null)
 
-  // Clear scrub crosshair when switching bottom tabs
+  // Clear scrub crosshair when switching chart modes
   useEffect(() => {
     setScrubFraction(null)
-  }, [activePage])
+  }, [chartMode])
 
   const loadHistory = useCallback(
     async (opts?: { preset?: 'me_top3' | 'top5' | 'rivals'; overrideIds?: number[] }) => {
@@ -238,9 +243,9 @@ export function CxpGraphsView({
     }
   }
 
-  // Active line mode depends on which bottom tab we're viewing ('balance' vs 'race')
+  // Active line mode depends on which chart mode we're viewing ('balance' vs 'race')
   const effectiveLineMode: 'balance' | 'pct' | 'race' =
-    activePage === 'race' ? 'race' : balanceMetric
+    chartMode === 'race' ? 'race' : balanceMetric
 
   const linePlotData = useMemo(() => {
     if (!payload || payload.series.length === 0) return null
@@ -372,19 +377,6 @@ export function CxpGraphsView({
     const frac = Math.max(0, Math.min(1, (clientX - plotLeft) / Math.max(1, plotWidth)))
     setScrubFraction(frac)
   }
-
-  const timeframeOptions: Array<[CxpTimeframeKey, string]> = [
-    ['24h', '24H'],
-    ['7d', '7D'],
-    ['30d', '30D'],
-    ['90d', '90D'],
-    ['week', 'Week'],
-    ['month', 'Month'],
-    ['year', 'Year'],
-    ...(contestActive ? ([['contest', 'Contest']] as Array<[CxpTimeframeKey, string]>) : []),
-    ['all', 'All-Time'],
-    ['custom', 'Custom'],
-  ]
 
   const renderSourceFilterBar = () => (
     <div className="control-group-block">
@@ -775,23 +767,45 @@ export function CxpGraphsView({
     )
   }
 
+  const primaryTimeframeOptions: Array<[CxpTimeframeKey, string]> = [
+    ['7d', '7 Days'],
+    ['30d', '30 Days'],
+    ['90d', '90 Days'],
+    ['all', 'All-Time'],
+    ...(contestActive ? ([['contest', 'Contest']] as Array<[CxpTimeframeKey, string]>) : []),
+  ]
+
+  const extendedTimeframeOptions: Array<[CxpTimeframeKey, string]> = [
+    ['24h', '24 Hours'],
+    ['week', 'This Week'],
+    ['month', 'This Month'],
+    ['year', 'This Year'],
+    ['custom', 'Custom Dates'],
+  ]
+
+  const isAdvancedChartActive =
+    chartMode !== 'balance' ||
+    balanceMetric === 'pct' ||
+    useLogScale ||
+    stepCurve ||
+    !allCatsEnabled ||
+    extendedTimeframeOptions.some(([k]) => k === timeframe)
+
   return (
     <div className="tab-panel-inner cyber-view-enter">
-      {/* Shared Top Control Card: Plotted Members & Timeframe */}
+      {/* Beginner-Friendly History Header + Timeframes + Progressive Disclosure */}
       <section className="panel-card cyber-bracket-card">
         <div className="row-between">
-          <div>
-            <span className="pill-badge">Compare 1&ndash;6 Members</span>
-            <h2 className="section-heading icon-inline-row">
-              <CyberIcon name="graphs" size={24} />
-              <span>
-                {activePage === 'balance' && 'Balance & Growth'}
-                {activePage === 'race' && 'Net CXP Race'}
-                {activePage === 'daily' && 'Daily Activity Bars'}
-                {activePage === 'sources' && 'CXP Economy Sources'}
-              </span>
-            </h2>
-          </div>
+          <h2 className="section-heading icon-inline-row">
+            <CyberIcon name="graphs" size={22} />
+            <span>
+              {chartMode === 'balance' &&
+                (balanceMetric === 'pct' ? 'CXP % Growth' : 'CXP Balance History')}
+              {chartMode === 'race' && 'Net CXP Race'}
+              {chartMode === 'daily' && 'Daily Earned / Spent'}
+              {chartMode === 'sources' && 'CXP Sources Breakdown'}
+            </span>
+          </h2>
           <button
             type="button"
             className="btn-secondary btn-compact btn-with-icon"
@@ -802,96 +816,132 @@ export function CxpGraphsView({
             }}
           >
             <CyberIcon name={showPicker ? 'close' : 'user'} size={14} />
-            <span>{showPicker ? 'Done' : 'Add User'}</span>
+            <span>
+              {showPicker
+                ? 'Done'
+                : comparedUserIds.length > 1
+                  ? `Comparing (${comparedUserIds.length})`
+                  : 'Compare Citizens'}
+            </span>
           </button>
         </div>
 
-        {/* Presets */}
+        {/* Simple Primary Timeframe Pills */}
         <div className="filter-scroll-row">
-          <button
-            type="button"
-            className={`mini-filter-btn btn-with-icon ${
-              comparedUserIds.length === 1 && comparedUserIds[0] === myUserId
-                ? 'active'
-                : ''
-            }`}
-            onClick={() => {
-              triggerHaptic('select')
-              onChangeComparedUserIds([myUserId])
-            }}
-          >
-            <CyberIcon name="user" size={14} />
-            <span>Just Me</span>
-          </button>
-          <button
-            type="button"
-            className="mini-filter-btn btn-with-icon"
-            onClick={() => {
-              triggerHaptic('select')
-              void loadHistory({ preset: 'me_top3' })
-            }}
-          >
-            <CyberIcon name="rank-1" size={14} />
-            <span>Me vs Top 3</span>
-          </button>
-          <button
-            type="button"
-            className="mini-filter-btn btn-with-icon"
-            onClick={() => {
-              triggerHaptic('select')
-              void loadHistory({ preset: 'rivals' })
-            }}
-          >
-            <CyberIcon name="crossed-swords" size={14} />
-            <span>Nearest Rivals</span>
-          </button>
-          <button
-            type="button"
-            className="mini-filter-btn btn-with-icon"
-            onClick={() => {
-              triggerHaptic('select')
-              void loadHistory({ preset: 'top5' })
-            }}
-          >
-            <CyberIcon name="trophy" size={14} />
-            <span>Top 5 Leaders</span>
-          </button>
+          {primaryTimeframeOptions.map(([tfKey, tfLabel]) => (
+            <button
+              key={tfKey}
+              type="button"
+              className={`mini-filter-btn ${timeframe === tfKey ? 'active' : ''}`}
+              onClick={() => {
+                triggerHaptic('select')
+                setTimeframe(tfKey)
+              }}
+            >
+              {tfLabel}
+            </button>
+          ))}
         </div>
 
-        {/* Active Series Chips */}
-        <div className="compared-chips-row">
-          {(payload?.series ?? []).map((s, idx) => {
-            const color = SERIES_PALETTE[idx % SERIES_PALETTE.length]
-            return (
+        {/* Active Series Chips (shown when comparing 2+ citizens or while picker is open) */}
+        {(comparedUserIds.length > 1 || showPicker) && (
+          <div className="compared-chips-row">
+            {(payload?.series ?? []).map((s, idx) => {
+              const color = SERIES_PALETTE[idx % SERIES_PALETTE.length]
+              return (
+                <button
+                  key={s.user.user_id}
+                  type="button"
+                  className="series-user-chip"
+                  style={{ borderColor: color }}
+                  onClick={() => handleToggleUser(s.user.user_id)}
+                  aria-label={`Remove ${s.user.display_name} from comparison`}
+                >
+                  <span
+                    className="series-color-dot"
+                    style={{ background: color }}
+                    aria-hidden="true"
+                  />
+                  <span className="series-chip-name">{s.user.display_name}</span>
+                  {comparedUserIds.length > 1 && (
+                    <span className="series-chip-x" aria-hidden="true">
+                      <CyberIcon name="close" size={11} />
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+            {comparedUserIds.length > 1 && (
               <button
-                key={s.user.user_id}
                 type="button"
-                className="series-user-chip"
-                style={{ borderColor: color }}
-                onClick={() => handleToggleUser(s.user.user_id)}
-                aria-label={`Remove ${s.user.display_name} from comparison`}
+                className="btn-text"
+                onClick={() => {
+                  triggerHaptic('select')
+                  onChangeComparedUserIds([myUserId])
+                }}
               >
-                <span
-                  className="series-color-dot"
-                  style={{ background: color }}
-                  aria-hidden="true"
-                />
-                <span className="series-chip-name">{s.user.display_name}</span>
-                {comparedUserIds.length > 1 && (
-                  <span className="series-chip-x" aria-hidden="true">
-                    <CyberIcon name="close" size={11} />
-                  </span>
-                )}
+                Reset to Just Me
               </button>
-            )
-          })}
-        </div>
+            )}
+          </div>
+        )}
 
-        {/* Expandable Member Directory Picker */}
+        {/* On-Demand Citizen Comparison Picker & Quick Presets */}
         {showPicker && (
           <div className="user-picker-drawer">
+            <div className="filter-scroll-row">
+              <button
+                type="button"
+                className={`mini-filter-btn btn-with-icon ${
+                  comparedUserIds.length === 1 && comparedUserIds[0] === myUserId
+                    ? 'active'
+                    : ''
+                }`}
+                onClick={() => {
+                  triggerHaptic('select')
+                  onChangeComparedUserIds([myUserId])
+                }}
+              >
+                <CyberIcon name="user" size={14} />
+                <span>Just Me</span>
+              </button>
+              <button
+                type="button"
+                className="mini-filter-btn btn-with-icon"
+                onClick={() => {
+                  triggerHaptic('select')
+                  void loadHistory({ preset: 'me_top3' })
+                }}
+              >
+                <CyberIcon name="rank-1" size={14} />
+                <span>Me vs Top 3</span>
+              </button>
+              <button
+                type="button"
+                className="mini-filter-btn btn-with-icon"
+                onClick={() => {
+                  triggerHaptic('select')
+                  void loadHistory({ preset: 'rivals' })
+                }}
+              >
+                <CyberIcon name="crossed-swords" size={14} />
+                <span>Nearest Rivals</span>
+              </button>
+              <button
+                type="button"
+                className="mini-filter-btn btn-with-icon"
+                onClick={() => {
+                  triggerHaptic('select')
+                  void loadHistory({ preset: 'top5' })
+                }}
+              >
+                <CyberIcon name="trophy" size={14} />
+                <span>Top 5</span>
+              </button>
+            </div>
+
             <label htmlFor={searchInputId} className="field-label">
-              Search community members to plot ({comparedUserIds.length}/6 selected):
+              Search citizens to compare ({comparedUserIds.length}/6 selected):
             </label>
             <input
               id={searchInputId}
@@ -913,7 +963,7 @@ export function CxpGraphsView({
                     onClick={() => handleToggleUser(m.user_id)}
                   >
                     <span className="picker-m-name">
-                      {active ? '* ' : '+ '}
+                      {active ? '✓ ' : '+ '}
                       {m.display_name}
                     </span>
                     <span className="picker-m-cxp">
@@ -926,136 +976,203 @@ export function CxpGraphsView({
           </div>
         )}
 
-        {/* Timeframe Selector */}
-        <div className="control-group-block">
-          <div className="control-group-label">Timeframe: {payload?.window_label}</div>
-          <div className="filter-scroll-row">
-            {timeframeOptions.map(([tfKey, tfLabel]) => (
-              <button
-                key={tfKey}
-                type="button"
-                className={`mini-filter-btn ${timeframe === tfKey ? 'active' : ''}`}
-                onClick={() => {
-                  triggerHaptic('select')
-                  setTimeframe(tfKey)
-                }}
-              >
-                {tfLabel}
-              </button>
-            ))}
-          </div>
-
-          {timeframe === 'custom' && (
-            <div className="custom-date-row">
-              <div className="date-input-field">
-                <label htmlFor={startDateId}>Start Date</label>
-                <input
-                  id={startDateId}
-                  type="date"
-                  value={customStart}
-                  onChange={(e) => setCustomStart(e.target.value)}
-                />
-              </div>
-              <div className="date-input-field">
-                <label htmlFor={endDateId}>End Date</label>
-                <input
-                  id={endDateId}
-                  type="date"
-                  value={customEnd}
-                  onChange={(e) => setCustomEnd(e.target.value)}
-                />
+        {/* Progressive Disclosure: Advanced Chart Variations, Scales, Custom Dates & Source Filters */}
+        <details className="cyber-disclosure" open={isAdvancedChartActive}>
+          <summary className="cyber-disclosure-summary">
+            <span>Advanced Chart Modes &amp; Options</span>
+          </summary>
+          <div className="cyber-disclosure-body">
+            <div className="control-group-block">
+              <span className="control-group-label">Chart Variation</span>
+              <div className="filter-scroll-row">
+                <button
+                  type="button"
+                  className={`mini-filter-btn btn-with-icon ${
+                    chartMode === 'balance' && balanceMetric === 'balance'
+                      ? 'active'
+                      : ''
+                  }`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setChartMode('balance')
+                    setBalanceMetric('balance')
+                  }}
+                >
+                  <CyberIcon name="cxp-coin" size={14} />
+                  <span>Balance</span>
+                </button>
+                <button
+                  type="button"
+                  className={`mini-filter-btn btn-with-icon ${
+                    chartMode === 'balance' && balanceMetric === 'pct'
+                      ? 'active'
+                      : ''
+                  }`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setChartMode('balance')
+                    setBalanceMetric('pct')
+                  }}
+                >
+                  <CyberIcon name="chart-up" size={14} />
+                  <span>% Growth</span>
+                </button>
+                <button
+                  type="button"
+                  className={`mini-filter-btn btn-with-icon ${
+                    chartMode === 'race' ? 'active' : ''
+                  }`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setChartMode('race')
+                  }}
+                >
+                  <CyberIcon name="trophy" size={14} />
+                  <span>Net Race (from 0)</span>
+                </button>
+                <button
+                  type="button"
+                  className={`mini-filter-btn btn-with-icon ${
+                    chartMode === 'daily' ? 'active' : ''
+                  }`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setChartMode('daily')
+                  }}
+                >
+                  <CyberIcon name="graphs" size={14} />
+                  <span>Daily Bars</span>
+                </button>
+                <button
+                  type="button"
+                  className={`mini-filter-btn btn-with-icon ${
+                    chartMode === 'sources' ? 'active' : ''
+                  }`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setChartMode('sources')
+                  }}
+                >
+                  <CyberIcon name="diamond" size={14} />
+                  <span>Sources Breakdown</span>
+                </button>
               </div>
             </div>
-          )}
-        </div>
+
+            {(chartMode === 'balance' || chartMode === 'race') && (
+              <div className="control-group-block">
+                <span className="control-group-label">Curve &amp; Scale</span>
+                <div className="display-toggles-strip">
+                  <button
+                    type="button"
+                    aria-pressed={useLogScale}
+                    className={`micro-toggle-chip ${useLogScale ? 'on' : ''}`}
+                    onClick={() => {
+                      triggerHaptic('light')
+                      setUseLogScale((v) => !v)
+                    }}
+                  >
+                    Scale: {useLogScale ? 'Log₁₀' : 'Linear'}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={stepCurve}
+                    className={`micro-toggle-chip ${stepCurve ? 'on' : ''}`}
+                    onClick={() => {
+                      triggerHaptic('light')
+                      setStepCurve((v) => !v)
+                    }}
+                  >
+                    Curve: {stepCurve ? 'Step' : 'Smooth'}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={showAreaFill}
+                    className={`micro-toggle-chip ${showAreaFill ? 'on' : ''}`}
+                    onClick={() => {
+                      triggerHaptic('light')
+                      setShowAreaFill((v) => !v)
+                    }}
+                  >
+                    Area Fill: {showAreaFill ? 'On' : 'Off'}
+                  </button>
+                  {chartMode === 'balance' && balanceMetric === 'balance' && (
+                    <button
+                      type="button"
+                      aria-pressed={showPeakPins}
+                      className={`micro-toggle-chip ${showPeakPins ? 'on' : ''}`}
+                      onClick={() => {
+                        triggerHaptic('light')
+                        setShowPeakPins((v) => !v)
+                      }}
+                    >
+                      Peak Pins: {showPeakPins ? 'On' : 'Off'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="control-group-block">
+              <span className="control-group-label">
+                Extended Windows ({payload?.window_label ?? timeframe})
+              </span>
+              <div className="filter-scroll-row">
+                {extendedTimeframeOptions.map(([tfKey, tfLabel]) => (
+                  <button
+                    key={tfKey}
+                    type="button"
+                    className={`mini-filter-btn ${
+                      timeframe === tfKey ? 'active' : ''
+                    }`}
+                    onClick={() => {
+                      triggerHaptic('select')
+                      setTimeframe(tfKey)
+                    }}
+                  >
+                    {tfLabel}
+                  </button>
+                ))}
+              </div>
+
+              {timeframe === 'custom' && (
+                <div className="custom-date-row">
+                  <div className="date-input-field">
+                    <label htmlFor={startDateId}>Start Date</label>
+                    <input
+                      id={startDateId}
+                      type="date"
+                      value={customStart}
+                      onChange={(e) => setCustomStart(e.target.value)}
+                    />
+                  </div>
+                  <div className="date-input-field">
+                    <label htmlFor={endDateId}>End Date</label>
+                    <input
+                      id={endDateId}
+                      type="date"
+                      value={customEnd}
+                      onChange={(e) => setCustomEnd(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {chartMode !== 'balance' && renderSourceFilterBar()}
+          </div>
+        </details>
       </section>
 
       {/* ================= PAGE 1: BALANCE & % GROWTH ================= */}
       <div
         role="tabpanel"
         aria-labelledby="graphs-tab-balance"
-        hidden={activePage !== 'balance'}
+        hidden={chartMode !== 'balance'}
       >
-        {activePage === 'balance' && (
+        {chartMode === 'balance' && (
           <div className="tab-panel-inner">
             <section className="panel-card">
-              <div className="display-toggles-strip">
-                <button
-                  type="button"
-                  aria-pressed={balanceMetric === 'balance'}
-                  className={`micro-toggle-chip btn-with-icon ${
-                    balanceMetric === 'balance' ? 'on' : ''
-                  }`}
-                  onClick={() => {
-                    triggerHaptic('select')
-                    setBalanceMetric('balance')
-                  }}
-                >
-                  <CyberIcon name="cxp-coin" size={13} />
-                  <span>CXP Balance</span>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={balanceMetric === 'pct'}
-                  className={`micro-toggle-chip btn-with-icon ${
-                    balanceMetric === 'pct' ? 'on' : ''
-                  }`}
-                  onClick={() => {
-                    triggerHaptic('select')
-                    setBalanceMetric('pct')
-                  }}
-                >
-                  <CyberIcon name="chart-up" size={13} />
-                  <span>% Growth</span>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={useLogScale}
-                  className={`micro-toggle-chip ${useLogScale ? 'on' : ''}`}
-                  onClick={() => {
-                    triggerHaptic('light')
-                    setUseLogScale((v) => !v)
-                  }}
-                >
-                  Scale: {useLogScale ? 'Log₁₀' : 'Linear'}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={stepCurve}
-                  className={`micro-toggle-chip ${stepCurve ? 'on' : ''}`}
-                  onClick={() => {
-                    triggerHaptic('light')
-                    setStepCurve((v) => !v)
-                  }}
-                >
-                  Line: {stepCurve ? 'Step' : 'Linear'}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={showAreaFill}
-                  className={`micro-toggle-chip ${showAreaFill ? 'on' : ''}`}
-                  onClick={() => {
-                    triggerHaptic('light')
-                    setShowAreaFill((v) => !v)
-                  }}
-                >
-                  Fill: {showAreaFill ? 'On' : 'Off'}
-                </button>
-                {balanceMetric === 'balance' && (
-                  <button
-                    type="button"
-                    aria-pressed={showPeakPins}
-                    className={`micro-toggle-chip ${showPeakPins ? 'on' : ''}`}
-                    onClick={() => {
-                      triggerHaptic('light')
-                      setShowPeakPins((v) => !v)
-                    }}
-                  >
-                    Peaks: {showPeakPins ? 'On' : 'Off'}
-                  </button>
-                )}
-              </div>
-
               {err && (
                 <div className="error-note icon-inline-row">
                   <CyberIcon name="warning" size={15} />
@@ -1063,7 +1180,7 @@ export function CxpGraphsView({
                 </div>
               )}
               {renderLineChartStage()}
-              {loading && <div className="tiny-hint">Updating CXP trajectories...</div>}
+              {loading && <div className="tiny-hint">Updating CXP history...</div>}
             </section>
 
             {renderComparisonSummaryCards()}
@@ -1075,54 +1192,15 @@ export function CxpGraphsView({
       <div
         role="tabpanel"
         aria-labelledby="graphs-tab-race"
-        hidden={activePage !== 'race'}
+        hidden={chartMode !== 'race'}
       >
-        {activePage === 'race' && (
+        {chartMode === 'race' && (
           <div className="tab-panel-inner">
             <section className="panel-card">
               <p className="tiny-hint">
-                Every plotted member starts at <strong>0 CXP</strong> at the beginning of
-                the window — toggle sources below to race members on specific games or
-                chat!
+                Every plotted citizen starts at <strong>0 CXP</strong> at the beginning of
+                the window.
               </p>
-
-              {renderSourceFilterBar()}
-
-              <div className="display-toggles-strip">
-                <button
-                  type="button"
-                  aria-pressed={useLogScale}
-                  className={`micro-toggle-chip ${useLogScale ? 'on' : ''}`}
-                  onClick={() => {
-                    triggerHaptic('light')
-                    setUseLogScale((v) => !v)
-                  }}
-                >
-                  Scale: {useLogScale ? 'Log₁₀' : 'Linear'}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={stepCurve}
-                  className={`micro-toggle-chip ${stepCurve ? 'on' : ''}`}
-                  onClick={() => {
-                    triggerHaptic('light')
-                    setStepCurve((v) => !v)
-                  }}
-                >
-                  Line: {stepCurve ? 'Step' : 'Linear'}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={showAreaFill}
-                  className={`micro-toggle-chip ${showAreaFill ? 'on' : ''}`}
-                  onClick={() => {
-                    triggerHaptic('light')
-                    setShowAreaFill((v) => !v)
-                  }}
-                >
-                  Fill: {showAreaFill ? 'On' : 'Off'}
-                </button>
-              </div>
 
               {err && (
                 <div className="error-note icon-inline-row">
@@ -1143,9 +1221,9 @@ export function CxpGraphsView({
       <div
         role="tabpanel"
         aria-labelledby="graphs-tab-daily"
-        hidden={activePage !== 'daily'}
+        hidden={chartMode !== 'daily'}
       >
-        {activePage === 'daily' && (
+        {chartMode === 'daily' && (
           <div className="tab-panel-inner">
             <section className="panel-card">
               <div className="display-toggles-strip">
@@ -1172,8 +1250,6 @@ export function CxpGraphsView({
                   <span>+Earned vs -Spent</span>
                 </button>
               </div>
-
-              {renderSourceFilterBar()}
 
               {err && (
                 <div className="error-note icon-inline-row">
@@ -1297,12 +1373,11 @@ export function CxpGraphsView({
       <div
         role="tabpanel"
         aria-labelledby="graphs-tab-sources"
-        hidden={activePage !== 'sources'}
+        hidden={chartMode !== 'sources'}
       >
-        {activePage === 'sources' && (
+        {chartMode === 'sources' && (
           <div className="tab-panel-inner">
             <section className="panel-card">
-              {renderSourceFilterBar()}
               {err && (
                 <div className="error-note icon-inline-row">
                   <CyberIcon name="warning" size={15} />

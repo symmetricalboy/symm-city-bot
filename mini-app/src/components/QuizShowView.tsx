@@ -3,13 +3,14 @@ import { quizApi } from '../api'
 import type { QuizShowStatePayload } from '../types'
 import { CyberIcon } from './CyberIcon'
 
+export type QuizTab = 'stage' | 'host' | 'queue'
+
 interface QuizShowViewProps {
-  onBack: () => void
+  activePage: QuizTab
+  onNavigateSubTab: (tab: QuizTab) => void
   onCxpSync?: (newCxp: number) => void
   onOpenProfile?: (userId: number) => void
 }
-
-type QuizTab = 'stage' | 'host' | 'queue' | 'ranks'
 
 function formatCountdown(totalSec: number): string {
   const s = Math.max(0, Math.floor(totalSec))
@@ -46,14 +47,16 @@ function parseAnswerPreview(raw: string): { valid: boolean; items: string[] } {
 }
 
 export function QuizShowView({
-  onBack,
+  activePage,
+  onNavigateSubTab,
   onCxpSync,
   onOpenProfile,
 }: QuizShowViewProps) {
   const [data, setData] = useState<QuizShowStatePayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [tab, setTab] = useState<QuizTab>('stage')
+  const tab = activePage
+  const setTab = onNavigateSubTab
   const [toast, setToast] = useState<{
     kind: 'ok' | 'win' | 'miss' | 'err'
     text: string
@@ -265,42 +268,9 @@ export function QuizShowView({
 
   return (
     <div className="quiz-show-shell cyber-view-enter">
-      {/* Hero Stage Banner */}
-      <div className="cyber-hero-card quiz-hero-card">
-        <img
-          src="/assets/banner-quiz-show.webp"
-          alt="Quiz Show Stage"
-          className="cyber-hero-img"
-          decoding="async"
-        />
-        <div className="cyber-hero-overlay">
-          <div className="cyber-hero-top-row">
-            <button type="button" className="ghost-btn btn-with-icon" onClick={onBack}>
-              <CyberIcon name="back" size={15} />
-              <span>Games</span>
-            </button>
-            <button
-              type="button"
-              className="ghost-btn btn-with-icon"
-              onClick={() => void loadState(false)}
-              disabled={busy}
-            >
-              <CyberIcon name="refresh" size={14} />
-              <span>Sync</span>
-            </button>
-          </div>
-
-          <div className="cyber-hero-title-row">
-            <CyberIcon name="quiz" size={48} className="cyber-hero-emblem" />
-            <div>
-              <div className="cyber-kicker">LIVE COMMUNITY STAGE &bull; 24H CLOCK</div>
-              <h2 className="cyber-hero-title">Quiz Show</h2>
-              <p className="cyber-hero-sub">
-                Host CXP questions or buzz in with the winning answer in chat &amp; Mini App.
-              </p>
-            </div>
-          </div>
-
+      {/* Compact Stage Status Strip (no duplicate back button or duplicate tab bar) */}
+      <section className="panel-card cyber-bracket-card">
+        <div className="row-between">
           <div className="quiz-hud-strip">
             <span className={`quiz-status-pill ${activeQ ? 'live' : 'open'}`}>
               <CyberIcon name="broadcast" size={13} />
@@ -319,46 +289,17 @@ export function QuizShowView({
               </span>
             )}
           </div>
+          <button
+            type="button"
+            className="btn-text btn-with-icon"
+            onClick={() => void loadState(false)}
+            disabled={busy}
+          >
+            <CyberIcon name="refresh" size={14} />
+            <span>Sync</span>
+          </button>
         </div>
-      </div>
-
-      {/* Navigation Sub-Tabs */}
-      <nav className="sub-tab-bar quiz-tab-bar">
-        <button
-          type="button"
-          className={`sub-tab-btn ${tab === 'stage' ? 'active' : ''}`}
-          onClick={() => setTab('stage')}
-        >
-          <CyberIcon name="mic" size={15} />
-          <span>Live Stage</span>
-        </button>
-        <button
-          type="button"
-          className={`sub-tab-btn ${tab === 'host' ? 'active' : ''}`}
-          onClick={() => setTab('host')}
-        >
-          <CyberIcon name="question-prism" size={15} />
-          <span>Host</span>
-        </button>
-        <button
-          type="button"
-          className={`sub-tab-btn ${tab === 'queue' ? 'active' : ''}`}
-          onClick={() => setTab('queue')}
-        >
-          <CyberIcon name="queue" size={15} />
-          <span>
-            Queue{myQueued.length > 0 ? ` (${myQueued.length})` : ''}
-          </span>
-        </button>
-        <button
-          type="button"
-          className={`sub-tab-btn ${tab === 'ranks' ? 'active' : ''}`}
-          onClick={() => setTab('ranks')}
-        >
-          <CyberIcon name="trophy" size={15} />
-          <span>Masters</span>
-        </button>
-      </nav>
+      </section>
 
       {toast && (
         <div className={`quiz-toast-banner quiz-toast-${toast.kind}`}>
@@ -570,53 +511,62 @@ export function QuizShowView({
                 </section>
               )}
 
-              {/* Latest Revealed Results */}
+              {/* Latest Revealed Results (Progressive Disclosure) */}
               {data && data.recent_history.length > 0 && (
                 <section className="panel">
-                  <div className="icon-heading" style={{ marginBottom: 8 }}>
-                    <CyberIcon name="history" size={16} />
-                    <strong>Latest Stage Results &amp; Answer Reveals</strong>
-                  </div>
-                  <div className="quiz-history-list">
-                    {data.recent_history.slice(0, 4).map((h) => (
-                      <div key={h.id} className={`quiz-history-item status-${h.status}`}>
-                        <div className="quiz-history-top">
-                          <span className={`quiz-outcome-tag tag-${h.status}`}>
-                            {h.status === 'answered'
-                              ? 'SOLVED'
-                              : h.status === 'expired'
-                                ? 'EXPIRED (24H)'
-                                : 'CANCELLED'}
-                          </span>
-                          <span className="muted tiny">
-                            Host: {h.asker_name} &bull; {h.prize_cxp.toLocaleString()} CXP
-                          </span>
-                        </div>
-                        <p className="quiz-history-q">{h.question_text}</p>
-                        <div className="quiz-revealed-row">
-                          <CyberIcon name="key" size={13} />
-                          <span className="muted tiny">Answer(s):</span>
-                          <div className="quiz-pill-wrap">
-                            {h.revealed_answers.map((a) => (
-                              <span key={a} className="quiz-ans-pill">
-                                {a}
+                  <details className="cyber-disclosure">
+                    <summary className="cyber-disclosure-summary">
+                      <span>
+                        Recent Questions &amp; Revealed Answers (
+                        {data.recent_history.length})
+                      </span>
+                    </summary>
+                    <div className="cyber-disclosure-body">
+                      <div className="quiz-history-list">
+                        {data.recent_history.slice(0, 6).map((h) => (
+                          <div
+                            key={h.id}
+                            className={`quiz-history-item status-${h.status}`}
+                          >
+                            <div className="quiz-history-top">
+                              <span className={`quiz-outcome-tag tag-${h.status}`}>
+                                {h.status === 'answered'
+                                  ? 'SOLVED'
+                                  : h.status === 'expired'
+                                    ? 'EXPIRED (24H)'
+                                    : 'CANCELLED'}
                               </span>
-                            ))}
+                              <span className="muted tiny">
+                                Host: {h.asker_name} &bull;{' '}
+                                {h.prize_cxp.toLocaleString()} CXP
+                              </span>
+                            </div>
+                            <p className="quiz-history-q">{h.question_text}</p>
+                            <div className="quiz-revealed-row">
+                              <CyberIcon name="key" size={13} />
+                              <span className="muted tiny">Answer(s):</span>
+                              <div className="quiz-pill-wrap">
+                                {h.revealed_answers.map((a) => (
+                                  <span key={a} className="quiz-ans-pill">
+                                    {a}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                            {h.status === 'answered' && h.winner_name && (
+                              <div className="quiz-winner-line">
+                                <CyberIcon name="trophy" size={13} />
+                                <span>
+                                  Won by <strong>{h.winner_name}</strong> (+
+                                  {h.prize_cxp.toLocaleString()} CXP)
+                                </span>
+                              </div>
+                            )}
                           </div>
-                        </div>
-                        {h.status === 'answered' && h.winner_name && (
-                          <div className="quiz-winner-line">
-                            <CyberIcon name="trophy" size={13} />
-                            <span>
-                              Won by <strong>{h.winner_name}</strong> (+
-                              {h.prize_cxp.toLocaleString()} CXP across {h.guess_count}{' '}
-                              guesses)
-                            </span>
-                          </div>
-                        )}
+                        ))}
                       </div>
-                    ))}
-                  </div>
+                    </div>
+                  </details>
                 </section>
               )}
             </div>
@@ -895,114 +845,65 @@ export function QuizShowView({
                 )}
               </section>
 
-              {/* Complete Recent Archive with Revealed Answers */}
-              <section className="panel">
-                <div className="icon-heading" style={{ marginBottom: 8 }}>
-                  <CyberIcon name="history" size={16} />
-                  <strong>Stage Archive &amp; Revealed Answers</strong>
-                </div>
-                {!data || data.recent_history.length === 0 ? (
-                  <p className="muted small">No closed questions yet.</p>
-                ) : (
-                  <div className="quiz-history-list">
-                    {data.recent_history.map((h) => (
-                      <div key={h.id} className={`quiz-history-item status-${h.status}`}>
-                        <div className="quiz-history-top">
-                          <span className={`quiz-outcome-tag tag-${h.status}`}>
-                            {h.status === 'answered'
-                              ? 'SOLVED'
-                              : h.status === 'expired'
-                                ? 'EXPIRED (24H)'
-                                : 'CANCELLED'}
-                          </span>
-                          <span className="muted tiny">
-                            #{h.id} &bull; Host: {h.asker_name} &bull;{' '}
-                            {h.prize_cxp.toLocaleString()} CXP
-                          </span>
-                        </div>
-                        <p className="quiz-history-q">{h.question_text}</p>
-                        <div className="quiz-revealed-row">
-                          <CyberIcon name="key" size={13} />
-                          <span className="muted tiny">Revealed Answer(s):</span>
-                          <div className="quiz-pill-wrap">
-                            {h.revealed_answers.map((a) => (
-                              <span key={a} className="quiz-ans-pill">
-                                {a}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                        {h.status === 'answered' && h.winner_name && (
-                          <div className="quiz-winner-line">
-                            <CyberIcon name="trophy" size={13} />
-                            <span>
-                              Winner: <strong>{h.winner_name}</strong> (+
-                              {h.prize_cxp.toLocaleString()} CXP)
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-            </div>
-          )}
-
-          {/* ==================== TAB 4: QUIZ MASTERS ==================== */}
-          {tab === 'ranks' && (
-            <section className="panel cyber-bracket-card">
-              <div className="icon-heading" style={{ marginBottom: 10 }}>
-                <CyberIcon name="trophy" size={18} />
-                <strong>Quiz Show Hall of Fame</strong>
-              </div>
-              {!data || data.leaderboard.length === 0 ? (
-                <p className="muted small">
-                  No Quiz Show winners recorded yet — solve or host a question to claim #1!
-                </p>
-              ) : (
-                <div className="leaderboard-list">
-                  {data.leaderboard.map((row) => (
-                    <div key={row.user_id} className="lb-row">
-                      <div className="lb-rank">
-                        {row.rank === 1 ? (
-                          <CyberIcon name="rank-1" size={22} />
-                        ) : row.rank === 2 ? (
-                          <CyberIcon name="rank-2" size={22} />
-                        ) : row.rank === 3 ? (
-                          <CyberIcon name="rank-3" size={22} />
-                        ) : (
-                          <span>#{row.rank}</span>
-                        )}
-                      </div>
-                      <div className="lb-info">
-                        {onOpenProfile ? (
-                          <button
-                            type="button"
-                            className="inline-profile-link lb-name"
-                            onClick={() => onOpenProfile(row.user_id)}
+              {/* Complete Recent Archive with Revealed Answers (Progressive Disclosure) */}
+              {data && data.recent_history.length > 0 && (
+                <section className="panel">
+                  <details className="cyber-disclosure">
+                    <summary className="cyber-disclosure-summary">
+                      <span>
+                        Past Stage Archive &amp; Revealed Answers (
+                        {data.recent_history.length})
+                      </span>
+                    </summary>
+                    <div className="cyber-disclosure-body">
+                      <div className="quiz-history-list">
+                        {data.recent_history.map((h) => (
+                          <div
+                            key={h.id}
+                            className={`quiz-history-item status-${h.status}`}
                           >
-                            {row.display_name}
-                          </button>
-                        ) : (
-                          <div className="lb-name">{row.display_name}</div>
-                        )}
-                        <div className="lb-sub">
-                          {row.questions_won} solved &bull; {row.questions_hosted} hosted
-                          {row.fees_collected_cxp > 0
-                            ? ` • +${row.fees_collected_cxp.toLocaleString()} CXP fees`
-                            : ''}
-                        </div>
-                      </div>
-                      <div className="lb-metric">
-                        <strong>+{row.prize_cxp_won.toLocaleString()}</strong>
-                        <span className="tiny muted">CXP won</span>
+                            <div className="quiz-history-top">
+                              <span className={`quiz-outcome-tag tag-${h.status}`}>
+                                {h.status === 'answered'
+                                  ? 'SOLVED'
+                                  : h.status === 'expired'
+                                    ? 'EXPIRED (24H)'
+                                    : 'CANCELLED'}
+                              </span>
+                              <span className="muted tiny">
+                                #{h.id} &bull; Host: {h.asker_name} &bull;{' '}
+                                {h.prize_cxp.toLocaleString()} CXP
+                              </span>
+                            </div>
+                            <p className="quiz-history-q">{h.question_text}</p>
+                            <div className="quiz-revealed-row">
+                              <CyberIcon name="key" size={13} />
+                              <span className="muted tiny">Revealed Answer(s):</span>
+                              <div className="quiz-pill-wrap">
+                                {h.revealed_answers.map((a) => (
+                                  <span key={a} className="quiz-ans-pill">
+                                    {a}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                            {h.status === 'answered' && h.winner_name && (
+                              <div className="quiz-winner-line">
+                                <CyberIcon name="trophy" size={13} />
+                                <span>
+                                  Winner: <strong>{h.winner_name}</strong> (+
+                                  {h.prize_cxp.toLocaleString()} CXP)
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        ))}
                       </div>
                     </div>
-                  ))}
-                </div>
+                  </details>
+                </section>
               )}
-            </section>
+            </div>
           )}
         </>
       )}

@@ -9,7 +9,7 @@ import type {
 } from '../types'
 import { CyberIcon, CyberTokenIcon } from './CyberIcon'
 
-export type StealSubTab = 'heist' | 'upgrades' | 'defenses' | 'ranks'
+export type StealSubTab = 'heist' | 'defenses' | 'upgrades'
 
 interface StealMenuViewProps {
   activePage: StealSubTab
@@ -17,7 +17,6 @@ interface StealMenuViewProps {
   initialTargetUserId?: number | null
   onClearInitialTarget?: () => void
   onLiveCxpChange: (newCxp: number) => void
-  onOpenProfile?: (userId: number) => void
   onShowToast: (msg: string) => void
 }
 
@@ -37,7 +36,6 @@ export function StealMenuView({
   initialTargetUserId = null,
   onClearInitialTarget,
   onLiveCxpChange,
-  onOpenProfile,
   onShowToast,
 }: StealMenuViewProps) {
   const targetSearchId = useId()
@@ -139,7 +137,7 @@ export function StealMenuView({
     )
   }
 
-  const { state, catalog, leaderboard, recent_events } = boot
+  const { state, catalog, recent_events } = boot
   const targetFee = catalog.target_fee_cxp || 50
   const selectedTarget =
     boot.targets.find((t) => t.user_id === selectedTargetId) ?? null
@@ -252,33 +250,11 @@ export function StealMenuView({
 
   return (
     <div className="tab-panel-inner cyber-view-enter">
-      {/* Cyberpunk Heist Vault Banner */}
-      <div className="cyber-hero-card">
-        <img
-          src="/assets/banner-steal-vault.webp"
-          alt="Cyber Heist Vault"
-          className="cyber-hero-img"
-          decoding="async"
-        />
-        <div className="cyber-hero-overlay">
-          <div className="cyber-hero-title-row">
-            <CyberIcon name="steal" size={46} className="cyber-hero-emblem" />
-            <div>
-              <div className="cyber-kicker">HEIST SYNDICATE &amp; COUNTER-DEFENSES</div>
-              <h2 className="cyber-hero-title">Steal &amp; Vault Traps</h2>
-              <p className="cyber-hero-sub">
-                Upgrade heist haul up to 200 CXP, snipe specific marks, or arm Uno-Reverse Traps.
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Persistent Top Heist Status & Active Defenses Strip */}
+      {/* Compact Heist & Vault Defense Status Strip */}
       <section className="panel-card steal-status-hero cyber-bracket-card">
         <div className="economy-pulse-grid">
           <div className="pulse-tile">
-            <span className="pulse-lbl">Heist Roll</span>
+            <span className="pulse-lbl">Heist Range</span>
             <strong>
               {state.min_steal}&ndash;{state.max_steal} CXP
             </strong>
@@ -288,52 +264,25 @@ export function StealMenuView({
             <strong className={liveCooldownSec > 0 ? 'neg-txt' : 'pos-txt'}>
               {liveCooldownSec > 0
                 ? formatDuration(liveCooldownSec)
-                : `READY (${state.cooldown_minutes}m)`}
+                : `Ready (${state.cooldown_minutes}m)`}
             </strong>
           </div>
           <div className="pulse-tile">
             <span className="pulse-lbl">Armed Defenses</span>
             <strong className="icon-inline-row" style={{ justifyContent: 'center' }}>
-              <CyberIcon name="reversal-trap" size={16} />
+              <CyberIcon name="reversal-trap" size={15} />
               <span>{state.traps}</span>
               <span>&bull;</span>
-              <CyberIcon name="aegis-shield" size={16} />
+              <CyberIcon name="aegis-shield" size={15} />
               <span>{state.single_shields}</span>
+              {liveHalfShieldSec > 0 && (
+                <>
+                  <span>&bull;</span>
+                  <CyberIcon name="dampener-field" size={15} />
+                </>
+              )}
             </strong>
           </div>
-        </div>
-
-        <div className="steal-defense-pills-row">
-          <span className={`defense-chip icon-inline-row ${state.traps > 0 ? 'armed-trap' : ''}`}>
-            <CyberIcon name="reversal-trap" size={15} />
-            <span>
-              {state.traps} Reversal {state.traps === 1 ? 'Trap' : 'Traps'}
-            </span>
-          </span>
-          <span
-            className={`defense-chip icon-inline-row ${
-              state.single_shields > 0 ? 'armed-shield' : ''
-            }`}
-          >
-            <CyberIcon name="aegis-shield" size={15} />
-            <span>
-              {state.single_shields} Single-Use{' '}
-              {state.single_shields === 1 ? 'Shield' : 'Shields'}
-            </span>
-          </span>
-          <span
-            className={`defense-chip icon-inline-row ${
-              liveHalfShieldSec > 0 ? 'armed-dampener' : ''
-            }`}
-          >
-            <CyberIcon name="dampener-field" size={15} />
-            <span>
-              50% Dampener:{' '}
-              {liveHalfShieldSec > 0
-                ? `${formatDuration(liveHalfShieldSec)} left`
-                : 'Inactive'}
-            </span>
-          </span>
         </div>
       </section>
 
@@ -536,26 +485,25 @@ export function StealMenuView({
               )}
             </section>
 
-            {/* Recent Heist Wire */}
-            <section className="panel-card">
-              <h3 className="sub-heading icon-inline-row">
-                <CyberIcon name="broadcast" size={16} />
-                <span>Recent City Heist Wire</span>
-              </h3>
-              {recent_events.length === 0 ? (
-                <p className="empty-hint">
-                  No Mini App heists logged yet — pull the first job above!
-                </p>
-              ) : (
-                <div className="activity-feed-list">
-                  {recent_events.map((ev) => (
-                    <div key={ev.id} className="activity-feed-item">
-                      <span>{ev.summary}</span>
+            {/* Recent Heist Wire (Progressive Disclosure) */}
+            {recent_events.length > 0 && (
+              <section className="panel-card">
+                <details className="cyber-disclosure">
+                  <summary className="cyber-disclosure-summary">
+                    <span>Recent Heist Log ({recent_events.length})</span>
+                  </summary>
+                  <div className="cyber-disclosure-body">
+                    <div className="activity-feed-list">
+                      {recent_events.map((ev) => (
+                        <div key={ev.id} className="activity-feed-item">
+                          <span>{ev.summary}</span>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              )}
-            </section>
+                  </div>
+                </details>
+              </section>
+            )}
           </div>
         )}
       </div>
@@ -762,90 +710,6 @@ export function StealMenuView({
                   )
                 })}
               </div>
-            </section>
-          </div>
-        )}
-      </div>
-
-      {/* ================= PAGE 4: MASTER THIEVES & TRAP-MASTERS ================= */}
-      <div
-        role="tabpanel"
-        aria-labelledby="steal-tab-ranks"
-        hidden={activePage !== 'ranks'}
-      >
-        {activePage === 'ranks' && (
-          <div className="tab-panel-inner">
-            <section className="panel-card cyber-bracket-card">
-              <h2 className="section-heading icon-inline-row">
-                <CyberIcon name="trophy" size={20} />
-                <span>Master Thieves &amp; Trap-Masters</span>
-              </h2>
-              <p className="muted-copy">
-                Your Stats: <strong>{state.steals_succeeded}</strong> Steals (+
-                <strong>{state.total_stolen_cxp.toLocaleString()}</strong> CXP) •{' '}
-                <strong>{state.traps_triggered}</strong> Traps Sprung (+
-                <strong>{state.trap_reversed_cxp.toLocaleString()}</strong> CXP) •{' '}
-                <strong>{state.shields_triggered}</strong> Full Blocks
-              </p>
-
-              {leaderboard.length === 0 ? (
-                <p className="empty-hint">
-                  Execute a heist or arm a trap to claim #1 on the board!
-                </p>
-              ) : (
-                <div className="leaderboard-list">
-                  {leaderboard.map((row) => (
-                    <div
-                      key={row.user_id}
-                      className={`lb-row ${row.user_id === myUserId ? 'lb-me' : ''}`}
-                    >
-                      <span className="lb-rank">
-                        {row.rank === 1 ? (
-                          <CyberIcon name="rank-1" size={22} />
-                        ) : row.rank === 2 ? (
-                          <CyberIcon name="rank-2" size={22} />
-                        ) : row.rank === 3 ? (
-                          <CyberIcon name="rank-3" size={22} />
-                        ) : (
-                          `#${row.rank}`
-                        )}
-                      </span>
-                      <div className="cxp-lb-identity">
-                        <div className="lb-name">
-                          {onOpenProfile ? (
-                            <button
-                              type="button"
-                              className="inline-profile-link-btn"
-                              onClick={() => onOpenProfile(row.user_id)}
-                            >
-                              {row.display_name}
-                            </button>
-                          ) : (
-                            row.display_name
-                          )}{' '}
-                          <span className="muted-tag">
-                            {row.min_steal}&ndash;{row.max_steal} / {row.cooldown_minutes}m
-                          </span>
-                        </div>
-                        <div className="lb-sub">
-                          {row.steals_succeeded} steals &bull; {row.traps_triggered}{' '}
-                          traps (+{row.trap_reversed_cxp.toLocaleString()}) &bull;{' '}
-                          {row.shields_triggered} blocks
-                        </div>
-                      </div>
-                      <div className="lb-record">
-                        <strong className="pos-txt">
-                          +
-                          {(
-                            row.total_stolen_cxp + row.trap_reversed_cxp
-                          ).toLocaleString()}{' '}
-                          CXP
-                        </strong>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
             </section>
           </div>
         )}

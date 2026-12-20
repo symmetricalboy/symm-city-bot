@@ -15,11 +15,10 @@ import type {
 import { CyberIcon, CyberTokenIcon } from './CyberIcon'
 import { SlotSymbolIcon } from './SlotSymbolIcon'
 
-export type SlotsSubTab = 'play' | 'upgrades' | 'shop' | 'ranks'
+export type SlotsSubTab = 'play' | 'upgrades' | 'shop'
 
 interface SlotsGameViewProps {
   activePage: SlotsSubTab
-  myUserId: number
   onLiveCxpChange: (newCxp: number) => void
   onNavigateSubTab: (tab: SlotsSubTab) => void
   onShowToast: (msg: string) => void
@@ -262,7 +261,6 @@ function playVaultSmashSound(isMega: boolean) {
 
 export function SlotsGameView({
   activePage,
-  myUserId,
   onLiveCxpChange,
   onNavigateSubTab,
   onShowToast,
@@ -976,7 +974,7 @@ export function SlotsGameView({
     )
   }
 
-  const { state, catalog, leaderboard } = boot
+  const { state, catalog } = boot
   const activeSkin =
     skinMap.get(state.equipped_skin) ?? catalog.skins[0]
 
@@ -1797,6 +1795,51 @@ export function SlotsGameView({
                 })}
               </div>
             </section>
+
+            {/* Progressive Disclosure: Slot Bonus Milestones */}
+            <section className="panel-card">
+              <details className="cyber-disclosure">
+                <summary className="cyber-disclosure-summary">
+                  <span>
+                    Slot Bonus Milestones ({state.claimed_milestones.length}/
+                    {catalog.milestones.length} Unlocked)
+                  </span>
+                </summary>
+                <div className="cyber-disclosure-body">
+                  <div className="milestones-grid">
+                    {catalog.milestones.map((ms) => {
+                      const unlocked = state.claimed_milestones.includes(ms.key)
+                      return (
+                        <div
+                          key={ms.key}
+                          className={`milestone-tile ${unlocked ? 'unlocked' : ''}`}
+                        >
+                          <span className="ms-icon" aria-hidden="true">
+                            {unlocked ? (
+                              <CyberTokenIcon
+                                token={ms.icon}
+                                fallback="medal"
+                                size={20}
+                              />
+                            ) : (
+                              <CyberIcon name="lock" size={18} />
+                            )}
+                          </span>
+                          <div className="ms-body">
+                            <strong>{ms.name}</strong>
+                            <span className="tiny-hint">{ms.desc}</span>
+                          </div>
+                          <span className="ms-reward">
+                            +{ms.reward_cxp} CXP
+                            <br />+{ms.reward_spins} Spins
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              </details>
+            </section>
           </div>
         )}
       </div>
@@ -1905,185 +1948,68 @@ export function SlotsGameView({
               </div>
             </section>
 
-            {/* Decorative Slot Cabinet Skins */}
+            {/* Decorative Slot Cabinet Skins (Progressive Disclosure) */}
             <section className="panel-card cyber-bracket-card">
-              <span className="pill-badge">Purely Cosmetic Cabinet Trim</span>
-              <h3 className="sub-heading icon-inline-row">
-                <CyberIcon name="palette" size={18} />
-                <span>Arcade Cabinet Skins</span>
-              </h3>
-              <div className="cosmetic-grid">
-                {catalog.skins.map((sk) => {
-                  const owned = state.unlocked_skins.includes(sk.key)
-                  const equipped = state.equipped_skin === sk.key
-                  const canAfford = state.cxp >= sk.cost
-                  return (
-                    <article
-                      key={sk.key}
-                      className={`cosmetic-item-card ${
-                        equipped ? 'is-equipped' : ''
-                      }`}
-                    >
-                      <div className="cosmetic-preview-row">
-                        <span
-                          className="mini-button-swatch"
-                          style={{
-                            background: sk.frame_grad,
-                            boxShadow: `0 0 12px ${sk.glow_color}`,
-                          }}
-                          aria-hidden="true"
-                        />
-                        <div className="cosmetic-meta">
-                          <strong>{sk.name}</strong>
-                          <span className="tiny-hint">{sk.tagline}</span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className={
-                          equipped
-                            ? 'btn-secondary btn-compact'
-                            : 'btn-primary btn-compact'
-                        }
-                        disabled={
-                          busyShop || equipped || (!owned && !canAfford)
-                        }
-                        onClick={() => void handleEquipSkin(sk.key)}
-                      >
-                        {equipped
-                          ? 'Equipped'
-                          : owned
-                            ? 'Equip'
-                            : canAfford
-                              ? `Unlock (${sk.cost.toLocaleString()} CXP)`
-                              : `Need ${sk.cost.toLocaleString()} CXP`}
-                      </button>
-                    </article>
-                  )
-                })}
-              </div>
-            </section>
-          </div>
-        )}
-      </div>
-
-      {/* ================= PAGE 4: MILESTONES & HIGH-ROLLERS LEADERBOARD ================= */}
-      <div
-        role="tabpanel"
-        aria-labelledby="slots-tab-ranks"
-        hidden={activePage !== 'ranks'}
-      >
-        {activePage === 'ranks' && (
-          <div className="tab-panel-inner">
-            <section className="panel-card cyber-bracket-card">
-              <h2 className="section-heading icon-inline-row">
-                <CyberIcon name="medal" size={20} />
-                <span>Slot Milestones</span>
-              </h2>
-              <p className="muted-copy">
-                Spins Spent:{' '}
-                <strong>{state.total_spins_spent.toLocaleString()}</strong> •
-                Best Hit:{' '}
-                <strong>{state.biggest_win_cxp.toLocaleString()} CXP</strong> •
-                Vault Raids: <strong>{state.total_raids}</strong> • 777s:{' '}
-                <strong>{state.total_jackpots}</strong>
-              </p>
-
-              <div className="milestones-grid">
-                {catalog.milestones.map((ms) => {
-                  const unlocked = state.claimed_milestones.includes(ms.key)
-                  return (
-                    <div
-                      key={ms.key}
-                      className={`milestone-tile ${unlocked ? 'unlocked' : ''}`}
-                    >
-                      <span className="ms-icon" aria-hidden="true">
-                        {unlocked ? (
-                          <CyberTokenIcon token={ms.icon} fallback="medal" size={20} />
-                        ) : (
-                          <CyberIcon name="lock" size={18} />
-                        )}
-                      </span>
-                      <div className="ms-body">
-                        <strong>{ms.name}</strong>
-                        <span className="tiny-hint">{ms.desc}</span>
-                      </div>
-                      <span className="ms-reward">
-                        +{ms.reward_cxp} CXP
-                        <br />+{ms.reward_spins} Spins
-                      </span>
-                    </div>
-                  )
-                })}
-              </div>
-            </section>
-
-            <section className="panel-card">
-              <h3 className="sub-heading icon-inline-row">
-                <CyberIcon name="trophy" size={18} />
-                <span>Symm Slots High Rollers</span>
-              </h3>
-              {leaderboard.length === 0 ? (
-                <p className="empty-hint">
-                  Pull the lever to become symm.city&apos;s first ranked High
-                  Roller!
-                </p>
-              ) : (
-                <div className="leaderboard-list">
-                  {leaderboard.map((row) => {
-                    const sk = skinMap.get(row.equipped_skin)
-                    return (
-                      <div
-                        key={row.user_id}
-                        className={`lb-row ${
-                          Number(row.user_id) === Number(myUserId)
-                            ? 'lb-me'
-                            : ''
-                        }`}
-                      >
-                        <span className="lb-rank">
-                          {row.rank === 1 ? (
-                            <CyberIcon name="rank-1" size={22} />
-                          ) : row.rank === 2 ? (
-                            <CyberIcon name="rank-2" size={22} />
-                          ) : row.rank === 3 ? (
-                            <CyberIcon name="rank-3" size={22} />
-                          ) : (
-                            `#${row.rank}`
-                          )}
-                        </span>
-                        <div className="lb-user clicker-lb-user">
-                          <span
-                            className="lb-colorway-dot"
-                            style={{
-                              background:
-                                sk?.frame_grad ??
-                                'linear-gradient(145deg, #fbbf24, #b45309)',
-                            }}
-                            aria-hidden="true"
-                          />
-                          <div>
-                            <div className="lb-name">{row.display_name}</div>
-                            <div className="lb-sub">
-                              {row.total_spins_spent.toLocaleString()} spins &bull; Best{' '}
-                              {row.biggest_win_cxp.toLocaleString()}
-                              {row.total_jackpots > 0
-                                ? ` • ${row.total_jackpots}x 777`
-                                : ''}
+              <details className="cyber-disclosure">
+                <summary className="cyber-disclosure-summary">
+                  <span>
+                    Customize Arcade Cabinet Skin ({state.unlocked_skins.length}/
+                    {catalog.skins.length} Owned)
+                  </span>
+                </summary>
+                <div className="cyber-disclosure-body">
+                  <div className="cosmetic-grid">
+                    {catalog.skins.map((sk) => {
+                      const owned = state.unlocked_skins.includes(sk.key)
+                      const equipped = state.equipped_skin === sk.key
+                      const canAfford = state.cxp >= sk.cost
+                      return (
+                        <article
+                          key={sk.key}
+                          className={`cosmetic-item-card ${
+                            equipped ? 'is-equipped' : ''
+                          }`}
+                        >
+                          <div className="cosmetic-preview-row">
+                            <span
+                              className="mini-button-swatch"
+                              style={{
+                                background: sk.frame_grad,
+                                boxShadow: `0 0 12px ${sk.glow_color}`,
+                              }}
+                              aria-hidden="true"
+                            />
+                            <div className="cosmetic-meta">
+                              <strong>{sk.name}</strong>
+                              <span className="tiny-hint">{sk.tagline}</span>
                             </div>
                           </div>
-                        </div>
-                        <div className="lb-record">
-                          <strong>
-                            +{row.total_won_cxp.toLocaleString()} CXP
-                          </strong>
-                          <span>{row.total_raids} raids</span>
-                        </div>
-                      </div>
-                    )
-                  })}
+                          <button
+                            type="button"
+                            className={
+                              equipped
+                                ? 'btn-secondary btn-compact'
+                                : 'btn-primary btn-compact'
+                            }
+                            disabled={
+                              busyShop || equipped || (!owned && !canAfford)
+                            }
+                            onClick={() => void handleEquipSkin(sk.key)}
+                          >
+                            {equipped
+                              ? 'Equipped'
+                              : owned
+                                ? 'Equip'
+                                : canAfford
+                                  ? `Unlock (${sk.cost.toLocaleString()} CXP)`
+                                  : `Need ${sk.cost.toLocaleString()} CXP`}
+                          </button>
+                        </article>
+                      )
+                    })}
+                  </div>
                 </div>
-              )}
+              </details>
             </section>
           </div>
         )}

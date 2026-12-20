@@ -5,12 +5,11 @@ import type {
   CurioCatalogItem,
   CurioColorVariant,
   GiftShopBootstrapPayload,
-  OwnedCurioItem,
 } from '../types'
 import { CurioArtIcon } from './CurioArtIcon'
 import { CyberIcon } from './CyberIcon'
 
-export type GiftShopSubTab = 'shop' | 'shelf' | 'feed'
+export type GiftShopSubTab = 'shop' | 'feed'
 
 interface GiftShopViewProps {
   activePage: GiftShopSubTab
@@ -19,6 +18,7 @@ interface GiftShopViewProps {
   onClearInitialRecipient?: () => void
   onLiveCxpChange: (newCxp: number) => void
   onOpenProfile?: (userId: number) => void
+  onOpenMyInventory?: () => void
   onShowToast: (msg: string) => void
 }
 
@@ -29,11 +29,11 @@ export function GiftShopView({
   onClearInitialRecipient,
   onLiveCxpChange,
   onOpenProfile,
+  onOpenMyInventory,
   onShowToast,
 }: GiftShopViewProps) {
   const searchInputId = useId()
   const giftNoteInputId = useId()
-  const regiftNoteInputId = useId()
 
   const [boot, setBoot] = useState<GiftShopBootstrapPayload | null>(null)
   const [loading, setLoading] = useState(true)
@@ -54,11 +54,6 @@ export function GiftShopView({
   const [memberQuery, setMemberQuery] = useState('')
   const [giftNote, setGiftNote] = useState('')
   const buyDialogRef = useRef<HTMLDialogElement | null>(null)
-
-  // Re-Gift Owned Curio Modal (<dialog>)
-  const [regiftTargetCurio, setRegiftTargetCurio] =
-    useState<OwnedCurioItem | null>(null)
-  const regiftDialogRef = useRef<HTMLDialogElement | null>(null)
 
   const loadShop = useCallback(
     async (silent = false) => {
@@ -100,16 +95,6 @@ export function GiftShopView({
       dlg.close()
     }
   }, [selectedCurio])
-
-  useEffect(() => {
-    const dlg = regiftDialogRef.current
-    if (!dlg) return
-    if (regiftTargetCurio) {
-      if (!dlg.open) dlg.showModal()
-    } else if (dlg.open) {
-      dlg.close()
-    }
-  }, [regiftTargetCurio])
 
   const colorMap = useMemo(() => {
     const m = new Map<string, CurioColorVariant>()
@@ -236,42 +221,6 @@ export function GiftShopView({
     }
   }
 
-  const handleConfirmRegift = async () => {
-    if (!regiftTargetCurio || !recipientId || busy) {
-      triggerHaptic('warning')
-      onShowToast('Select a recipient member first!')
-      return
-    }
-    try {
-      setBusy(true)
-      const res = await socialApi.regiftCurio({
-        curioInstanceId: regiftTargetCurio.instance_id,
-        recipientUserId: recipientId,
-        giftMessage: giftNote.trim() || null,
-      })
-      triggerHaptic('heavy')
-      setBoot((prev) =>
-        prev
-          ? {
-              ...prev,
-              my_curios: res.my_curios,
-              recent_gifts: res.recent_gifts,
-            }
-          : prev,
-      )
-      onShowToast(
-        `Gifted your ${regiftTargetCurio.color_label} ${regiftTargetCurio.name} to ${res.recipient_name}!`,
-      )
-      setRegiftTargetCurio(null)
-      setGiftNote('')
-    } catch (e) {
-      triggerHaptic('error')
-      onShowToast(e instanceof Error ? e.message : 'Re-gift failed.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   return (
     <div className="tab-panel-inner">
       {/* ================= PAGE 1: 64-OBJECT CURIO BOUTIQUE ================= */}
@@ -282,34 +231,27 @@ export function GiftShopView({
       >
         {activePage === 'shop' && (
           <div className="tab-panel-inner cyber-view-enter">
-            <div className="cyber-hero-card">
-              <img
-                src="/assets/banner-curio-shop.webp"
-                alt="symm.city Curio Gift Shop"
-                className="cyber-hero-img"
-                decoding="async"
-              />
-              <div className="cyber-hero-overlay">
-                <div className="cyber-hero-title-row">
-                  <CyberIcon name="shop" size={46} className="cyber-hero-emblem" />
-                  <div>
-                    <div className="cyber-kicker">64 CURIOS &times; 8 NEON GLAZES</div>
-                    <h2 className="cyber-hero-title">symm.city Gift Shop</h2>
-                    <p className="cyber-hero-sub">
-                      Send custom neon curios to fellow citizens or display them in your Cabinet.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
             <section className="panel-card cyber-bracket-card">
               <div className="row-between">
-                <span className="pill-badge">512 Collectible Combinations</span>
-                <span className="hud-chip icon-inline-row">
-                  <CyberIcon name="diamond" size={13} />
-                  <span>{ownedCountByKey.size}/64 Owned</span>
-                </span>
+                <h2 className="section-heading icon-inline-row">
+                  <CyberIcon name="shop" size={22} />
+                  <span>Curio Boutique</span>
+                </h2>
+                {onOpenMyInventory ? (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-xs btn-with-icon"
+                    onClick={onOpenMyInventory}
+                  >
+                    <CyberIcon name="diamond" size={13} />
+                    <span>My Inventory ({ownedCountByKey.size}/64)</span>
+                  </button>
+                ) : (
+                  <span className="hud-chip icon-inline-row">
+                    <CyberIcon name="diamond" size={13} />
+                    <span>{ownedCountByKey.size}/64 Owned</span>
+                  </span>
+                )}
               </div>
 
               {chosenMember && (
@@ -330,38 +272,18 @@ export function GiftShopView({
                 </div>
               )}
 
-              {/* Live Global Color Variant Preview Bar */}
-              <div className="control-group-block">
-                <span className="control-group-label">
-                  Preview Colorway:{' '}
-                  <strong style={{ color: activePreviewColor.hex }}>
-                    {activePreviewColor.label}
-                  </strong>
-                </span>
-                <div className="color-swatch-row">
-                  {boot.catalog.colors.map((cv) => (
-                    <button
-                      key={cv.key}
-                      type="button"
-                      className={`curio-color-dot-btn ${
-                        previewColorKey === cv.key ? 'is-active' : ''
-                      }`}
-                      style={{
-                        background: `linear-gradient(135deg, ${cv.hex}, ${cv.secondary})`,
-                        boxShadow:
-                          previewColorKey === cv.key
-                            ? `0 0 0 2px #fff, 0 0 12px ${cv.glow}`
-                            : undefined,
-                      }}
-                      title={cv.label}
-                      aria-label={`Preview ${cv.label}`}
-                      onClick={() => {
-                        triggerHaptic('select')
-                        setPreviewColorKey(cv.key)
-                      }}
-                    />
-                  ))}
-                </div>
+              <div className="lb-search-row">
+                <label htmlFor={searchInputId} className="visually-hidden">
+                  Search 64 curios
+                </label>
+                <input
+                  id={searchInputId}
+                  type="search"
+                  className="text-search-input"
+                  placeholder="Search 64 curios..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
               </div>
 
               {/* Price Tier Filter */}
@@ -394,19 +316,40 @@ export function GiftShopView({
                 ))}
               </div>
 
-              <div className="lb-search-row">
-                <label htmlFor={searchInputId} className="visually-hidden">
-                  Search 64 curios
-                </label>
-                <input
-                  id={searchInputId}
-                  type="search"
-                  className="text-search-input"
-                  placeholder="Search curios (beagle, synth, butterfly, E8...)"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-              </div>
+              {/* Progressive Disclosure: Global Colorway Glaze Preview */}
+              <details className="cyber-disclosure">
+                <summary className="cyber-disclosure-summary">
+                  <span>
+                    Preview Glaze Colorway ({activePreviewColor.label})
+                  </span>
+                </summary>
+                <div className="cyber-disclosure-body">
+                  <div className="color-swatch-row">
+                    {boot.catalog.colors.map((cv) => (
+                      <button
+                        key={cv.key}
+                        type="button"
+                        className={`curio-color-dot-btn ${
+                          previewColorKey === cv.key ? 'is-active' : ''
+                        }`}
+                        style={{
+                          background: `linear-gradient(135deg, ${cv.hex}, ${cv.secondary})`,
+                          boxShadow:
+                            previewColorKey === cv.key
+                              ? `0 0 0 2px #fff, 0 0 12px ${cv.glow}`
+                              : undefined,
+                        }}
+                        title={cv.label}
+                        aria-label={`Preview ${cv.label}`}
+                        onClick={() => {
+                          triggerHaptic('select')
+                          setPreviewColorKey(cv.key)
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </details>
 
               <div className="curio-shop-grid">
                 {filteredCurios.map((item) => {
@@ -458,85 +401,7 @@ export function GiftShopView({
         )}
       </div>
 
-      {/* ================= PAGE 2: MY CURIO CABINET & RE-GIFTING ================= */}
-      <div
-        role="tabpanel"
-        aria-labelledby="shop-tab-shelf"
-        hidden={activePage !== 'shelf'}
-      >
-        {activePage === 'shelf' && (
-          <div className="tab-panel-inner">
-            <section className="panel-card cyber-bracket-card">
-              <h2 className="section-heading icon-inline-row">
-                <CyberIcon name="shop" size={22} />
-                <span>My Curio Cabinet ({boot.my_curios.length})</span>
-              </h2>
-              <p className="muted-copy">
-                Unique Designs Collected: <strong>{ownedCountByKey.size}/64</strong> •
-                Tap any curio on your shelf to gift it to another member!
-              </p>
-
-              {boot.my_curios.length === 0 ? (
-                <p className="empty-hint">
-                  Your shelf is empty — browse the 64 curios in the Boutique tab to
-                  start collecting or gifting!
-                </p>
-              ) : (
-                <div className="curio-cabinet-list">
-                  {boot.my_curios.map((c) => (
-                    <article key={c.instance_id} className="curio-owned-row">
-                      <CurioArtIcon
-                        shapeId={c.shape_id}
-                        icon={c.icon}
-                        colorHex={c.color_hex}
-                        colorSecondary={c.color_secondary}
-                        colorGlow={c.color_glow}
-                        size="sm"
-                      />
-                      <div className="curio-owned-meta">
-                        <strong>
-                          {c.name}{' '}
-                          <span
-                            className="muted-tag"
-                            style={{ color: c.color_hex }}
-                          >
-                            • {c.color_label}
-                          </span>
-                        </strong>
-                        <span className="tiny-hint">
-                          {c.tier_label} ({c.price_cxp.toLocaleString()} CXP)
-                          {c.gifted_by_name
-                            ? ` • From ${c.gifted_by_name}`
-                            : ' • Self-Collected'}
-                        </span>
-                        {c.gift_message && (
-                          <div className="curio-gift-note-quote">
-                            “{c.gift_message}”
-                          </div>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        className="btn-secondary btn-xs btn-with-icon"
-                        onClick={() => {
-                          triggerHaptic('select')
-                          setGiftNote('')
-                          setRegiftTargetCurio(c)
-                        }}
-                      >
-                        <CyberIcon name="gift" size={13} />
-                        <span>Gift</span>
-                      </button>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </section>
-          </div>
-        )}
-      </div>
-
-      {/* ================= PAGE 3: LIVE COMMUNITY GIFT FEED ================= */}
+      {/* ================= PAGE 2: LIVE COMMUNITY GIFT FEED ================= */}
       <div
         role="tabpanel"
         aria-labelledby="shop-tab-feed"
@@ -769,90 +634,6 @@ export function GiftShopView({
                       ? `Send Gift to ${chosenMember.display_name} (${selectedCurio.price_cxp.toLocaleString()} CXP)`
                       : 'Select a Recipient Above'
                     : `Collect for ${selectedCurio.price_cxp.toLocaleString()} CXP`}
-              </span>
-            </button>
-          </div>
-        )}
-      </dialog>
-
-      {/* ================= NATIVE <dialog>: RE-GIFT OWNED CURIO ================= */}
-      <dialog
-        ref={regiftDialogRef}
-        className="triad-modal"
-        aria-labelledby="curio-regift-title"
-        onClose={() => setRegiftTargetCurio(null)}
-      >
-        {regiftTargetCurio && (
-          <div className="modal-inner slots-paytable-inner">
-            <div className="inspect-header-row">
-              <span className="pill-badge">0 CXP &bull; Re-Gift from Your Shelf</span>
-              <button
-                type="button"
-                className="modal-close-btn"
-                aria-label="Close re-gift dialog"
-                onClick={() => setRegiftTargetCurio(null)}
-              >
-                <CyberIcon name="close" size={16} />
-              </button>
-            </div>
-            <h1 id="curio-regift-title" className="modal-heading icon-inline-row">
-              <CyberIcon name="gift" size={20} />
-              <span>
-                Gift {regiftTargetCurio.color_label} {regiftTargetCurio.name}
-              </span>
-            </h1>
-
-            <div className="target-picker-panel">
-              <input
-                type="search"
-                className="text-search-input"
-                placeholder="Search recipient member..."
-                value={memberQuery}
-                onChange={(e) => setMemberQuery(e.target.value)}
-              />
-              <div className="target-member-scroll">
-                {giftableMembers.slice(0, 24).map((m) => (
-                  <button
-                    key={m.user_id}
-                    type="button"
-                    className={`target-member-row ${
-                      recipientId === m.user_id ? 'is-selected' : ''
-                    }`}
-                    onClick={() => {
-                      triggerHaptic('select')
-                      setRecipientId(m.user_id)
-                    }}
-                  >
-                    <strong>{m.display_name}</strong>
-                    <span className="muted-tag">Lvl {m.level}</span>
-                  </button>
-                ))}
-              </div>
-              <label htmlFor={regiftNoteInputId} className="control-group-label">
-                Optional Gift Note:
-              </label>
-              <input
-                id={regiftNoteInputId}
-                type="text"
-                maxLength={160}
-                className="text-search-input"
-                placeholder="Add a note..."
-                value={giftNote}
-                onChange={(e) => setGiftNote(e.target.value)}
-              />
-            </div>
-
-            <button
-              type="button"
-              className="btn-primary btn-wide btn-with-icon"
-              disabled={busy || !recipientId}
-              onClick={() => void handleConfirmRegift()}
-            >
-              <CyberIcon name="gift" size={16} />
-              <span>
-                {chosenMember
-                  ? `Send to ${chosenMember.display_name}`
-                  : 'Select a Recipient Above'}
               </span>
             </button>
           </div>

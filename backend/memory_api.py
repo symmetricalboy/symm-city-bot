@@ -279,68 +279,39 @@ async def explore_memories(
             for r in subj_rows
         ]
 
-        # 3. Citizen Memory Dossiers (`user_memory_profiles`)
-        dossier_rows = await conn.fetch(
+        # 3. Searchable Citizens Filter Directory (users with associated memories or profiles)
+        citizen_rows = await conn.fetch(
             """
             SELECT
-                ump.user_id,
-                COALESCE(NULLIF(u.display_name, ''), ump.canonical_name, 'Citizen') AS display_name,
-                ump.canonical_name,
+                u.user_id,
+                COALESCE(NULLIF(TRIM(u.display_name), ''), ump.canonical_name, 'Citizen') AS display_name,
                 COALESCE(u.username, ump.username) AS username,
-                ump.known_aliases,
-                ump.bio_summary,
-                ump.personality_and_style,
-                ump.interests,
-                ump.notable_facts,
-                ump.updated_at,
-                (
-                    SELECT COUNT(*)::int
-                    FROM memory_documents md
-                    WHERE md.subject_user_id = ump.user_id
-                ) AS memory_count
-            FROM user_memory_profiles ump
-            LEFT JOIN users u ON u.user_id = ump.user_id
-            WHERE (u.is_blacklisted IS NULL OR u.is_blacklisted = FALSE)
-            ORDER BY memory_count DESC, ump.updated_at DESC
+                ump.canonical_name,
+                COUNT(md.id)::int AS memory_count
+            FROM users u
+            LEFT JOIN channel_links cl ON u.user_id = cl.channel_id
+            LEFT JOIN user_memory_profiles ump ON ump.user_id = u.user_id
+            LEFT JOIN memory_documents md ON md.subject_user_id = u.user_id
+            WHERE cl.channel_id IS NULL
+              AND (u.is_blacklisted IS NULL OR u.is_blacklisted = FALSE)
+              AND u.user_id > 0
+              AND u.user_id NOT IN (777000, 136817688, 1087968824)
+            GROUP BY u.user_id, u.display_name, u.username, ump.canonical_name, ump.username, u.cxp
+            HAVING COUNT(md.id) > 0 OR ump.user_id IS NOT NULL OR COALESCE(u.cxp, 0) > 0
+            ORDER BY COUNT(md.id) DESC, COALESCE(u.cxp, 0) DESC, display_name ASC
+            LIMIT 150
             """
         )
-
-        dossiers_payload = []
-        q_lower = clean_q.lower()
-        for dr in dossier_rows:
-            interests_list = _parse_json_list(dr["interests"])
-            facts_list = _parse_json_list(dr["notable_facts"])
-            aliases_list = _parse_json_list(dr["known_aliases"])
-            bio = str(dr["bio_summary"] or "")
-            style = str(dr["personality_and_style"] or "")
-            disp = str(dr["display_name"] or dr["canonical_name"] or "Citizen")
-            uname = str(dr["username"] or "")
-
-            if q_lower:
-                haystack = " ".join(
-                    [disp, str(dr["canonical_name"] or ""), uname, bio, style]
-                    + interests_list
-                    + facts_list
-                    + aliases_list
-                ).lower()
-                if q_lower not in haystack and not all(
-                    tok in haystack for tok in KeywordIndexer.tokenize(clean_q)[:4]
-                ):
-                    continue
-
-            dossiers_payload.append(
+        citizens_payload = []
+        for cr in citizen_rows:
+            c_dn = str(cr["display_name"] or "").strip()
+            c_un = str(cr["username"] or "").strip().lstrip("@")
+            citizens_payload.append(
                 {
-                    "user_id": int(dr["user_id"]),
-                    "display_name": disp,
-                    "canonical_name": str(dr["canonical_name"] or disp),
-                    "username": uname or None,
-                    "known_aliases": aliases_list[:8],
-                    "bio_summary": bio,
-                    "personality_and_style": style,
-                    "interests": interests_list[:18],
-                    "notable_facts": facts_list[:12],
-                    "memory_count": int(dr["memory_count"] or 0),
-                    "updated_at": dr["updated_at"].isoformat() if dr["updated_at"] else None,
+                    "user_id": int(cr["user_id"]),
+                    "display_name": c_dn or (f"@{c_un}" if c_un else f"User {cr['user_id']}"),
+                    "username": c_un or None,
+                    "memory_count": int(cr["memory_count"] or 0),
                 }
             )
 
@@ -364,8 +335,35 @@ async def explore_memories(
             if int(subject_user_id) == 0:
                 where_clauses.append("UPPER(md.scope) = 'COMMUNITY'")
             else:
-                p_suid = _add_param(int(subject_user_id))
-                where_clauses.append(f"md.subject_user_id = {p_suid}")
+                target_uid = int(subject_user_id)
+                u_aliases_row = await conn.fetchrow(
+                    """
+                    SELECT u.display_name, u.username, ump.canonical_name
+                    FROM users u
+                    LEFT JOIN user_memory_profiles ump ON ump.user_id = u.user_id
+                    WHERE u.user_id = $1
+                    """,
+                    target_uid,
+                )
+                alias_names: list[str] = []
+                if u_aliases_row:
+                    for raw_alias in (
+                        u_aliases_row["display_name"],
+                        u_aliases_row["canonical_name"],
+                        u_aliases_row["username"],
+                        f"@{str(u_aliases_row['username']).lstrip('@')}" if u_aliases_row["username"] else None,
+                    ):
+                        cleaned_alias = str(raw_alias or "").strip().lower()
+                        if len(cleaned_alias) >= 2 and cleaned_alias not in alias_names:
+                            alias_names.append(cleaned_alias)
+                p_suid = _add_param(target_uid)
+                if alias_names:
+                    p_aliases = _add_param(alias_names)
+                    where_clauses.append(
+                        f"(md.subject_user_id = {p_suid} OR (md.subject_user_id IS NULL AND LOWER(TRIM(md.subject_name)) = ANY({p_aliases}::text[])))"
+                    )
+                else:
+                    where_clauses.append(f"md.subject_user_id = {p_suid}")
         elif subject_name:
             p_sname = _add_param(subject_name.strip())
             where_clauses.append(f"LOWER(TRIM(md.subject_name)) = LOWER({p_sname})")
@@ -490,12 +488,11 @@ async def explore_memories(
             "total_memories": total_memories,
             "community_memories": community_memories,
             "citizen_memories": citizen_memories,
-            "total_dossiers": len(dossier_rows),
             "total_keywords": total_keywords,
         },
         "shelves": shelves_payload,
         "subjects": subjects_payload,
-        "dossiers": dossiers_payload,
+        "citizens": citizens_payload,
         "items": items_payload,
     }
 

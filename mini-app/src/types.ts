@@ -603,6 +603,16 @@ export interface GameLeaderboardsPayload {
       hosted: number
       fees_cxp: number
     }>
+    achievements?: Array<{
+      rank: number
+      user_id: number
+      display_name: string
+      username?: string | null
+      level: number
+      unlocked_count: number
+      total_achievements: number
+      bonus_cxp_earned: number
+    }>
     collectors: Array<{
       rank: number
       user_id: number
@@ -1211,6 +1221,7 @@ export interface AchievementItem {
 export interface AchievementCategorySummary {
   key: string
   name: string
+  label?: string
   icon: string
   unlocked: number
   total: number
@@ -1249,6 +1260,18 @@ export interface AchievementsHubPayload {
   }>
 }
 
+export interface UserProfileDossier {
+  has_dossier: boolean
+  canonical_name: string
+  known_aliases: string[]
+  bio_summary: string
+  personality_and_style: string
+  interests: string[]
+  notable_facts: string[]
+  memory_count: number
+  updated_at?: string | null
+}
+
 export interface UserProfilePayload {
   ok: boolean
   is_self: boolean
@@ -1266,7 +1289,10 @@ export interface UserProfilePayload {
     timezone?: string | null
     bio_summary: string
     interests: string[]
+    equipped_app_theme?: string
+    equipped_app_theme_name?: string
   }
+  dossier?: UserProfileDossier
   stats: {
     chat: {
       messages_sent: number
@@ -1340,6 +1366,9 @@ export interface UserProfilePayload {
     total_count: number
     completion_pct: number
     bonus_cxp_earned: number
+    possible_cxp?: number
+    categories?: AchievementCategorySummary[]
+    items?: AchievementItem[]
     unlocked: Array<{
       key: string
       category: string
@@ -1557,6 +1586,13 @@ export interface MemoryDocumentItem {
   updated_at?: string | null
 }
 
+export interface MemoryCitizenFilterItem {
+  user_id: number
+  display_name: string
+  username: string | null
+  memory_count: number
+}
+
 export interface MemoryExplorePayload {
   ok: boolean
   query: string
@@ -1568,12 +1604,13 @@ export interface MemoryExplorePayload {
     total_memories: number
     community_memories: number
     citizen_memories: number
-    total_dossiers: number
+    total_dossiers?: number
     total_keywords: number
   }
   shelves: MemoryShelfInfo[]
   subjects: MemorySubjectChip[]
-  dossiers: MemoryDossierItem[]
+  citizens?: MemoryCitizenFilterItem[]
+  dossiers?: MemoryDossierItem[]
   items: MemoryDocumentItem[]
 }
 

@@ -52,9 +52,10 @@
 }
 
 /* =====================================================================
-   12 PURCHASABLE CYBERPUNK APP THEMES (COLORWAYS)
+   12 PURCHASABLE CYBERPUNK APP & PROFILE THEMES (COLORWAYS)
+   Matches both :root[data-app-theme] and any scoped [data-app-theme] container
    ===================================================================== */
-:root[data-app-theme='cyber_nexus'] {
+[data-app-theme='cyber_nexus'] {
   --app-bg: #080b14;
   --card-bg: rgba(16, 23, 41, 0.88);
   --elevated-bg: rgba(24, 34, 58, 0.92);
@@ -69,7 +70,7 @@
   --btn-primary-fg: #04111f;
 }
 
-:root[data-app-theme='phosphor_00ff00'] {
+[data-app-theme='phosphor_00ff00'] {
   --app-bg: #040c06;
   --card-bg: rgba(10, 26, 14, 0.9);
   --elevated-bg: rgba(16, 40, 22, 0.93);
@@ -84,7 +85,7 @@
   --btn-primary-fg: #021405;
 }
 
-:root[data-app-theme='neon_shibuya'] {
+[data-app-theme='neon_shibuya'] {
   --app-bg: #0d0617;
   --card-bg: rgba(24, 13, 43, 0.89);
   --elevated-bg: rgba(36, 20, 64, 0.92);
@@ -99,7 +100,7 @@
   --btn-primary-fg: #ffffff;
 }
 
-:root[data-app-theme='synthwave_84'] {
+[data-app-theme='synthwave_84'] {
   --app-bg: #11061e;
   --card-bg: rgba(30, 12, 51, 0.89);
   --elevated-bg: rgba(44, 19, 75, 0.92);
@@ -114,7 +115,7 @@
   --btn-primary-fg: #180600;
 }
 
-:root[data-app-theme='arasaka_crimson'] {
+[data-app-theme='arasaka_crimson'] {
   --app-bg: #0d0608;
   --card-bg: rgba(28, 13, 18, 0.9);
   --elevated-bg: rgba(42, 20, 28, 0.93);
@@ -129,7 +130,7 @@
   --btn-primary-fg: #ffffff;
 }
 
-:root[data-app-theme='atproto_azure'] {
+[data-app-theme='atproto_azure'] {
   --app-bg: #050e1d;
   --card-bg: rgba(11, 28, 54, 0.89);
   --elevated-bg: rgba(18, 42, 78, 0.92);
@@ -144,7 +145,7 @@
   --btn-primary-fg: #011322;
 }
 
-:root[data-app-theme='golden_bullion'] {
+[data-app-theme='golden_bullion'] {
   --app-bg: #0e0b05;
   --card-bg: rgba(28, 22, 10, 0.9);
   --elevated-bg: rgba(42, 33, 16, 0.93);
@@ -159,7 +160,7 @@
   --btn-primary-fg: #1c1200;
 }
 
-:root[data-app-theme='acid_overdrive'] {
+[data-app-theme='acid_overdrive'] {
   --app-bg: #090d05;
   --card-bg: rgba(19, 28, 11, 0.9);
   --elevated-bg: rgba(29, 43, 17, 0.93);
@@ -174,7 +175,7 @@
   --btn-primary-fg: #0e1400;
 }
 
-:root[data-app-theme='cryo_chrome'] {
+[data-app-theme='cryo_chrome'] {
   --app-bg: #061017;
   --card-bg: rgba(14, 32, 44, 0.89);
   --elevated-bg: rgba(22, 48, 66, 0.92);
@@ -189,7 +190,7 @@
   --btn-primary-fg: #02161e;
 }
 
-:root[data-app-theme='ultraviolet_void'] {
+[data-app-theme='ultraviolet_void'] {
   --app-bg: #080414;
   --card-bg: rgba(21, 11, 46, 0.9);
   --elevated-bg: rgba(33, 18, 70, 0.93);
@@ -204,7 +205,7 @@
   --btn-primary-fg: #140326;
 }
 
-:root[data-app-theme='bio_luminescence'] {
+[data-app-theme='bio_luminescence'] {
   --app-bg: #031013;
   --card-bg: rgba(8, 34, 39, 0.9);
   --elevated-bg: rgba(14, 51, 59, 0.93);
@@ -219,7 +220,7 @@
   --btn-primary-fg: #01190f;
 }
 
-:root[data-app-theme='prismatic_singularity'] {
+[data-app-theme='prismatic_singularity'] {
   --app-bg: #080612;
   --card-bg: rgba(22, 17, 43, 0.89);
   --elevated-bg: rgba(35, 27, 66, 0.92);
@@ -7728,5 +7729,385 @@ html[data-motion-paused='true'] .cyber-view-enter {
     .theme-studio-grid {
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }
+  }
+}
+
+/* =====================================================================
+   PHASE 5: SIMPLIFIED NAVIGATION, PROGRESSIVE DISCLOSURE & VIEW TRANSITIONS
+   ===================================================================== */
+
+/* 1. Unified Sub-App Tab Bar (Mobile: Fixed Bottom Thumb Dock; Desktop >=960px: Top Workspace Tab Bar) */
+.subapp-tabbar-shell {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  background: color-mix(in srgb, var(--card-bg) 93%, #040710);
+  backdrop-filter: blur(14px);
+  border-block-start: 1px solid var(--card-border);
+  padding-block-end: max(env(safe-area-inset-bottom), var(--tg-safe-bottom, 0px));
+}
+
+.subapp-tablist {
+  max-inline-size: 32rem;
+  margin-inline: auto;
+  display: grid;
+  align-items: stretch;
+}
+
+.subapp-tab-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.16rem;
+  min-block-size: 3.3rem;
+  padding: 0.36rem 0.25rem;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.68rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: color 0.14s ease, background-color 0.14s ease;
+}
+
+.subapp-tab-btn:hover {
+  color: var(--text-primary);
+}
+
+.subapp-tab-btn[aria-selected='true'] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.subapp-tab-btn[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset-inline: 18%;
+  inset-block-start: 0;
+  block-size: 3px;
+  border-radius: 0 0 999px 999px;
+  background: var(--accent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.subapp-tab-btn .tab-icon {
+  display: inline-grid;
+  place-items: center;
+}
+
+.subapp-tab-btn .tab-label {
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-inline-size: 100%;
+}
+
+/* 2. Two-Way Segmented Pill Switcher */
+.segmented-two-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.38rem;
+  padding: 0.28rem;
+  border-radius: 0.85rem;
+  background: rgba(6, 10, 20, 0.56);
+  border: 1px solid var(--card-border);
+}
+
+.segmented-two-switch > .mini-filter-btn {
+  inline-size: 100%;
+  justify-content: center;
+  padding-block: 0.48rem;
+  font-size: 0.78rem;
+}
+
+/* 3. Native <details> Progressive Disclosure (.cyber-disclosure) */
+.cyber-disclosure {
+  border-radius: 0.85rem;
+  border: 1px solid var(--card-border);
+  background: color-mix(in srgb, var(--elevated-bg) 72%, rgba(4, 8, 18, 0.85));
+  overflow: clip;
+}
+
+.cyber-disclosure[open] {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--card-border));
+}
+
+.cyber-disclosure-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.62rem 0.8rem;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.cyber-disclosure-summary::-webkit-details-marker {
+  display: none;
+}
+
+.cyber-disclosure-summary::before {
+  content: '';
+  flex: none;
+  inline-size: 0.42rem;
+  block-size: 0.42rem;
+  border-inline-end: 2px solid var(--accent);
+  border-block-end: 2px solid var(--accent);
+  transform: rotate(-45deg);
+  transition: transform 0.16s ease;
+  margin-inline-end: 0.12rem;
+}
+
+.cyber-disclosure[open] > .cyber-disclosure-summary::before {
+  transform: rotate(45deg);
+}
+
+.cyber-disclosure-summary:hover {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+
+.cyber-disclosure-body {
+  display: grid;
+  gap: 0.62rem;
+  padding: 0.15rem 0.8rem 0.78rem;
+  border-block-start: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+/* 4. Clean Home & Games Cards */
+.games-arcade-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.78rem;
+}
+
+.hub-section-card .hub-card-tagline {
+  margin-block-start: 0.22rem;
+  font-size: 0.8rem;
+  font-weight: 560;
+  line-height: 1.42;
+  color: var(--text-muted);
+}
+
+/* 5. Citizen Profile: Dossier, Achievements, Inventory & App/Profile Theme */
+.profile-actions-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.42rem;
+}
+
+.profile-actions-grid > button {
+  flex: 1 1 8.5rem;
+}
+
+.profile-theme-signature-row {
+  margin-block-start: 0.34rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.profile-dossier-stack {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.dossier-section-box {
+  display: grid;
+  gap: 0.32rem;
+  padding: 0.68rem 0.78rem;
+  border-radius: 0.82rem;
+  background: var(--elevated-bg);
+  border: 1px solid var(--card-border);
+}
+
+.dossier-empty-block {
+  padding: 0.78rem 0.85rem;
+  border-radius: 0.82rem;
+  background: var(--elevated-bg);
+  border: 1px dashed var(--card-border);
+}
+
+.dossier-facts-ul {
+  margin: 0;
+  padding-inline-start: 1.15rem;
+  display: grid;
+  gap: 0.32rem;
+  font-size: 0.81rem;
+  line-height: 1.44;
+  color: var(--text-primary);
+}
+
+.ach-progress-wrap {
+  display: grid;
+  gap: 0.2rem;
+  margin-block-start: 0.26rem;
+}
+
+.ach-native-progress {
+  inline-size: 100%;
+  block-size: 0.42rem;
+  border-radius: 999px;
+  overflow: hidden;
+  accent-color: var(--accent);
+}
+
+.ach-progress-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.profile-content-card .theme-studio-grid {
+  max-block-size: none;
+  overflow-y: visible;
+  padding-inline-end: 0;
+  gap: 0.68rem;
+}
+
+.theme-cost-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  padding: 0.08rem 0.42rem;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  background: rgba(2, 6, 23, 0.68);
+  color: #fbbf24;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.theme-swatches {
+  display: flex;
+  align-items: center;
+  gap: 0.34rem;
+}
+
+.theme-swatch {
+  inline-size: 1.15rem;
+  block-size: 0.48rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+/* 6. Desktop Overrides for Unified Sub-App Tab Bar & Full-Span Cards (>= 960px Web) */
+@media (min-width: 960px) {
+  :root:not([data-tg-desktop='true']) {
+    .subapp-tabbar-shell {
+      position: relative;
+      top: auto;
+      bottom: auto;
+      z-index: 18;
+      border-block-start: none;
+      border-block-end: 1px solid var(--card-border);
+      padding: 0 clamp(1.25rem, 2.5vw, 2.4rem);
+      background: color-mix(in srgb, var(--card-bg) 86%, #040710);
+    }
+
+    .subapp-tablist {
+      max-inline-size: 46rem;
+      margin-inline: 0;
+      gap: 0.25rem;
+    }
+
+    .subapp-tab-btn {
+      flex-direction: row;
+      gap: 0.44rem;
+      min-block-size: 2.85rem;
+      padding: 0.45rem 0.85rem;
+      font-size: 0.8rem;
+    }
+
+    .subapp-tab-btn[aria-selected='true']::after {
+      inset-inline: 0.65rem;
+      inset-block-start: auto;
+      inset-block-end: 0;
+      border-radius: 999px 999px 0 0;
+    }
+
+    .hub-card-span-full {
+      grid-column: 1 / -1;
+    }
+  }
+}
+
+@media (min-width: 1360px) {
+  :root:not([data-tg-desktop='true']) {
+    .hub-home-grid > .hub-card-span-full {
+      grid-column: auto;
+    }
+  }
+}
+
+/* 7. Directional View Transitions (Forward / Backward Navigation) */
+@keyframes cyberVtSlideOutLeft {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+
+@keyframes cyberVtSlideInRight {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes cyberVtSlideOutRight {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+}
+
+@keyframes cyberVtSlideInLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion-paused='true']):active-view-transition-type(forward)::view-transition-old(root) {
+    animation: 170ms cubic-bezier(0.4, 0, 1, 1) both cyberVtSlideOutLeft;
+  }
+
+  html:not([data-motion-paused='true']):active-view-transition-type(forward)::view-transition-new(root) {
+    animation: 210ms cubic-bezier(0, 0, 0.2, 1) both cyberVtSlideInRight;
+  }
+
+  html:not([data-motion-paused='true']):active-view-transition-type(backward)::view-transition-old(root) {
+    animation: 170ms cubic-bezier(0.4, 0, 1, 1) both cyberVtSlideOutRight;
+  }
+
+  html:not([data-motion-paused='true']):active-view-transition-type(backward)::view-transition-new(root) {
+    animation: 210ms cubic-bezier(0, 0, 0.2, 1) both cyberVtSlideInLeft;
   }
 }

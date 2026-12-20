@@ -747,7 +747,43 @@ async def get_all_game_leaderboards(
             for i, r in enumerate(trivia_rows)
         ]
 
-        # 6. Achievements & Curios Collector Leaderboard
+        # 6. Top Achievement Hunters Leaderboard
+        ach_hunter_rows = await conn.fetch(
+            """
+            SELECT ua.user_id,
+                   COUNT(*) AS unlocked_count,
+                   COALESCE(SUM(ua.reward_cxp), 0) AS bonus_cxp_earned,
+                   MAX(ua.unlocked_at) AS latest_unlock,
+                   u.display_name,
+                   u.username,
+                   COALESCE(u.cxp, 0) AS cxp
+            FROM user_achievements ua
+            JOIN users u ON u.user_id = ua.user_id
+            LEFT JOIN channel_links cl ON u.user_id = cl.channel_id
+            WHERE cl.channel_id IS NULL
+              AND (u.is_blacklisted = FALSE OR u.is_blacklisted IS NULL)
+              AND u.user_id > 0
+            GROUP BY ua.user_id, u.display_name, u.username, u.cxp
+            ORDER BY unlocked_count DESC, bonus_cxp_earned DESC, latest_unlock ASC
+            LIMIT $1
+            """,
+            limit,
+        )
+        achievements_lb = [
+            {
+                "rank": i + 1,
+                "user_id": int(r["user_id"]),
+                "display_name": _display_name_for(dict(r)),
+                "username": r["username"],
+                "level": calculate_level(max(0, int(r["cxp"] or 0))),
+                "unlocked_count": int(r["unlocked_count"] or 0),
+                "total_achievements": len(ACHIEVEMENTS_CATALOG),
+                "bonus_cxp_earned": int(r["bonus_cxp_earned"] or 0),
+            }
+            for i, r in enumerate(ach_hunter_rows)
+        ]
+
+        # 7. Curios Collector Leaderboard
         ach_curio_rows = await conn.fetch(
             """
             SELECT u.user_id, u.display_name, u.username, COALESCE(u.cxp, 0) AS cxp,
@@ -792,6 +828,7 @@ async def get_all_game_leaderboards(
             "clicker": clicker_lb,
             "steal": steal_lb,
             "trivia": trivia_lb,
+            "achievements": achievements_lb,
             "collectors": collectors_lb,
         },
     }

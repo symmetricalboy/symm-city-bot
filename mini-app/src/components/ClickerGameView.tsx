@@ -9,11 +9,10 @@ import type {
 } from '../types'
 import { CyberIcon, CyberTokenIcon } from './CyberIcon'
 
-export type ClickerSubTab = 'play' | 'upgrades' | 'style' | 'ranks'
+export type ClickerSubTab = 'play' | 'upgrades' | 'style'
 
 interface ClickerGameViewProps {
   activePage: ClickerSubTab
-  myUserId: number
   onLiveCxpChange: (newCxp: number) => void
   onShowToast: (msg: string) => void
 }
@@ -228,7 +227,6 @@ function playClickerSynth(
 
 export function ClickerGameView({
   activePage,
-  myUserId,
   onLiveCxpChange,
   onShowToast,
 }: ClickerGameViewProps) {
@@ -660,7 +658,7 @@ export function ClickerGameView({
     )
   }
 
-  const { state, catalog, leaderboard } = boot
+  const { state, catalog } = boot
   const nowMs = Date.now()
   const isFeverActive = nowMs < feverUntilMs
   const activeColorway =
@@ -1171,19 +1169,10 @@ export function ClickerGameView({
         {activePage === 'upgrades' && (
           <div className="tab-panel-inner">
             <section className="panel-card cyber-bracket-card">
-              <div className="row-between">
-                <div>
-                  <span className="pill-badge">Balanced Progression</span>
-                  <h2 className="section-heading icon-inline-row">
-                    <CyberIcon name="bolt" size={20} />
-                    <span>Clicker Upgrades</span>
-                  </h2>
-                </div>
-                <span className="hud-cxp-pill icon-inline-row">
-                  <CyberIcon name="cxp-coin" size={16} />
-                  <span>{displayedCxp.toLocaleString()} CXP</span>
-                </span>
-              </div>
+              <h2 className="section-heading icon-inline-row">
+                <CyberIcon name="bolt" size={20} />
+                <span>Clicker Upgrades</span>
+              </h2>
 
               <div className="clicker-upgrades-list">
                 {(
@@ -1260,6 +1249,44 @@ export function ClickerGameView({
                 })}
               </div>
             </section>
+
+            {/* Progressive Disclosure: Clicker Bonus Milestones */}
+            <section className="panel-card">
+              <details className="cyber-disclosure">
+                <summary className="cyber-disclosure-summary">
+                  <span>
+                    Clicker Bonus Milestones ({state.claimed_milestones.length}/
+                    {catalog.milestones.length} Unlocked)
+                  </span>
+                </summary>
+                <div className="cyber-disclosure-body">
+                  <div className="milestones-grid">
+                    {catalog.milestones.map((ms) => {
+                      const unlocked = state.claimed_milestones.includes(ms.key)
+                      return (
+                        <div
+                          key={ms.key}
+                          className={`milestone-tile ${unlocked ? 'unlocked' : ''}`}
+                        >
+                          <span className="ms-icon">
+                            <CyberTokenIcon
+                              token={ms.icon}
+                              fallback="medal"
+                              size={20}
+                            />
+                          </span>
+                          <div className="ms-body">
+                            <strong>{ms.name}</strong>
+                            <span className="tiny-hint">{ms.desc}</span>
+                          </div>
+                          <span className="ms-reward">+{ms.reward_cxp}</span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              </details>
+            </section>
           </div>
         )}
       </div>
@@ -1273,19 +1300,10 @@ export function ClickerGameView({
         {activePage === 'style' && (
           <div className="tab-panel-inner">
             <section className="panel-card cyber-bracket-card">
-              <div className="row-between">
-                <div>
-                  <span className="pill-badge">Purely Decorative Flex</span>
-                  <h2 className="section-heading icon-inline-row">
-                    <CyberIcon name="palette" size={20} />
-                    <span>Button Shop &amp; FX</span>
-                  </h2>
-                </div>
-                <span className="hud-cxp-pill icon-inline-row">
-                  <CyberIcon name="cxp-coin" size={16} />
-                  <span>{displayedCxp.toLocaleString()} CXP</span>
-                </span>
-              </div>
+              <h2 className="section-heading icon-inline-row">
+                <CyberIcon name="palette" size={20} />
+                <span>Button Style &amp; FX</span>
+              </h2>
 
               <div className="filter-scroll-row">
                 {(
@@ -1512,139 +1530,6 @@ export function ClickerGameView({
                                 ? 'Equip'
                                 : `${tk.cost.toLocaleString()} CXP`}
                           </button>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </section>
-          </div>
-        )}
-      </div>
-
-      {/* ================= PAGE 4: MILESTONES & TOP CLICKERS LEADERBOARD ================= */}
-      <div
-        role="tabpanel"
-        aria-labelledby="clicker-tab-ranks"
-        hidden={activePage !== 'ranks'}
-      >
-        {activePage === 'ranks' && (
-          <div className="tab-panel-inner">
-            {/* Personal Lifetime Stats & Milestones */}
-            <section className="panel-card cyber-bracket-card">
-              <span className="pill-badge">Your Button Career</span>
-              <h2 className="section-heading icon-inline-row">
-                <CyberIcon name="medal" size={20} />
-                <span>Clicker Milestones</span>
-              </h2>
-              <div className="economy-pulse-grid">
-                <div className="pulse-tile">
-                  <span className="pulse-lbl">Total Taps</span>
-                  <strong>{displayedTaps.toLocaleString()}</strong>
-                </div>
-                <div className="pulse-tile">
-                  <span className="pulse-lbl">3× Jackpots</span>
-                  <strong>{state.total_crits.toLocaleString()}</strong>
-                </div>
-                <div className="pulse-tile">
-                  <span className="pulse-lbl">Clicker CXP</span>
-                  <strong className="pos-txt">
-                    +
-                    {(
-                      state.total_tap_cxp +
-                      state.total_bank_cxp +
-                      optimisticCxpDelta
-                    ).toLocaleString()}
-                  </strong>
-                </div>
-              </div>
-
-              <div className="milestones-grid">
-                {catalog.milestones.map((ms) => {
-                  const unlocked = state.claimed_milestones.includes(ms.key)
-                  return (
-                    <div
-                      key={ms.key}
-                      className={`milestone-tile ${unlocked ? 'unlocked' : ''}`}
-                    >
-                      <span className="ms-icon">
-                        <CyberTokenIcon token={ms.icon} fallback="medal" size={20} />
-                      </span>
-                      <div className="ms-body">
-                        <strong>{ms.name}</strong>
-                        <span className="tiny-hint">{ms.desc}</span>
-                      </div>
-                      <span className="ms-reward">+{ms.reward_cxp}</span>
-                    </div>
-                  )
-                })}
-              </div>
-            </section>
-
-            {/* Community Top Button Smashers */}
-            <section className="panel-card">
-              <div className="row-between">
-                <h3 className="sub-heading icon-inline-row">
-                  <CyberIcon name="trophy" size={17} />
-                  <span>Top Button Smashers</span>
-                </h3>
-                <button
-                  type="button"
-                  className="btn-text btn-with-icon"
-                  onClick={() => void loadInitialState()}
-                >
-                  <CyberIcon name="refresh" size={14} />
-                  <span>Refresh</span>
-                </button>
-              </div>
-
-              {leaderboard.length === 0 ? (
-                <p className="empty-hint">
-                  You&apos;re the first one here — smash the Big Dumb Button to claim
-                  #1!
-                </p>
-              ) : (
-                <div className="leaderboard-list">
-                  {leaderboard.map((row) => {
-                    const cw =
-                      colorwayMap.get(row.equipped_colorway) ??
-                      catalog.colorways[0]
-                    return (
-                      <div
-                        key={row.user_id}
-                        className={`lb-row ${
-                          row.user_id === myUserId ? 'lb-me' : ''
-                        }`}
-                      >
-                        <span className="lb-rank">
-                          {row.rank === 1 ? (
-                            <CyberIcon name="rank-1" size={22} />
-                          ) : row.rank === 2 ? (
-                            <CyberIcon name="rank-2" size={22} />
-                          ) : row.rank === 3 ? (
-                            <CyberIcon name="rank-3" size={22} />
-                          ) : (
-                            `#${row.rank}`
-                          )}
-                        </span>
-                        <div className="clicker-lb-user">
-                          <span
-                            className="lb-colorway-dot"
-                            style={{ background: cw.top_grad }}
-                            title={cw.name}
-                          />
-                          <div>
-                            <div className="lb-name">{row.display_name}</div>
-                            <div className="lb-sub">
-                              +{row.total_earned_cxp.toLocaleString()} CXP •{' '}
-                              {row.colorways_owned} skins
-                            </div>
-                          </div>
-                        </div>
-                        <div className="lb-record">
-                          <strong>{row.total_taps.toLocaleString()} taps</strong>
-                          <span>{row.total_crits} crits</span>
                         </div>
                       </div>
                     )
