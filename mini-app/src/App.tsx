@@ -3398,7 +3398,7 @@ export function App() {
                   hidden={triadTab !== 'ranks'}
                 >
                   <div className="tab-panel-inner">
-                    <section className="panel-card">
+                    <section className="panel-card cyber-bracket-card leaderboard-centered-panel">
                       <div className="row-between">
                         <h2 className="section-heading icon-inline-row">
                           <CyberIcon name="trophy" size={18} />

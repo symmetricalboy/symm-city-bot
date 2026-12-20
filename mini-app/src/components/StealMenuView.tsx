@@ -725,7 +725,7 @@ export function StealMenuView({
       >
         {activePage === 'ranks' && (
           <div className="tab-panel-inner">
-            <section className="panel-card cyber-bracket-card">
+            <section className="panel-card cyber-bracket-card leaderboard-centered-panel">
               <h2 className="section-heading icon-inline-row">
                 <CyberIcon name="trophy" size={20} />
                 <span>CXP Heists Leaderboard</span>

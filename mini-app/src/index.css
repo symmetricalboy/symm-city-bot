@@ -7842,8 +7842,18 @@ html[data-motion-paused='true'] .cyber-view-enter {
   /* Multi-column Leaderboards where appropriate */
   .leaderboard-list {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr));
-    gap: 0.68rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+
+  .leaderboard-centered-panel {
+    inline-size: 100%;
+    max-inline-size: 38rem;
+    margin-inline: auto;
+  }
+
+  .quiz-tab-content.is-single-col {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   /* 10. Widescreen Desktop Native <dialog> Modals */

@@ -908,8 +908,8 @@ export function QuizShowView({
 
           {/* ===================== TAB 4: QUIZ SHOW LEADERBOARD ===================== */}
           {tab === 'ranks' && data && (
-            <div className="quiz-tab-content">
-              <section className="panel cyber-bracket-card">
+            <div className="quiz-tab-content is-single-col">
+              <section className="panel-card cyber-bracket-card leaderboard-centered-panel">
                 <h2 className="section-heading icon-inline-row">
                   <CyberIcon name="trophy" size={20} />
                   <span>Quiz Show Leaderboard</span>
