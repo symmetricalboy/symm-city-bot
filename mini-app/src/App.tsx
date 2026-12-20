@@ -326,6 +326,7 @@ export function App() {
   const [appView, setAppView] = useState<AppView>(getInitialAppView)
   const appViewRef = useRef<AppView>(appView)
   appViewRef.current = appView
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
 
   const [triadTab, setTriadTab] = useState<TriadTab>(getInitialTriadTab)
   const [triadPlayMode, setTriadPlayMode] = useState<'pvp' | 'practice'>('pvp')
@@ -433,6 +434,7 @@ export function App() {
 
   const navigateTo = useCallback(
     (nextView: AppView) => {
+      setMobileNavOpen(false)
       const prev = appViewRef.current
       if (prev === nextView) return
       const direction: 'forward' | 'backward' =
@@ -453,6 +455,7 @@ export function App() {
   const openUserProfile = useCallback(
     (uid: number, section: ProfileSectionTab = 'dossier') => {
       triggerHaptic('select')
+      setMobileNavOpen(false)
       setProfileTargetUserId(uid)
       setProfileTab(section)
       if (appViewRef.current !== 'profile') {
@@ -569,6 +572,15 @@ export function App() {
       // Ignore storage errors
     }
   }, [motionPaused])
+
+  useEffect(() => {
+    if (!mobileNavOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileNavOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [mobileNavOpen])
 
   useEffect(() => {
     document.documentElement.style.colorScheme = 'dark'
@@ -804,6 +816,7 @@ export function App() {
   }, [oidcClientId])
 
   const handleWebLogout = useCallback(() => {
+    setMobileNavOpen(false)
     clearStoredWebSession()
     setBoot(null)
     setCurrentMatch(null)
@@ -1427,18 +1440,7 @@ export function App() {
     clicker: { title: 'CXP Clicker', icon: 'clicker' },
     steal: { title: 'CXP Heists', icon: 'steal' },
   }
-  const { title: headerTitle, icon: headerIcon } = headerMetaMap[appView]
-
-  const backButtonText = viewingProfileDetail
-    ? 'Profiles'
-    : isGameSubApp
-      ? 'Games'
-      : 'Home'
-  const backButtonAria = viewingProfileDetail
-    ? 'Back to Citizen Profiles'
-    : isGameSubApp
-      ? 'Back to Games & Activities'
-      : 'Back to symm.city Home'
+  const { title: headerTitle } = headerMetaMap[appView]
 
   const anomalyEntries = Object.values(boot.anomalies)
 
@@ -1731,25 +1733,39 @@ export function App() {
         <div className="cyber-bg-scanlines" />
       </div>
 
-      {/* Fullscreen Desktop Navigation Rail (visible >= 960px on Web; single clean path per section) */}
-      <aside className="desktop-nav-rail" aria-label="Primary navigation">
-        <button
-          type="button"
-          className="desktop-brand-card"
-          onClick={() => {
-            triggerHaptic('select')
-            navigateTo('home')
-          }}
-        >
-          <CyberIcon name="city-crest" size={38} />
-          <div className="desktop-brand-copy">
-            <strong>symm.city</strong>
-            <span>
-              {profile.user.display_name || profile.user.username || 'Citizen'} •
-              Lvl {profile.level}
+      {/* Mobile Slide-Out Sidebar Backdrop */}
+      <div
+        className={`mobile-nav-backdrop ${mobileNavOpen ? 'is-open' : ''}`}
+        aria-hidden="true"
+        onClick={() => setMobileNavOpen(false)}
+      />
+
+      {/* Unified Navigation Sidebar (permanent rail >= 960px on Web; slide-out drawer on mobile) */}
+      <aside
+        className={`desktop-nav-rail ${mobileNavOpen ? 'is-drawer-open' : ''}`}
+        aria-label="Primary navigation"
+      >
+        <div className="sidebar-top-row">
+          <button
+            type="button"
+            className="desktop-brand-card sidebar-user-btn"
+            onClick={() => openUserProfile(myUserId, 'dossier')}
+          >
+            <span className="sidebar-user-name">
+              {profile.user.username
+                ? `@${profile.user.username}`
+                : profile.user.display_name || 'Citizen'}
             </span>
-          </div>
-        </button>
+          </button>
+          <button
+            type="button"
+            className="sidebar-drawer-close-btn"
+            aria-label="Close navigation menu"
+            onClick={() => setMobileNavOpen(false)}
+          >
+            <CyberIcon name="close" size={18} />
+          </button>
+        </div>
 
         <nav className="desktop-rail-menu" aria-label="Main sections">
           <button
@@ -1758,6 +1774,7 @@ export function App() {
             aria-current={appView === 'home' ? 'page' : undefined}
             onClick={() => {
               triggerHaptic('select')
+              setMobileNavOpen(false)
               navigateTo('home')
             }}
           >
@@ -1773,11 +1790,12 @@ export function App() {
             }
             onClick={() => {
               triggerHaptic('select')
+              setMobileNavOpen(false)
               navigateTo('games')
             }}
           >
             <CyberIcon name="games" size={18} />
-            <span>Games &amp; Activities</span>
+            <span>Games</span>
           </button>
 
           <button
@@ -1786,11 +1804,12 @@ export function App() {
             aria-current={appView === 'shop' ? 'page' : undefined}
             onClick={() => {
               triggerHaptic('select')
+              setMobileNavOpen(false)
               navigateTo('shop')
             }}
           >
             <CyberIcon name="shop" size={18} />
-            <span>Symmetrical Store</span>
+            <span>Store</span>
           </button>
 
           <button
@@ -1799,13 +1818,14 @@ export function App() {
             aria-current={appView === 'profile' ? 'page' : undefined}
             onClick={() => {
               triggerHaptic('select')
+              setMobileNavOpen(false)
               setProfileTargetUserId(0)
               setProfileDisplayTheme(null)
               navigateTo('profile')
             }}
           >
             <CyberIcon name="profile" size={18} />
-            <span>Citizen Profiles</span>
+            <span>Profiles</span>
           </button>
 
           <button
@@ -1814,11 +1834,12 @@ export function App() {
             aria-current={appView === 'memories' ? 'page' : undefined}
             onClick={() => {
               triggerHaptic('select')
+              setMobileNavOpen(false)
               navigateTo('memories')
             }}
           >
             <CyberIcon name="memories" size={18} />
-            <span>Memory Library</span>
+            <span>Memories</span>
           </button>
 
           <button
@@ -1827,11 +1848,12 @@ export function App() {
             aria-current={appView === 'stats' ? 'page' : undefined}
             onClick={() => {
               triggerHaptic('select')
+              setMobileNavOpen(false)
               navigateTo('stats')
             }}
           >
             <CyberIcon name="graphs" size={18} />
-            <span>CXP Statistics</span>
+            <span>Statistics</span>
           </button>
         </nav>
 
@@ -1842,78 +1864,64 @@ export function App() {
               className="desktop-rail-theme-btn btn-with-icon"
               onClick={handleWebLogout}
             >
-              <CyberIcon name="lock" size={16} />
-              <span>Sign Out of Web</span>
+              <CyberIcon name="logout" size={16} />
+              <span>Log Out</span>
             </button>
           </div>
         )}
       </aside>
 
       <div className="miniapp-workspace-col">
-        {/* Clean Context Top Header (no duplicate navigation links) */}
+        {/* Clean Minimal Top Header (Hamburger + symm.city on mobile; symm.city on desktop) */}
         {!isFullScreenDuel && (
           <header className="hud-header">
-            <div className="hud-identity">
-              {appView !== 'home' ? (
+            <div className="hud-header-inner">
+              <div className="hud-identity">
                 <button
                   type="button"
-                  className="hud-back-btn btn-with-icon"
-                  aria-label={backButtonAria}
-                  onClick={navigateBack}
-                >
-                  <CyberIcon name="back" size={14} />
-                  <span>{backButtonText}</span>
-                </button>
-              ) : (
-                <span className="hud-logo" aria-hidden="true">
-                  <CyberIcon name="city-crest" size={30} />
-                </span>
-              )}
-              <div className="hud-title-block">
-                <div className="hud-title icon-inline-row">
-                  {appView !== 'home' && <CyberIcon name={headerIcon} size={18} />}
-                  <span>{headerTitle}</span>
-                </div>
-                <div className="hud-sub">
-                  {profile.user.display_name ||
-                    profile.user.username ||
-                    'Citizen'}{' '}
-                  • Lvl {profile.level}
-                </div>
-              </div>
-            </div>
-
-            <div className="hud-stats">
-              {platformMode === 'tg-desktop' && (
-                <button
-                  type="button"
-                  className="hud-chip hud-profile-pill-btn btn-with-icon"
+                  className="hud-hamburger-btn"
+                  aria-label="Open navigation menu"
+                  aria-expanded={mobileNavOpen}
                   onClick={() => {
                     triggerHaptic('select')
-                    openTelegramGroupOrExternal('https://symm.city')
+                    setMobileNavOpen(true)
                   }}
-                  aria-label="Open widescreen web app at symm.city"
-                  title="Open symm.city in your browser for Widescreen Desktop & Mobile views"
                 >
-                  <CyberIcon name="external-link" size={14} />
-                  <span>Web</span>
+                  <CyberIcon name="menu" size={22} />
                 </button>
-              )}
-              <span className="hud-cxp-pill icon-inline-row">
-                <CyberIcon name="cxp-coin" size={16} />
-                <span>{profile.user.cxp.toLocaleString()} CXP</span>
-              </span>
-              {platformMode === 'web' && (
                 <button
                   type="button"
-                  className="hud-chip hud-profile-pill-btn hud-mobile-logout-btn btn-with-icon"
-                  onClick={handleWebLogout}
-                  aria-label="Sign out of symm.city web session"
-                  title="Sign out of web session"
+                  className="hud-title-btn"
+                  onClick={() => {
+                    triggerHaptic('select')
+                    navigateTo('home')
+                  }}
                 >
-                  <CyberIcon name="lock" size={14} />
+                  symm.city
                 </button>
-              )}
+              </div>
+
+              <div className="hud-stats">
+                {platformMode === 'tg-desktop' && (
+                  <button
+                    type="button"
+                    className="hud-chip hud-profile-pill-btn btn-with-icon"
+                    onClick={() => {
+                      triggerHaptic('select')
+                      openTelegramGroupOrExternal('https://symm.city')
+                    }}
+                    aria-label="Open widescreen web app at symm.city"
+                    title="Open symm.city in your browser for Widescreen Desktop & Mobile views"
+                  >
+                    <CyberIcon name="external-link" size={14} />
+                    <span>Web</span>
+                  </button>
+                )}
+                <span className="hud-cxp-pill icon-inline-row">
+                  <CyberIcon name="cxp-coin" size={16} />
+                  <span>{profile.user.cxp.toLocaleString()} CXP</span>
+                </span>
+              </div>
             </div>
           </header>
         )}
@@ -2079,137 +2087,145 @@ export function App() {
               </button>
             )}
 
-            {/* ================= ROOT HOME MENU (6 CLEAN ACTION CARDS) ================= */}
+            {/* ================= ROOT HOME MENU (GLITCH WORDMARK + 6 ACTION CARDS) ================= */}
             {appView === 'home' && (
-              <div className="menu-card-grid cyber-view-enter">
-                <a
-                  href="https://t.me/symmcity"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="menu-action-card cyber-bracket-card"
-                  style={
-                    { '--menu-card-accent': '#38bdf8' } as React.CSSProperties
-                  }
-                  onClick={(e) => {
-                    if (hasTelegramClientWrapper()) {
-                      e.preventDefault()
-                      triggerHaptic('medium')
-                      openTelegramGroupOrExternal('https://t.me/symmcity')
+              <div className="home-stack cyber-view-enter">
+                <section className="symm-glitch-banner" aria-label="symm.city">
+                  <h1 className="symm-pixel-wordmark" data-text="symm.city">
+                    symm.city
+                  </h1>
+                </section>
+
+                <div className="menu-card-grid">
+                  <button
+                    type="button"
+                    className="menu-action-card cyber-bracket-card"
+                    style={
+                      { '--menu-card-accent': '#22d3ee' } as React.CSSProperties
                     }
-                  }}
-                >
-                  <span className="menu-card-icon-orb" aria-hidden="true">
-                    <CyberIcon name="telegram-portal" size={48} />
-                  </span>
-                  <span className="menu-card-title">Telegram Chat</span>
-                  <span className="menu-card-arrow" aria-hidden="true">
-                    →
-                  </span>
-                </a>
+                    onClick={() => {
+                      triggerHaptic('medium')
+                      navigateTo('games')
+                    }}
+                  >
+                    <span className="menu-card-icon-orb" aria-hidden="true">
+                      <CyberIcon name="games" size={48} />
+                    </span>
+                    <span className="menu-card-title">Games</span>
+                    <span className="menu-card-arrow" aria-hidden="true">
+                      →
+                    </span>
+                  </button>
 
-                <button
-                  type="button"
-                  className="menu-action-card cyber-bracket-card"
-                  style={
-                    { '--menu-card-accent': '#22d3ee' } as React.CSSProperties
-                  }
-                  onClick={() => {
-                    triggerHaptic('medium')
-                    navigateTo('games')
-                  }}
-                >
-                  <span className="menu-card-icon-orb" aria-hidden="true">
-                    <CyberIcon name="games" size={48} />
-                  </span>
-                  <span className="menu-card-title">Games &amp; Activities</span>
-                  <span className="menu-card-arrow" aria-hidden="true">
-                    →
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    className="menu-action-card cyber-bracket-card"
+                    style={
+                      { '--menu-card-accent': '#f472b6' } as React.CSSProperties
+                    }
+                    onClick={() => {
+                      triggerHaptic('medium')
+                      setShopTab('gifts')
+                      navigateTo('shop')
+                    }}
+                  >
+                    <span className="menu-card-icon-orb" aria-hidden="true">
+                      <CyberIcon name="shop" size={48} />
+                    </span>
+                    <span className="menu-card-title">Store</span>
+                    <span className="menu-card-arrow" aria-hidden="true">
+                      →
+                    </span>
+                  </button>
 
-                <button
-                  type="button"
-                  className="menu-action-card cyber-bracket-card"
-                  style={
-                    { '--menu-card-accent': '#f472b6' } as React.CSSProperties
-                  }
-                  onClick={() => {
-                    triggerHaptic('medium')
-                    setShopTab('gifts')
-                    navigateTo('shop')
-                  }}
-                >
-                  <span className="menu-card-icon-orb" aria-hidden="true">
-                    <CyberIcon name="shop" size={48} />
-                  </span>
-                  <span className="menu-card-title">Symmetrical Store</span>
-                  <span className="menu-card-arrow" aria-hidden="true">
-                    →
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    className="menu-action-card cyber-bracket-card"
+                    style={
+                      { '--menu-card-accent': '#a78bfa' } as React.CSSProperties
+                    }
+                    onClick={() => {
+                      triggerHaptic('medium')
+                      setProfileTargetUserId(0)
+                      setProfileDisplayTheme(null)
+                      navigateTo('profile')
+                    }}
+                  >
+                    <span className="menu-card-icon-orb" aria-hidden="true">
+                      <CyberIcon name="profile" size={48} />
+                    </span>
+                    <span className="menu-card-title">Profiles</span>
+                    <span className="menu-card-arrow" aria-hidden="true">
+                      →
+                    </span>
+                  </button>
 
-                <button
-                  type="button"
-                  className="menu-action-card cyber-bracket-card"
-                  style={
-                    { '--menu-card-accent': '#a78bfa' } as React.CSSProperties
-                  }
-                  onClick={() => {
-                    triggerHaptic('medium')
-                    setProfileTargetUserId(0)
-                    setProfileDisplayTheme(null)
-                    navigateTo('profile')
-                  }}
-                >
-                  <span className="menu-card-icon-orb" aria-hidden="true">
-                    <CyberIcon name="profile" size={48} />
-                  </span>
-                  <span className="menu-card-title">Citizen Profiles</span>
-                  <span className="menu-card-arrow" aria-hidden="true">
-                    →
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    className="menu-action-card cyber-bracket-card"
+                    style={
+                      { '--menu-card-accent': '#34d399' } as React.CSSProperties
+                    }
+                    onClick={() => {
+                      triggerHaptic('medium')
+                      navigateTo('memories')
+                    }}
+                  >
+                    <span className="menu-card-icon-orb" aria-hidden="true">
+                      <CyberIcon name="memories" size={48} />
+                    </span>
+                    <span className="menu-card-title">Memories</span>
+                    <span className="menu-card-arrow" aria-hidden="true">
+                      →
+                    </span>
+                  </button>
 
-                <button
-                  type="button"
-                  className="menu-action-card cyber-bracket-card"
-                  style={
-                    { '--menu-card-accent': '#34d399' } as React.CSSProperties
-                  }
-                  onClick={() => {
-                    triggerHaptic('medium')
-                    navigateTo('memories')
-                  }}
-                >
-                  <span className="menu-card-icon-orb" aria-hidden="true">
-                    <CyberIcon name="memories" size={48} />
-                  </span>
-                  <span className="menu-card-title">Memory Library</span>
-                  <span className="menu-card-arrow" aria-hidden="true">
-                    →
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    className="menu-action-card cyber-bracket-card"
+                    style={
+                      { '--menu-card-accent': '#fbbf24' } as React.CSSProperties
+                    }
+                    onClick={() => {
+                      triggerHaptic('medium')
+                      setStatsTab('leaderboard')
+                      navigateTo('stats')
+                    }}
+                  >
+                    <span className="menu-card-icon-orb" aria-hidden="true">
+                      <CyberIcon name="graphs" size={48} />
+                    </span>
+                    <span className="menu-card-title">Statistics</span>
+                    <span className="menu-card-arrow" aria-hidden="true">
+                      →
+                    </span>
+                  </button>
 
-                <button
-                  type="button"
-                  className="menu-action-card cyber-bracket-card"
-                  style={
-                    { '--menu-card-accent': '#fbbf24' } as React.CSSProperties
-                  }
-                  onClick={() => {
-                    triggerHaptic('medium')
-                    setStatsTab('leaderboard')
-                    navigateTo('stats')
-                  }}
-                >
-                  <span className="menu-card-icon-orb" aria-hidden="true">
-                    <CyberIcon name="graphs" size={48} />
-                  </span>
-                  <span className="menu-card-title">CXP Statistics</span>
-                  <span className="menu-card-arrow" aria-hidden="true">
-                    →
-                  </span>
-                </button>
+                  <a
+                    href="https://t.me/symmcity"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="menu-action-card cyber-bracket-card"
+                    style={
+                      { '--menu-card-accent': '#38bdf8' } as React.CSSProperties
+                    }
+                    onClick={(e) => {
+                      if (hasTelegramClientWrapper()) {
+                        e.preventDefault()
+                        triggerHaptic('medium')
+                        openTelegramGroupOrExternal('https://t.me/symmcity')
+                      }
+                    }}
+                  >
+                    <span className="menu-card-icon-orb" aria-hidden="true">
+                      <CyberIcon name="telegram-portal" size={48} />
+                    </span>
+                    <span className="menu-card-title">Chat</span>
+                    <span className="menu-card-arrow" aria-hidden="true">
+                      →
+                    </span>
+                  </a>
+                </div>
               </div>
             )}
 

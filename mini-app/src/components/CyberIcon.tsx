@@ -102,6 +102,8 @@ export type CyberIconName =
   | 'location'
   | 'music'
   | 'key'
+  | 'menu'
+  | 'logout'
   | 'user'
 
 const RASTER_ASSET_MAP: Partial<Record<CyberIconName, string>> = {
@@ -693,6 +695,19 @@ function renderVectorGlyph(
       return (
         <>
           <path d="M16 4h4v4M4 20L20 4M20 16v4h-4M14.5 14.5L20 20M4 4l5.5 5.5" stroke={grad} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )
+    case 'menu':
+      return (
+        <>
+          <path d="M4 6.5h16M4 12h16M4 17.5h16" stroke={grad} strokeWidth="2.1" strokeLinecap="round" />
+        </>
+      )
+    case 'logout':
+      return (
+        <>
+          <path d="M9 20H5.8A1.8 1.8 0 0 1 4 18.2V5.8A1.8 1.8 0 0 1 5.8 4H9" stroke={c1} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M15.5 16.5L20 12l-4.5-4.5M20 12H9.5" stroke={grad} strokeWidth="1.95" strokeLinecap="round" strokeLinejoin="round" />
         </>
       )
     case 'user':
