@@ -13,6 +13,7 @@ import {
   BuildGameView,
   type BuildSubTab,
 } from './components/BuildGameView'
+import { CitizenAvatar } from './components/CitizenAvatar'
 import { CitizenDirectoryView } from './components/CitizenDirectoryView'
 import {
   ClickerGameView,
@@ -1795,11 +1796,18 @@ export function App() {
                       ? '0.88rem'
                       : '0.96rem'
               return (
-                <span
-                  className="sidebar-user-name"
-                  style={{ fontSize: autoFontSize }}
-                >
-                  {label}
+                <span className="sidebar-user-inner">
+                  <CitizenAvatar
+                    userId={myUserId}
+                    name={label}
+                    size={26}
+                  />
+                  <span
+                    className="sidebar-user-name"
+                    style={{ fontSize: autoFontSize }}
+                  >
+                    {label}
+                  </span>
                 </span>
               )
             })()}
@@ -3520,6 +3528,11 @@ export function App() {
                                   `#${idx + 1}`
                                 )}
                               </span>
+                              <CitizenAvatar
+                                userId={row.user_id}
+                                name={row.display_name || row.username || 'C'}
+                                size={32}
+                              />
                               <div className="lb-user">
                                 <div className="lb-name">
                                   <button

@@ -8,6 +8,7 @@ import type {
   BuildStatePayload,
   BuildTile,
 } from '../types'
+import { CitizenAvatar } from './CitizenAvatar'
 import { CyberIcon } from './CyberIcon'
 
 export type BuildSubTab = 'city' | 'raids' | 'upgrades' | 'style' | 'ranks'
@@ -1395,6 +1396,11 @@ export function BuildGameView({
                         `#${idx + 1}`
                       )}
                     </span>
+                    <CitizenAvatar
+                      userId={row.user_id}
+                      name={row.display_name}
+                      size={32}
+                    />
                     <div className="lb-user">
                       <div className="lb-name">
                         {onOpenProfile ? (

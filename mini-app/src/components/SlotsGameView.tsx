@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { slotsApi } from '../api'
 import { triggerHaptic } from '../telegram'
+import { CitizenAvatar } from './CitizenAvatar'
 import type {
   SlotBootstrapPayload,
   SlotCabinetSkinDef,
@@ -1990,6 +1991,11 @@ export function SlotsGameView({
                           `#${idx + 1}`
                         )}
                       </span>
+                      <CitizenAvatar
+                        userId={row.user_id}
+                        name={row.display_name}
+                        size={32}
+                      />
                       <div className="lb-user">
                         <div className="lb-name">
                           {onOpenProfile ? (

@@ -9,6 +9,7 @@ import type {
   OwnedCurioItem,
   UserProfilePayload,
 } from '../types'
+import { CitizenAvatar } from './CitizenAvatar'
 import { CurioArtIcon } from './CurioArtIcon'
 import { formatCompactCxp } from './CxpGraphsView'
 import { CyberIcon, CyberTokenIcon } from './CyberIcon'
@@ -406,9 +407,12 @@ export function ProfileView({
         )}
 
         <div className="profile-identity-block">
-          <div className="profile-avatar-monogram" aria-hidden="true">
-            {(profile.display_name || '?').slice(0, 1).toUpperCase()}
-          </div>
+          <CitizenAvatar
+            userId={profile.user_id}
+            name={profile.display_name}
+            size={60}
+            className="profile-hero-avatar"
+          />
           <div className="profile-identity-text">
             <h2 className="section-heading">{profile.display_name}</h2>
             <div className="tiny-hint icon-inline-row">

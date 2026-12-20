@@ -9788,3 +9788,61 @@ html[data-motion-paused='true'] .build-svg-spin-slow {
   opacity: 0.7;
   cursor: wait;
 }
+
+/* Telegram Citizen Avatars & Sidebar User Row */
+.citizen-avatar-wrap {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 0.65rem;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: linear-gradient(
+    135deg,
+    var(--accent),
+    var(--accent-secondary, #a78bfa)
+  );
+  border: 1px solid color-mix(in srgb, var(--accent) 48%, rgba(255, 255, 255, 0.2));
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.citizen-avatar-wrap.is-round {
+  border-radius: 999px;
+}
+
+.citizen-avatar-img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.citizen-avatar-initial {
+  font-weight: 900;
+  color: #ffffff;
+  line-height: 1;
+  user-select: none;
+}
+
+.sidebar-user-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.sidebar-user-inner .sidebar-user-name {
+  inline-size: auto;
+  text-align: left;
+}
+
+/* Allow 4-column lb-row / cxp-lb-top when CitizenAvatar is present */
+.lb-row {
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+}
+
+.cxp-lb-top {
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+}

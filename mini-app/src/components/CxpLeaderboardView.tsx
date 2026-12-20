@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { cxpApi } from '../api'
 import { triggerHaptic } from '../telegram'
+import { CitizenAvatar } from './CitizenAvatar'
 import { CATEGORY_META, formatCompactCxp } from './CxpGraphsView'
 import { CyberIcon } from './CyberIcon'
 import type {
@@ -250,6 +251,12 @@ export function CxpLeaderboardView({
                   `#${row.rank}`
                 )}
               </span>
+
+              <CitizenAvatar
+                userId={row.user_id}
+                name={row.display_name}
+                size={34}
+              />
 
               <div className="cxp-lb-identity">
                 <div className="lb-name">

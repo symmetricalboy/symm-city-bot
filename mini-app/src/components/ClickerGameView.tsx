@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { clickerApi } from '../api'
 import { triggerHaptic } from '../telegram'
+import { CitizenAvatar } from './CitizenAvatar'
 import type {
   ClickerBootstrapPayload,
   ClickerColorwayDef,
@@ -1584,6 +1585,11 @@ export function ClickerGameView({
                           `#${idx + 1}`
                         )}
                       </span>
+                      <CitizenAvatar
+                        userId={row.user_id}
+                        name={row.display_name}
+                        size={32}
+                      />
                       <div className="lb-user">
                         <div className="lb-name">
                           {onOpenProfile ? (

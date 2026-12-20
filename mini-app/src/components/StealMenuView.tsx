@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { stealApi } from '../api'
 import { triggerHaptic } from '../telegram'
+import { CitizenAvatar } from './CitizenAvatar'
 import type {
   StealBootstrapPayload,
   StealConsumableKey,
@@ -754,6 +755,11 @@ export function StealMenuView({
                           `#${idx + 1}`
                         )}
                       </span>
+                      <CitizenAvatar
+                        userId={row.user_id}
+                        name={row.display_name}
+                        size={32}
+                      />
                       <div className="lb-user">
                         <div className="lb-name">
                           {onOpenProfile ? (

@@ -9,9 +9,10 @@ from datetime import datetime, timezone
 import json
 import logging
 import os
+import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 import httpx
 from pydantic import BaseModel, Field
 
@@ -1241,3 +1242,89 @@ async def select_or_purchase_citizen_title(
         "telegram_tag_note": tg_note,
         "titles": TITLES_CATALOG,
     }
+
+
+# =========================================================================
+# 6. CACHED TELEGRAM PROFILE AVATAR PROXY
+# =========================================================================
+
+# Cache: user_id -> (expires_monotonic, image_bytes_or_none, content_type)
+_AVATAR_CACHE: dict[int, tuple[float, bytes | None, str]] = {}
+_AVATAR_TTL_FOUND = 6 * 3600.0
+_AVATAR_TTL_MISSING = 30 * 60.0
+
+
+@social_router.get("/avatar/{target_user_id}")
+async def get_telegram_user_avatar(target_user_id: int):
+    """
+    Proxy & cache a citizen's Telegram profile photo via Bot API `getUserProfilePhotos` + `getFile`.
+    Never exposes TELEGRAM_BOT_TOKEN to the client. Returns 404 if the user has no public photo.
+    """
+    if target_user_id <= 0:
+        raise HTTPException(status_code=404, detail="No avatar.")
+
+    now = time.monotonic()
+    cached = _AVATAR_CACHE.get(target_user_id)
+    if cached and cached[0] > now:
+        img_bytes, ctype = cached[1], cached[2]
+        if not img_bytes:
+            raise HTTPException(status_code=404, detail="No avatar.")
+        return Response(
+            content=img_bytes,
+            media_type=ctype,
+            headers={"Cache-Control": "public, max-age=21600"},
+        )
+
+    bot_token = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+    if not bot_token:
+        raise HTTPException(status_code=404, detail="Bot token unavailable.")
+
+    base_url = f"https://api.telegram.org/bot{bot_token}"
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            r1 = await client.get(
+                f"{base_url}/getUserProfilePhotos",
+                params={"user_id": int(target_user_id), "limit": 1},
+            )
+            d1 = r1.json() if r1.status_code == 200 else {}
+            photos = (d1.get("result") or {}).get("photos") or []
+            if not photos or not photos[0]:
+                _AVATAR_CACHE[target_user_id] = (now + _AVATAR_TTL_MISSING, None, "image/jpeg")
+                raise HTTPException(status_code=404, detail="No public profile photo.")
+
+            # Pick a crisp medium size (around 160-320px) for fast loading
+            sizes = photos[0]
+            chosen = sizes[min(1, len(sizes) - 1)]
+            file_id = chosen.get("file_id")
+            if not file_id:
+                _AVATAR_CACHE[target_user_id] = (now + _AVATAR_TTL_MISSING, None, "image/jpeg")
+                raise HTTPException(status_code=404, detail="No file_id.")
+
+            r2 = await client.get(f"{base_url}/getFile", params={"file_id": file_id})
+            d2 = r2.json() if r2.status_code == 200 else {}
+            file_path = (d2.get("result") or {}).get("file_path")
+            if not file_path:
+                _AVATAR_CACHE[target_user_id] = (now + _AVATAR_TTL_MISSING, None, "image/jpeg")
+                raise HTTPException(status_code=404, detail="No file_path.")
+
+            r3 = await client.get(f"https://api.telegram.org/file/bot{bot_token}/{file_path}")
+            if r3.status_code != 200 or not r3.content:
+                _AVATAR_CACHE[target_user_id] = (now + _AVATAR_TTL_MISSING, None, "image/jpeg")
+                raise HTTPException(status_code=404, detail="Could not download avatar.")
+
+            ctype = "image/webp" if file_path.lower().endswith(".webp") else "image/jpeg"
+            # Keep memory bounded if cache grows very large
+            if len(_AVATAR_CACHE) > 600:
+                _AVATAR_CACHE.clear()
+            _AVATAR_CACHE[target_user_id] = (now + _AVATAR_TTL_FOUND, r3.content, ctype)
+            return Response(
+                content=r3.content,
+                media_type=ctype,
+                headers={"Cache-Control": "public, max-age=21600"},
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.debug("Avatar fetch failed for user %s: %s", target_user_id, exc)
+        _AVATAR_CACHE[target_user_id] = (now + 300.0, None, "image/jpeg")
+        raise HTTPException(status_code=404, detail="Avatar unavailable.")

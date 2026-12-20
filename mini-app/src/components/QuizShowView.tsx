@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { quizApi } from '../api'
 import type { QuizShowStatePayload } from '../types'
+import { CitizenAvatar } from './CitizenAvatar'
 import { CyberIcon } from './CyberIcon'
 
 export type QuizTab = 'stage' | 'host' | 'queue' | 'ranks'
@@ -939,6 +940,11 @@ export function QuizShowView({
                             `#${idx + 1}`
                           )}
                         </span>
+                        <CitizenAvatar
+                          userId={row.user_id}
+                          name={row.display_name}
+                          size={32}
+                        />
                         <div className="lb-user">
                           <div className="lb-name">
                             {onOpenProfile ? (

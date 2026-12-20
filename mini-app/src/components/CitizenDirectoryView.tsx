@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { socialApi } from '../api'
 import { triggerHaptic } from '../telegram'
 import type { SocialMemberSummary } from '../types'
+import { CitizenAvatar } from './CitizenAvatar'
 import { formatCompactCxp } from './CxpGraphsView'
 import { CyberIcon } from './CyberIcon'
 
@@ -68,9 +69,11 @@ export function CitizenDirectoryView({
           onSelectCitizen(myUserId)
         }}
       >
-        <div className="profile-avatar-monogram" aria-hidden="true">
-          {(myRow?.display_name || myDisplayName || '?').slice(0, 1).toUpperCase()}
-        </div>
+        <CitizenAvatar
+          userId={myUserId}
+          name={myRow?.display_name || myDisplayName}
+          size={48}
+        />
         <div className="citizen-self-cta-copy">
           <span className="pill-badge">Your Citizen Profile</span>
           <strong>{myRow?.display_name || myDisplayName}</strong>
@@ -141,9 +144,12 @@ export function CitizenDirectoryView({
                     onSelectCitizen(m.user_id)
                   }}
                 >
-                  <div className="citizen-dir-avatar" aria-hidden="true">
-                    {(m.display_name || '?').slice(0, 1).toUpperCase()}
-                  </div>
+                  <CitizenAvatar
+                    userId={m.user_id}
+                    name={m.display_name}
+                    size={38}
+                    round={false}
+                  />
                   <div className="citizen-dir-info">
                     <div className="citizen-dir-name-line">
                       <strong>{m.display_name}</strong>
