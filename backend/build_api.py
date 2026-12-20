@@ -60,7 +60,7 @@ from build_engine import (
 )
 from database import db
 from group_announcer import schedule_group_announcement
-from mini_app_auth import get_authenticated_user
+from triad_api import get_authenticated_user
 
 logger = logging.getLogger(__name__)
 
