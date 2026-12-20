@@ -249,38 +249,8 @@ UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
 }
 
 # ---------------------------------------------------------------------------
-# THIRSTY SPIN REFILL PACKS, HYPE FRENZY STAGES, CABINET SKINS, & MILESTONES
+# HYPE FRENZY STAGES, CABINET SKINS, & MILESTONES
 # ---------------------------------------------------------------------------
-
-SPIN_PACKS: list[dict[str, Any]] = [
-    {
-        "key": "sip_10",
-        "name": "Quick Thirst Sip",
-        "spins": 10,
-        "cost_cxp": 1350,
-        "badge": "🥤",
-        "tagline": "+10 Instant Spins (stacks above your bank limit!).",
-    },
-    {
-        "key": "sixpack_30",
-        "name": "Neon Six-Pack",
-        "spins": 30,
-        "cost_cxp": 3750,
-        "badge": "⚡",
-        "popular": True,
-        "tagline": "+30 Instant Spins — perfect for 3× & 5× Multi-Spin runs!",
-    },
-    {
-        "key": "barrel_75",
-        "name": "High-Roller Barrel",
-        "spins": 75,
-        "cost_cxp": 8850,
-        "badge": "🛢️",
-        "tagline": "+75 Instant Spins — best per-spin rate for 10× & 25× blitzes!",
-    },
-]
-
-SPIN_PACK_BY_KEY = {p["key"]: p for p in SPIN_PACKS}
 
 HYPE_STAGES: list[dict[str, Any]] = [
     {"stage": 0, "name": "Bronze Hype Crate", "target": 75, "base_cxp": 120, "free_spins": 2},
@@ -432,10 +402,6 @@ class VaultRaidPickRequest(BaseModel):
 
 class SlotUpgradeRequest(BaseModel):
     track: Literal["regen", "bank", "juice", "luck", "raid"]
-
-
-class BuySpinsRequest(BaseModel):
-    pack_key: Literal["sip_10", "sixpack_30", "barrel_75"]
 
 
 class EquipSkinRequest(BaseModel):
@@ -1161,7 +1127,7 @@ async def get_slots_state(auth_user: dict = Depends(get_authenticated_user)):
             "min_bet_per_spin": MIN_BET_PER_SPIN,
             "max_bet_per_spin": MAX_BET_PER_SPIN,
             "upgrades": UPGRADE_TRACKS,
-            "spin_packs": SPIN_PACKS,
+            "spin_packs": [],
             "skins": CABINET_SKINS,
             "milestones": MILESTONES,
         },
@@ -1680,81 +1646,6 @@ async def buy_slots_upgrade(
         "bonus_spins": bonus_spins,
         "state": _serialize_slots_state(u_row, s_row, now_utc),
         "leaderboard": leaderboard,
-    }
-
-
-@slots_router.post("/buy-spins")
-async def buy_thirsty_spins(
-    payload: BuySpinsRequest,
-    auth_user: dict = Depends(get_authenticated_user),
-):
-    if not db.pool:
-        raise HTTPException(status_code=503, detail="Database unavailable.")
-
-    pack = SPIN_PACK_BY_KEY.get(payload.pack_key)
-    if not pack:
-        raise HTTPException(status_code=400, detail="Unknown spin pack.")
-
-    uid, disp, uname = _extract_auth_identity(auth_user)
-    now_utc = datetime.now(timezone.utc)
-    cost = int(pack["cost_cxp"])
-    added_spins = int(pack["spins"])
-
-    async with db.pool.acquire() as conn:
-        async with conn.transaction():
-            u_row, s_row, snap = await _ensure_user_and_slots_row(
-                conn, uid, disp, uname, now_utc
-            )
-            cur_cxp = int(u_row.get("cxp") or 0)
-            if cur_cxp < cost:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Need {cost:,} CXP for {pack['name']} (you have {cur_cxp:,} CXP).",
-                )
-
-            new_spins = int(snap["spins"]) + added_spins
-            new_anchor = (
-                now_utc if new_spins >= snap["bank_capacity"] else snap["last_regen_at"]
-            )
-
-            await conn.execute(
-                """
-                UPDATE slots_user_state
-                SET spins = $2,
-                    last_regen_at = $3,
-                    total_spent_cxp = total_spent_cxp + $4,
-                    updated_at = $5
-                WHERE user_id = $1
-                """,
-                uid,
-                new_spins,
-                new_anchor,
-                cost,
-                now_utc,
-            )
-            s_row["spins"] = new_spins
-            s_row["last_regen_at"] = new_anchor
-            s_row["total_spent_cxp"] = int(s_row["total_spent_cxp"]) + cost
-
-            new_bal = await _apply_slots_cxp_delta_in_tx(
-                conn,
-                user_id=uid,
-                delta_cxp=-cost,
-                sub_type="spin_buy",
-                metadata={
-                    "pack_key": pack["key"],
-                    "spins_added": added_spins,
-                },
-            )
-            u_row["cxp"] = new_bal
-
-    return {
-        "ok": True,
-        "pack_key": pack["key"],
-        "pack_name": pack["name"],
-        "spins_added": added_spins,
-        "cost_cxp": cost,
-        "state": _serialize_slots_state(u_row, s_row, now_utc),
     }
 
 

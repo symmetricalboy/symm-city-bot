@@ -741,7 +741,9 @@ export function SlotsGameView({
     if (availSpins <= 0) {
       setAutoSpin(false)
       triggerHaptic('error')
-      onShowToast('Out of spins! Grab a Thirsty Spin Pack or wait for regen.')
+      onShowToast(
+        'Out of spins! Wait for your Spin Generator recharge or claim your Daily Drop.',
+      )
       return
     }
 
@@ -1115,29 +1117,6 @@ export function SlotsGameView({
     }
   }
 
-  const handleBuySpinPack = async (
-    packKey: 'sip_10' | 'sixpack_30' | 'barrel_75',
-  ) => {
-    if (busyShop) return
-    try {
-      setBusyShop(true)
-      const res = await slotsApi.buySpins(packKey)
-      triggerHaptic('success')
-      if (!muted) playSlotWinFanfare('mega')
-      setBoot((prev) => (prev ? { ...prev, state: res.state } : prev))
-      setLiveCountdownSec(res.state.next_drop_sec)
-      onLiveCxpChange(res.state.cxp)
-      onShowToast(
-        `+${res.spins_added} Spins added! (${res.state.spins} Spins ready)`,
-      )
-    } catch (e) {
-      triggerHaptic('error')
-      onShowToast(e instanceof Error ? e.message : 'Could not purchase spins.')
-    } finally {
-      setBusyShop(false)
-    }
-  }
-
   const handleClaimDailyDrop = async () => {
     if (busyShop || !state.daily_drop_available) return
     try {
@@ -1285,16 +1264,6 @@ export function SlotsGameView({
                       <span>Free Drop!</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="btn-secondary btn-xs"
-                    onClick={() => {
-                      triggerHaptic('select')
-                      onNavigateSubTab('shop')
-                    }}
-                  >
-                    + Get Spins
-                  </button>
                 </div>
               </div>
 
@@ -1678,20 +1647,33 @@ export function SlotsGameView({
                             }`}
                     </span>
                   </button>
+                ) : state.daily_drop_available ? (
+                  <button
+                    type="button"
+                    className="slots-spin-btn is-empty-spins"
+                    disabled={busyShop}
+                    onClick={() => void handleClaimDailyDrop()}
+                  >
+                    <span className="slots-spin-gloss" aria-hidden="true" />
+                    <span className="slots-spin-main-label">DAILY SPINS</span>
+                    <span className="slots-spin-sub-label">
+                      Claim +8–15 Free Spins Now!
+                    </span>
+                  </button>
                 ) : (
                   <button
                     type="button"
                     className="slots-spin-btn is-empty-spins"
                     onClick={() => {
-                      triggerHaptic('medium')
-                      onNavigateSubTab('shop')
+                      triggerHaptic('select')
+                      onNavigateSubTab('upgrades')
                     }}
                   >
                     <span className="slots-spin-gloss" aria-hidden="true" />
-                    <span className="slots-spin-main-label">GET SPINS</span>
+                    <span className="slots-spin-main-label">RECHARGING</span>
                     <span className="slots-spin-sub-label">
-                      +{state.regen_batch} in {formatCountdown(liveCountdownSec)}{' '}
-                      or Refill Now
+                      +{state.regen_batch} Spins in{' '}
+                      {formatCountdown(liveCountdownSec)}
                     </span>
                   </button>
                 )}
@@ -1855,7 +1837,7 @@ export function SlotsGameView({
         )}
       </div>
 
-      {/* ================= PAGE 3: THIRSTY SPIN SHOP & CABINET SKINS ================= */}
+      {/* ================= PAGE 3: DAILY DROP & CABINET SKINS ================= */}
       <div
         role="tabpanel"
         aria-labelledby="slots-tab-shop"
@@ -1876,7 +1858,9 @@ export function SlotsGameView({
                   </h2>
                   <p className="muted-copy">
                     Claim <strong>+8 to +15 Free Spins</strong> every day &mdash;
-                    stacks right on top of your Spin Bank!
+                    stacks right on top of your Spin Bank! Passive spins also
+                    recharge automatically (+{state.regen_batch} every{' '}
+                    {state.regen_interval_min}m).
                   </p>
                 </div>
               </div>
@@ -1898,129 +1882,66 @@ export function SlotsGameView({
               </button>
             </section>
 
-            {/* Thirsty Spin Refill Packs */}
+            {/* Decorative Slot Cabinet Skins */}
             <section className="panel-card cyber-bracket-card">
               <span className="pill-badge">
-                Instant Overcharge &bull; Stacks Above {state.bank_capacity}-Spin Cap
+                Cabinet Customization &bull; {state.unlocked_skins.length}/
+                {catalog.skins.length} Owned
               </span>
               <h2 className="section-heading icon-inline-row">
-                <CyberIcon name="bolt" size={20} />
-                <span>Thirsty Spin Refills</span>
+                <CyberIcon name="palette" size={20} />
+                <span>Arcade Cabinet Skins</span>
               </h2>
-              <p className="muted-copy">
-                Out of spins right before a Hype Frenzy Chest or craving a{' '}
-                <code>10×</code> high-roller streak? Top up your spins
-                instantly:
-              </p>
-
-              <div className="slots-pack-grid">
-                {catalog.spin_packs.map((pack) => {
-                  const canAfford = state.cxp >= pack.cost_cxp
+              <div className="cosmetic-grid">
+                {catalog.skins.map((sk) => {
+                  const owned = state.unlocked_skins.includes(sk.key)
+                  const equipped = state.equipped_skin === sk.key
+                  const canAfford = state.cxp >= sk.cost
                   return (
                     <article
-                      key={pack.key}
-                      className={`slots-pack-card ${
-                        pack.popular ? 'is-popular-pack' : ''
+                      key={sk.key}
+                      className={`cosmetic-item-card ${
+                        equipped ? 'is-equipped' : ''
                       }`}
                     >
-                      <div className="row-between">
-                        <div className="slots-pack-head">
-                          <span className="slots-pack-badge" aria-hidden="true">
-                            <CyberIcon name="ticket" size={24} />
-                          </span>
-                          <div>
-                            <div className="slots-pack-title-row">
-                              <h3 className="sub-heading">{pack.name}</h3>
-                              {pack.popular && (
-                                <span className="popular-ribbon">HOT</span>
-                              )}
-                            </div>
-                            <p className="tiny-hint">{pack.tagline}</p>
-                          </div>
+                      <div className="cosmetic-preview-row">
+                        <span
+                          className="mini-button-swatch"
+                          style={{
+                            background: sk.frame_grad,
+                            boxShadow: `0 0 12px ${sk.glow_color}`,
+                          }}
+                          aria-hidden="true"
+                        />
+                        <div className="cosmetic-meta">
+                          <strong>{sk.name}</strong>
+                          <span className="tiny-hint">{sk.tagline}</span>
                         </div>
-                        <span className="slots-pack-amount">
-                          +{pack.spins} Spins
-                        </span>
                       </div>
-
                       <button
                         type="button"
-                        className="btn-primary btn-wide"
-                        disabled={busyShop || !canAfford}
-                        onClick={() => void handleBuySpinPack(pack.key)}
+                        className={
+                          equipped
+                            ? 'btn-secondary btn-compact'
+                            : 'btn-primary btn-compact'
+                        }
+                        disabled={
+                          busyShop || equipped || (!owned && !canAfford)
+                        }
+                        onClick={() => void handleEquipSkin(sk.key)}
                       >
-                        {canAfford
-                          ? `Buy +${pack.spins} Spins for ${pack.cost_cxp.toLocaleString()} CXP`
-                          : `Need ${pack.cost_cxp.toLocaleString()} CXP`}
+                        {equipped
+                          ? 'Equipped'
+                          : owned
+                            ? 'Equip'
+                            : canAfford
+                              ? `Unlock (${sk.cost.toLocaleString()} CXP)`
+                              : `Need ${sk.cost.toLocaleString()} CXP`}
                       </button>
                     </article>
                   )
                 })}
               </div>
-            </section>
-
-            {/* Decorative Slot Cabinet Skins (Progressive Disclosure) */}
-            <section className="panel-card cyber-bracket-card">
-              <details className="cyber-disclosure">
-                <summary className="cyber-disclosure-summary">
-                  <span>
-                    Customize Arcade Cabinet Skin ({state.unlocked_skins.length}/
-                    {catalog.skins.length} Owned)
-                  </span>
-                </summary>
-                <div className="cyber-disclosure-body">
-                  <div className="cosmetic-grid">
-                    {catalog.skins.map((sk) => {
-                      const owned = state.unlocked_skins.includes(sk.key)
-                      const equipped = state.equipped_skin === sk.key
-                      const canAfford = state.cxp >= sk.cost
-                      return (
-                        <article
-                          key={sk.key}
-                          className={`cosmetic-item-card ${
-                            equipped ? 'is-equipped' : ''
-                          }`}
-                        >
-                          <div className="cosmetic-preview-row">
-                            <span
-                              className="mini-button-swatch"
-                              style={{
-                                background: sk.frame_grad,
-                                boxShadow: `0 0 12px ${sk.glow_color}`,
-                              }}
-                              aria-hidden="true"
-                            />
-                            <div className="cosmetic-meta">
-                              <strong>{sk.name}</strong>
-                              <span className="tiny-hint">{sk.tagline}</span>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            className={
-                              equipped
-                                ? 'btn-secondary btn-compact'
-                                : 'btn-primary btn-compact'
-                            }
-                            disabled={
-                              busyShop || equipped || (!owned && !canAfford)
-                            }
-                            onClick={() => void handleEquipSkin(sk.key)}
-                          >
-                            {equipped
-                              ? 'Equipped'
-                              : owned
-                                ? 'Equip'
-                                : canAfford
-                                  ? `Unlock (${sk.cost.toLocaleString()} CXP)`
-                                  : `Need ${sk.cost.toLocaleString()} CXP`}
-                          </button>
-                        </article>
-                      )
-                    })}
-                  </div>
-                </div>
-              </details>
             </section>
           </div>
         )}

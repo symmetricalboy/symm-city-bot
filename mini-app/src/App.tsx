@@ -1598,8 +1598,8 @@ export function App() {
                     {
                       key: 'shop',
                       id: 'slots-tab-shop',
-                      icon: 'ticket',
-                      label: 'Spin Shop',
+                      icon: 'palette',
+                      label: 'Daily & Style',
                       active: slotsTab === 'shop',
                       onSelect: () => setSlotsTab('shop'),
                     },

@@ -480,19 +480,6 @@ export const slotsApi = {
       body: JSON.stringify({ track }),
     }),
 
-  buySpins: (packKey: 'sip_10' | 'sixpack_30' | 'barrel_75') =>
-    requestJson<{
-      ok: boolean
-      pack_key: string
-      pack_name: string
-      spins_added: number
-      cost_cxp: number
-      state: SlotPlayerState
-    }>('/api/slots/buy-spins', {
-      method: 'POST',
-      body: JSON.stringify({ pack_key: packKey }),
-    }),
-
   dailyDrop: () =>
     requestJson<{
       ok: boolean
