@@ -49,7 +49,7 @@ SYMM_CITY_KNOWLEDGE = """
   - **Member Profiles, AI Memory Library & All-Games Leaderboards**: View any member's level, rank, bio, unlocked achievements, Curio Cabinet (with gifter notes), cross-game stats, recent activity, dedicated leaderboards for every game, 12 purchasable cyberpunk app themes, and the searchable **AI Memory Library** exploring the chatbot's long-term memories & citizen dossiers.
 - **Translation Commands**: Powered by `gemini-helium` (Gemini Helium, high thinking). Quick translation with `/en`, `/es`, `/fr`, `/de`, `/it`, `/nl`, `/pt`, `/ru`, `/uk` (`/ua`), `/el` (`/gr`), `/sk`, `/tr`, `/fa` (`/farsi`), `/id`, `/hi`, `/da` (`/dr`), `/ja` (`/jp`), `/ar`, or `/translate` (`/tl`) for an interactive menu.
 - **Time Zone & Utility Commands**: `/settime <location>` (`/settz`, `/timezone`, `/setloc`), `/time [location | @username]` (`/tz`, `/clock`, `/now`), `/help` (`/info`, `/about`), `/commands` (`/cmds`, `/cmd`, `/aliases`), `/rules` (`/rule`, `/guidelines`), `/ping` (`/status`, `/latency`, `/pong`), `/setchannel` (`/linkchannel`).
-- **Moderation & Alerts**: Mention `@admin` in the group to ping all administrators. Moderation tools include `/mute`, `/unmute`, `/kick`, `/ban`.
+- **Moderation & Alerts**: Mention `@admin` in the group to ping all administrators. Moderation & admin tools include `/mute`, `/unmute`, `/kick`, `/ban`, and `/refreshmemory` (on-demand full memory compiler & exhaustive citizen dossier rebuild).
 - **Channel Post Drafting**: Authorized channel admins can use `/draft` in DM to format and preview posts with custom URL buttons.
 """
 

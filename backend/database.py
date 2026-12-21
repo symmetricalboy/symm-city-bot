@@ -3848,7 +3848,7 @@ class Database:
                               OR content LIKE '🇸🇦 [AR]%'
                           )
                       )
-                      AND content !~ '^/(gamble|g|bet|slots|slot|spin|triad|cards|duel|tt|steal|s|rob|yoink|heist|mug|level|lvl|xp|cxp|stats|rank|bal|balance|me|leaderboard|lb|top|ranks|leaders|history|h|hist|chart|charts|graph|ledger|pnl|give|gift|donate|send|admingive|admingift|admindonate|adminsend|ping|status|latency|pong|checkid|uid|whois)([[:space:]]|$|@)'
+                      AND content !~ '^/(gamble|g|bet|slots|slot|spin|triad|cards|duel|tt|steal|s|rob|yoink|heist|mug|level|lvl|xp|cxp|stats|rank|bal|balance|me|leaderboard|lb|top|ranks|leaders|history|h|hist|chart|charts|graph|ledger|pnl|give|gift|donate|send|admingive|admingift|admindonate|adminsend|refreshmemory|compilememory|curatememory|ping|status|latency|pong|checkid|uid|whois)([[:space:]]|$|@)'
                     ORDER BY created_at DESC, message_id DESC
                     LIMIT $2
                     """,

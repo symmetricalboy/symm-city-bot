@@ -76,7 +76,7 @@ from handlers.translation import (
     translate_callback,
 )
 from handlers.moderation import mute_cmd, unmute_cmd, kick_cmd, ban_cmd
-from handlers.ai_chat import ask_cmd, reply_to_bot_cmd
+from handlers.ai_chat import ask_cmd, refresh_memory_cmd, reply_to_bot_cmd
 from handlers.time import time_cmd, settime_cmd
 from handlers.ping import ping_cmd
 from handlers.channel_link import set_channel_cmd
@@ -171,7 +171,7 @@ async def auth_middleware(update: Update, context) -> None:
                 or first_cmd in ("/setchannel", "/linkchannel")
                 or message_text.startswith("/start question")
                 or message_text.startswith("/start trivia")
-                or first_cmd in ("/question", "/trivia", "/quiz", "/q", "/cancel", "/abort")
+                or first_cmd in ("/question", "/trivia", "/quiz", "/q", "/cancel", "/abort", "/refreshmemory", "/compilememory", "/curatememory")
                 or message_text.startswith("/start triad")
                 or message_text.startswith("/start slots")
                 or message_text.startswith("/start gamble")
@@ -461,7 +461,14 @@ def main() -> None:
     application.add_handler(CommandHandler("kick", kick_cmd))
     application.add_handler(CommandHandler("ban", ban_cmd))
 
-    # AI Chat (/ask, /?, aliases, file/photo caption commands, @bot mentions, and direct replies)
+    # AI Chat (/ask, /?, aliases, file/photo caption commands, @bot mentions, direct replies, & admin /refreshmemory)
+    application.add_handler(
+        CommandHandler(
+            ["refreshmemory", "compilememory", "curatememory"],
+            refresh_memory_cmd,
+            block=False,
+        )
+    )
     application.add_handler(
         CommandHandler(["ask", "ai", "chat", "symm", "bot"], ask_cmd, block=False)
     )

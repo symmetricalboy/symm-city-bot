@@ -12,6 +12,7 @@ from telegram.ext import CallbackContext
 
 from database import db
 from gemini_service import get_gemini_client, parse_chat_file_payload
+from handlers.common import is_user_admin
 from handlers.cxp import (
     AI_CHAT_COOLDOWN_SECONDS,
     AI_CHAT_CXP,
@@ -748,3 +749,137 @@ async def reply_to_bot_cmd(update: Update, context: CallbackContext):
         reply_ctx=reply_ctx,
         media_type=media_type,
     )
+
+
+async def refresh_memory_cmd(update: Update, context: CallbackContext):
+    """
+    Admin-only `/refreshmemory` (aliases: `/compilememory`, `/curatememory`):
+    Triggers a complete on-demand run of chat digestion, embedding backfill,
+    multi-pass search-grounded memory curation, and exhaustive recompilation
+    of all citizen dossiers.
+    """
+    if not update.effective_user or not update.message or not update.effective_chat:
+        return
+
+    if getattr(update.effective_user, "is_bot", True) and not update.message.sender_chat:
+        return
+
+    from bot import BOT_OWNER_ID
+
+    config = await db.get_config()
+    main_group_id = config.get("main_group_id") if config else None
+    chat_id = update.effective_chat.id
+    check_chat_id = main_group_id or chat_id
+
+    actor_id = update.effective_user.id
+    is_authorized = bool(BOT_OWNER_ID and actor_id == BOT_OWNER_ID)
+
+    if not is_authorized and update.message.sender_chat:
+        sc = update.message.sender_chat
+        if main_group_id and sc.id == main_group_id:
+            is_authorized = True
+        elif getattr(sc, "type", "") == "channel":
+            owner_id = await db.get_channel_owner(sc.id)
+            if owner_id:
+                actor_id = int(owner_id)
+                if (BOT_OWNER_ID and actor_id == BOT_OWNER_ID) or await is_user_admin(
+                    actor_id, check_chat_id, context
+                ):
+                    is_authorized = True
+
+    if not is_authorized and await is_user_admin(actor_id, check_chat_id, context):
+        is_authorized = True
+
+    if not is_authorized:
+        await update.message.reply_text("⛔ Only group admins can run /refreshmemory.")
+        return
+
+    if not get_gemini_client():
+        await update.message.reply_text(
+            "❌ Cannot refresh memory: Gemini API key is not configured."
+        )
+        return
+
+    if memory_engine.is_manual_refresh_running:
+        await update.message.reply_text(
+            "⏳ A full Memory Compiler &amp; Dossier refresh is already running — hang tight for the completion summary!",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    is_forum = bool(getattr(update.effective_chat, "is_forum", False))
+    thread_id = update.message.message_thread_id
+    send_thread_id = thread_id if is_forum else None
+
+    status_msg = await context.bot.send_message(
+        chat_id=chat_id,
+        message_thread_id=send_thread_id,
+        text=(
+            "🧠 <b>Memory Compiler &amp; Exhaustive Dossier Refresh Started</b>\n"
+            "<i>Initializing full pipeline on <code>gemini-4-helium</code> (High Thinking + Google Search grounding)...</i>"
+        ),
+        parse_mode=ParseMode.HTML,
+        reply_to_message_id=update.message.message_id,
+    )
+
+    async def _update_stage(stage_text: str) -> None:
+        try:
+            await context.bot.edit_message_text(
+                chat_id=chat_id,
+                message_id=status_msg.message_id,
+                text=(
+                    "🧠 <b>Memory Compiler &amp; Exhaustive Dossier Refresh Running...</b>\n"
+                    f"⏳ {html.escape(stage_text)}"
+                ),
+                parse_mode=ParseMode.HTML,
+            )
+        except Exception:
+            pass
+
+    try:
+        stats = await memory_engine.run_full_memory_refresh(on_progress=_update_stage)
+    except Exception as exc:
+        logger.exception("Manual /refreshmemory failed: %s", exc)
+        err_html = (
+            f"❌ <b>Memory Refresh Error:</b> <code>{html.escape(str(exc)[:300])}</code>"
+        )
+        try:
+            await context.bot.edit_message_text(
+                chat_id=chat_id,
+                message_id=status_msg.message_id,
+                text=err_html,
+                parse_mode=ParseMode.HTML,
+            )
+        except Exception:
+            await update.message.reply_text(err_html, parse_mode=ParseMode.HTML)
+        return
+
+    summary_html = (
+        "✅ <b>Memory Compiler &amp; Exhaustive Dossier Refresh Complete</b> "
+        f"(<code>{stats['elapsed_seconds']:.1f}s</code>)\n\n"
+        f"• <b>Chat Digestion:</b> <code>{stats['undigested_msgs_processed']:,}</code> message(s) across "
+        f"<code>{stats['chat_batches_digested']}</code> batch(es)\n"
+        f"• <b>Embeddings Backfilled:</b> <code>{stats['embeddings_backfilled']:,}</code>\n"
+        f"• <b>Curation Sweeps:</b> <code>{stats['curation_passes']}</code> grounded pass(es)\n"
+        f"• <b>Telemetry &amp; Audit Pruned:</b> <code>{stats['purged'] + stats['audited_pruned']:,}</code>\n"
+        f"• <b>Semantic Duplicates Consolidated:</b> <code>{stats['merged']:,}</code> "
+        f"(<code>{stats['initial_docs']:,}</code> → <code>{stats['final_docs']:,}</code> canonical memories)\n"
+        f"• <b>Scores Reweighted / Decayed:</b> <code>{stats['reweighted']:,}</code>\n"
+        f"• <b>Citizen Dossiers Recompiled:</b> <code>{stats['dossiers_compiled']} / {stats['total_citizens']}</code> citizens\n\n"
+        "<i>Next automatic background curator sweep scheduled in 3 hours.</i>"
+    )
+    try:
+        await context.bot.edit_message_text(
+            chat_id=chat_id,
+            message_id=status_msg.message_id,
+            text=summary_html,
+            parse_mode=ParseMode.HTML,
+        )
+    except Exception:
+        await context.bot.send_message(
+            chat_id=chat_id,
+            message_thread_id=send_thread_id,
+            text=summary_html,
+            parse_mode=ParseMode.HTML,
+            reply_to_message_id=update.message.message_id,
+        )

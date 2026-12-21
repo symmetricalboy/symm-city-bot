@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import re
+import time
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
@@ -110,7 +111,7 @@ CURATION_INTERVAL_SECONDS = 3 * 3600
 SYMM_OWNER_USER_ID = int(os.getenv("BOT_OWNER_ID") or 6897577770)
 
 NOISE_COMMAND_RE = re.compile(
-    r"^/(gamble|g|bet|slots|slot|spin|steal|s|rob|yoink|heist|mug|level|lvl|xp|cxp|stats|rank|bal|balance|me|leaderboard|lb|top|ranks|leaders|history|h|hist|chart|charts|graph|ledger|pnl|give|gift|donate|send|admingive|admingift|admindonate|adminsend|ping|status|latency|pong|checkid|uid|whois|time|tz|clock|now|settime|settz|help|commands|cmds|rules|en|es|fr|de|it|nl|pt|ru|uk|ua|el|gr|sk|tr|fa|farsi|id|hi|da|dr|ja|jp|ar|translate|tl)(\s|$|@)",
+    r"^/(gamble|g|bet|slots|slot|spin|steal|s|rob|yoink|heist|mug|level|lvl|xp|cxp|stats|rank|bal|balance|me|leaderboard|lb|top|ranks|leaders|history|h|hist|chart|charts|graph|ledger|pnl|give|gift|donate|send|admingive|admingift|admindonate|adminsend|refreshmemory|compilememory|curatememory|ping|status|latency|pong|checkid|uid|whois|time|tz|clock|now|settime|settz|help|commands|cmds|rules|en|es|fr|de|it|nl|pt|ru|uk|ua|el|gr|sk|tr|fa|farsi|id|hi|da|dr|ja|jp|ar|translate|tl)(\s|$|@)",
     flags=re.IGNORECASE,
 )
 
@@ -821,6 +822,11 @@ class MemoryEngine:
         self._wake_event = asyncio.Event()
         self._stop_requested = False
         self._digest_lock = asyncio.Lock()
+        self._manual_refresh_running = False
+
+    @property
+    def is_manual_refresh_running(self) -> bool:
+        return self._manual_refresh_running
 
     def notify_new_message(self):
         """Signal the background worker that new chat activity arrived."""
@@ -847,6 +853,9 @@ class MemoryEngine:
         await asyncio.sleep(5)
 
         while not self._stop_requested:
+            if self._manual_refresh_running:
+                await asyncio.sleep(5.0)
+                continue
             try:
                 if get_gemini_client() and db.pool:
                     # 1. Backfill any missing pgvector embeddings on memory_documents
@@ -1031,6 +1040,7 @@ class MemoryEngine:
         batch_size: int = 90,
         *,
         thinking_level: str = "high",
+        min_human_messages: int = 2,
     ) -> bool:
         """
         Digest the oldest undigested batch of messages in `group_chat_messages` using
@@ -1061,7 +1071,7 @@ class MemoryEngine:
             ]
             human_only = [m for m in meaningful if not m.get("is_bot")]
 
-            if len(human_only) < 2:
+            if len(human_only) < max(1, int(min_human_messages)):
                 await db.mark_messages_digested(chat_id, all_msg_ids)
                 return True
 
@@ -1592,7 +1602,7 @@ class MemoryEngine:
             dossiers_built = 0
             if compile_dossiers:
                 target_uids = await db.get_dirty_dossier_user_ids(
-                    limit=50 if force_full_rebuild else 15,
+                    limit=500 if force_full_rebuild else 15,
                     force_all=force_full_rebuild,
                 )
                 dossier_sem = asyncio.Semaphore(4)
@@ -1615,6 +1625,161 @@ class MemoryEngine:
             }
             logger.info("Memory Curator cycle complete: %s", summary_stats)
             return summary_stats
+
+    async def run_full_memory_refresh(
+        self,
+        *,
+        on_progress: Callable[[str], Awaitable[None]] | None = None,
+    ) -> dict[str, Any]:
+        """
+        On-demand admin full memory compiler & exhaustive dossier refresh (`/refreshmemory`):
+          1. Digests all pending undigested group chat messages (even small batches).
+          2. Backfills any missing `gemini-embedding-2` pgvector embeddings.
+          3. Runs multi-pass search-grounded Memory Curation (telemetry purge, arcade audit,
+             transitive semantic duplicate consolidation, and score decay/reweighting).
+          4. Exhaustively recompiles holistic full-history Citizen Dossiers for ALL citizens.
+        """
+        if not get_gemini_client() or not db.pool:
+            raise RuntimeError("Gemini client or database pool is unavailable.")
+        if self._manual_refresh_running:
+            raise RuntimeError("A manual memory refresh is already running.")
+
+        self._manual_refresh_running = True
+        t0 = time.monotonic()
+
+        async def _report(stage_msg: str) -> None:
+            if on_progress:
+                try:
+                    await on_progress(stage_msg)
+                except Exception:
+                    pass
+
+        try:
+            async with db.pool.acquire() as conn:
+                initial_docs = int(await conn.fetchval("SELECT COUNT(*) FROM memory_documents") or 0)
+
+            # Stage 1: Drain all undigested group chat messages
+            chat_batches_digested = 0
+            undigested_msgs_processed = 0
+            config = await db.get_config()
+            main_group_id = config.get("main_group_id") if config else None
+            if main_group_id:
+                pending = await db.count_undigested_messages(main_group_id)
+                pending_cnt = int(pending.get("count") or 0)
+                if pending_cnt > 0:
+                    await _report(
+                        f"Stage 1/4 — Digesting {pending_cnt:,} pending group chat message(s)..."
+                    )
+                    max_batches = max(1, (pending_cnt // 90) + 4)
+                    for _ in range(max_batches):
+                        cur_pending = await db.count_undigested_messages(main_group_id)
+                        cur_cnt = int(cur_pending.get("count") or 0)
+                        if cur_cnt <= 0:
+                            break
+                        ok = await self.digest_next_batch(
+                            main_group_id,
+                            batch_size=90,
+                            thinking_level="high",
+                            min_human_messages=1,
+                        )
+                        if not ok:
+                            break
+                        chat_batches_digested += 1
+                    after_pending = await db.count_undigested_messages(main_group_id)
+                    undigested_msgs_processed = max(
+                        0, pending_cnt - int(after_pending.get("count") or 0)
+                    )
+
+            # Stage 2: Backfill any missing pgvector embeddings
+            await _report("Stage 2/4 — Verifying & backfilling 768-dim memory embeddings...")
+            embeddings_backfilled = 0
+            for _ in range(30):
+                n_emb = await self.backfill_missing_embeddings(batch_size=64)
+                if n_emb <= 0:
+                    break
+                embeddings_backfilled += n_emb
+
+            # Stage 3: Multi-pass search-grounded Memory Curation & duplicate consolidation
+            skip_pairs: set[tuple[int, int]] = set()
+            total_purged = 0
+            total_audited_pruned = 0
+            total_merged = 0
+            total_reweighted = 0
+            passes_executed = 0
+
+            pass_plan = [
+                (1, 0.865, 0),
+                (2, 0.860, 60),
+                (3, 0.855, 120),
+            ]
+            for pass_num, sim_thresh, a_offset in pass_plan:
+                await _report(
+                    f"Stage 3/4 — Running search-grounded Memory Curator pass {pass_num}/3 "
+                    f"(sim ≥ {sim_thresh:.3f})..."
+                )
+                c_stats = await self.run_memory_curation_cycle(
+                    force_full_rebuild=False,
+                    audit_offset=a_offset,
+                    similarity_threshold=sim_thresh,
+                    skip_pairs=skip_pairs,
+                    compile_dossiers=False,
+                )
+                passes_executed += 1
+                total_purged += int(c_stats.get("purged") or 0)
+                total_audited_pruned += int(c_stats.get("audited_pruned") or 0)
+                pass_merged = int(c_stats.get("merged") or 0)
+                total_merged += pass_merged
+                total_reweighted += int(c_stats.get("reweighted") or 0)
+                # If no pairs merged on this pass, check whether any un-evaluated pairs remain at 0.855
+                if pass_merged == 0 and pass_num >= 2:
+                    break
+
+            # Stage 4: Exhaustive Holistic Citizen Dossier recompilation for EVERY citizen
+            all_citizen_uids = await db.get_dirty_dossier_user_ids(
+                limit=500, force_all=True
+            )
+            await _report(
+                f"Stage 4/4 — Recompiling exhaustive full-history Citizen Dossiers for all "
+                f"{len(all_citizen_uids)} citizens..."
+            )
+            dossiers_compiled = 0
+            if all_citizen_uids:
+                async with self._digest_lock:
+                    dossier_sem = asyncio.Semaphore(4)
+
+                    async def _compile_citizen(uid_val: int) -> bool:
+                        async with dossier_sem:
+                            return await self.compile_holistic_user_dossier(uid_val)
+
+                    flags = await asyncio.gather(
+                        *(_compile_citizen(u) for u in all_citizen_uids)
+                    )
+                    dossiers_compiled = sum(1 for ok in flags if ok)
+                    await db.mark_memory_curation_completed(mark_v1_done=True)
+
+            async with db.pool.acquire() as conn:
+                final_docs = int(await conn.fetchval("SELECT COUNT(*) FROM memory_documents") or 0)
+
+            elapsed_sec = round(time.monotonic() - t0, 1)
+            result = {
+                "initial_docs": initial_docs,
+                "final_docs": final_docs,
+                "undigested_msgs_processed": undigested_msgs_processed,
+                "chat_batches_digested": chat_batches_digested,
+                "embeddings_backfilled": embeddings_backfilled,
+                "curation_passes": passes_executed,
+                "purged": total_purged,
+                "audited_pruned": total_audited_pruned,
+                "merged": total_merged,
+                "reweighted": total_reweighted,
+                "dossiers_compiled": dossiers_compiled,
+                "total_citizens": len(all_citizen_uids),
+                "elapsed_seconds": elapsed_sec,
+            }
+            logger.info("Manual /refreshmemory completed: %s", result)
+            return result
+        finally:
+            self._manual_refresh_running = False
 
     async def answer_ask_query(
         self,
