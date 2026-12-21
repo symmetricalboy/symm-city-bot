@@ -8791,8 +8791,8 @@ html[data-motion-paused='true'] .cyber-view-enter {
   display: grid;
   place-items: center;
   inline-size: 100%;
-  block-size: var(--menu-card-h, 4.55rem);
-  padding: 0.65rem 1rem;
+  block-size: calc(var(--menu-card-h, 4.55rem) * 2);
+  padding: 0.75rem 1rem;
   border-radius: 1.05rem;
   border: 1px solid rgba(0, 255, 0, 0.34);
   background:
@@ -8819,7 +8819,7 @@ html[data-motion-paused='true'] .cyber-view-enter {
   position: relative;
   margin: 0;
   font-family: 'Press Start 2P', ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: clamp(1.35rem, 6vw, 2.2rem);
+  font-size: clamp(1.65rem, 6.8vw, 2.5rem);
   line-height: 1.2;
   letter-spacing: 0.04em;
   color: #00ff00;
