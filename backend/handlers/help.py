@@ -12,9 +12,9 @@ async def help_cmd(update: Update, context: CallbackContext):
         else bool(config.get("image_gen_enabled"))
     )
     ai_bullet = (
-        "• **AI Assistant & Image Studio**: Powered by Gemini 3.5 Flash-Lite & Nano Banana 3 — chat with long-term community memory, analyze photos, or generate & edit images contextually (`/ask`, `/?`, `/ai`, `/chat`, mention `@symmcitybot`, or just reply to anything I say!).\n\n"
+        "• **AI Assistant & Image Studio**: Powered by Gemini Helium & Nano Banana 3 — chat with long-term community memory, analyze photos, or generate & edit images contextually (`/ask`, `/?`, `/ai`, `/chat`, mention `@symmcitybot`, or just reply to anything I say!).\n\n"
         if img_on
-        else "• **AI Assistant & Community Memory**: Powered by Gemini 3.5 Flash-Lite — chat with long-term community memory, full chat archive search, and photo inspection (`/ask`, `/?`, `/ai`, `/chat`, mention `@symmcitybot`, or just reply to anything I say!).\n\n"
+        else "• **AI Assistant & Community Memory**: Powered by Gemini Helium — chat with long-term community memory, full chat archive search, and photo inspection (`/ask`, `/?`, `/ai`, `/chat`, mention `@symmcitybot`, or just reply to anything I say!).\n\n"
     )
     msg = (
         "🏙️ **About symm.city Bot** 🤖\n\n"

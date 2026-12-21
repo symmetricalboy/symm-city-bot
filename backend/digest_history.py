@@ -10,7 +10,7 @@ and/or `messages*.html`) into PostgreSQL:
      timestamps) so the 100-message floating context window and `search_chat_history` tool
      cover the entire chat history.
   3. Seeds anchor `user_memory_profiles` and `memory_documents` (+ `memory_keyword_index`).
-  4. Runs wave-parallel `gemini-3.5-flash-lite` LLM memory digestion across chronological chat
+  4. Runs wave-parallel `gemini-helium` LLM memory digestion across chronological chat
      slices (`--llm-digest`) and backfills `768`-dim `gemini-embedding-2` `pgvector` embeddings.
 """
 
@@ -1291,7 +1291,7 @@ async def run_wave_llm_digestion(
     concurrency: int = 4,
 ) -> dict:
     """
-    Digest all `memory_digested = FALSE` rows in `group_chat_messages` using `gemini-3.5-flash-lite`
+    Digest all `memory_digested = FALSE` rows in `group_chat_messages` using `gemini-helium`
     in chronological waves of `concurrency` slices, deduplicating/merging extracted memories and
     member profiles and marking all processed message IDs as digested.
     """
@@ -1496,7 +1496,7 @@ async def run_digestion(
                     concurrency=max(1, concurrency),
                 )
                 logger.info(
-                    "Completed Gemini 3.5 Flash-Lite digestion across %d slices (upserted %d memories, %d profile updates).",
+                    "Completed Gemini Helium digestion across %d slices (upserted %d memories, %d profile updates).",
                     digest_stats["slices"],
                     digest_stats["docs_upserted"],
                     digest_stats["profiles_updated"],
@@ -1585,7 +1585,7 @@ def main():
     parser.add_argument(
         "--llm-digest",
         action="store_true",
-        help="Run Gemini 3.5 Flash-Lite batch memory extraction across all undigested slices.",
+        help="Run Gemini Helium batch memory extraction across all undigested slices.",
     )
     parser.add_argument(
         "--reset-memories",
@@ -1596,7 +1596,7 @@ def main():
         "--concurrency",
         type=int,
         default=4,
-        help="Number of concurrent Gemini 3.5 Flash-Lite digestion calls per wave (default: 4).",
+        help="Number of concurrent Gemini Helium digestion calls per wave (default: 4).",
     )
     args = parser.parse_args()
     asyncio.run(

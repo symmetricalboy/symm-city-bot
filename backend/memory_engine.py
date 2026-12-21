@@ -2,7 +2,7 @@
 Long-term Continuous Memory & Floating Context Engine for symm.city bot.
 Uses `memory_documents` + `memory_keyword_index` + 768-dim `gemini-embedding-2` `pgvector`
 embeddings + `group_chat_messages` archive search, per-member living dossiers, a 100-message
-floating context window powered by `gemini-3.5-flash-lite`, and contextual image generation
+floating context window powered by `gemini-helium` (Gemini Helium), and contextual image generation
 & editing powered by `gemini-nano-banana-3` (Nano Banana 3).
 """
 
@@ -192,7 +192,7 @@ class KeywordIndexer:
 
 
 # ---------------------------------------------------------------------------
-# Structured JSON Schema for Gemini 3.5 Flash-Lite Chat Batch Digestion
+# Structured JSON Schema for Gemini Helium Chat Batch Digestion
 # ---------------------------------------------------------------------------
 DIGESTION_RESPONSE_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -992,7 +992,7 @@ class MemoryEngine:
     ) -> bool:
         """
         Digest the oldest undigested batch of messages in `group_chat_messages` using
-        `gemini-3.5-flash-lite`, storing extracted `memory_documents`, `memory_keyword_index`,
+        `gemini-helium`, storing extracted `memory_documents`, `memory_keyword_index`,
         `pgvector` embeddings, and updated `user_memory_profiles`.
         """
         if not get_gemini_client():
@@ -1334,7 +1334,7 @@ class MemoryEngine:
                         audit_prompt,
                         CURATOR_AUDIT_SCHEMA,
                         system_instruction="You are a strict memory quality curator removing in-app arcade/gambling stat clutter while protecting real human biography, engineering lore, and genuine social humor.",
-                        thinking_level="medium",
+                        thinking_level="high",
                     )
                     if isinstance(audit_res, dict):
                         valid_suspect_ids = {int(r["id"]) for r in suspect_rows}
@@ -1388,7 +1388,7 @@ class MemoryEngine:
                             "be consolidated into one richer canonical memory preserving all specific details (models, dates, quotes). "
                             "Set `is_pure_arcade_spam=true` ONLY if both are pure symm.city slot/game payout telemetry."
                         ),
-                        thinking_level="low",
+                        thinking_level="high",
                     )
                 except Exception as exc:
                     logger.debug("Curator pair merge check failed (%d, %d): %s", id_a, id_b, exc)
@@ -1548,7 +1548,7 @@ class MemoryEngine:
     ) -> dict[str, Any]:
         """
         Generate a context-rich, memory-grounded answer plus optional generated/edited image
-        using `gemini-3.5-flash-lite` and `gemini-nano-banana-3` (Nano Banana 3), injecting:
+        using `gemini-helium` and `gemini-nano-banana-3` (Nano Banana 3), injecting:
           - 100-message floating group chat context window
           - Learned user profiles & long-term memories (hybrid keyword + pgvector retrieval)
           - Bluesky archive & symm.city core knowledge

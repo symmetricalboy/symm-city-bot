@@ -170,7 +170,7 @@ async def _translate_message(
     try:
         prompt = f"Translate this message into {target_language}. Respond ONLY with the translated text, no additional commentary. Preserve any existing formatting and adapt it to Telegram HTML (use <b>, <i>, <a>, <code>, <pre>). Do not wrap the response in markdown code blocks:\n\n{text_to_translate}"
 
-        translated_text = (await generate_text(prompt, thinking_level="minimal")).strip()
+        translated_text = (await generate_text(prompt, thinking_level="high")).strip()
         # Remove markdown html formatting wrapping if gemini still adds it
         if translated_text.startswith("```html"):
             translated_text = translated_text.replace("```html", "", 1)
@@ -728,7 +728,7 @@ async def translate_callback(update: Update, context: CallbackContext):
     try:
         prompt = f"Translate this message into {target_language}. Respond ONLY with the translated text, no additional commentary. Preserve any existing formatting and adapt it to Telegram HTML (use <b>, <i>, <a>, <code>, <pre>). Do not wrap the response in markdown code blocks:\n\n{original_text}"
 
-        translated_text = (await generate_text(prompt, thinking_level="minimal")).strip()
+        translated_text = (await generate_text(prompt, thinking_level="high")).strip()
         if translated_text.startswith("```html"):
             translated_text = translated_text.replace("```html", "", 1)
             if translated_text.endswith("```"):

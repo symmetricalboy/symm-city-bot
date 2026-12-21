@@ -161,7 +161,7 @@ async def main() -> None:
                             prompt,
                             DIGESTION_RESPONSE_SCHEMA,
                             system_instruction=BLUESKY_DIGESTION_PROMPT,
-                            thinking_level="low",
+                            thinking_level="high",
                         )
                         if isinstance(parsed, dict):
                             docs_n, _ = await memory_engine.apply_digested_memories(

@@ -38,11 +38,11 @@ symm-city-bot/
 - **Mini-Games & Trivia**: `/steal` (`/s`), DM-authored group trivia (`/question`, `/answer`, `/cancel`), **Symm Slots** (`/slots`, `/gamble`, `/g`, `/spin`), **CXP Clicker** (`/clicker`, `/button`), and **Symm Triad** (`/triad`, `/cards`, `/duel`, `/tt`) 3×3 tactical card duels.
 
 ### 🤖 Continual-Memory AI & Image Studio (`/ask`, `/?`, & Direct Replies)
-- **Conversational Memory**: Powered by `gemini-3.5-flash-lite` (`thinking_level="high"`) and `768`-dim `gemini-embedding-2` (`pgvector`) with a 100-message floating chat window, member profiles, and agentic archive search (`search_chat_history`, `get_member_memories`, `remember_fact`).
+- **Conversational Memory**: Powered by `gemini-helium` (`thinking_level="high"`) and `768`-dim `gemini-embedding-2` (`pgvector`) with a 100-message floating chat window, member profiles, and agentic archive search (`search_chat_history`, `get_member_memories`, `remember_fact`).
 - **Contextual Image Studio (`gemini-nano-banana-3`)**: Static image generation, multi-turn editing, and photo inspection (`inspect_chat_image`), controllable live from the Owner DM `/start` panel.
 
 ### 🌐 Translations, Time Zones, & Channel Tools
-- **Translations**: Fast `/en`, `/es`, `/fr`, `/de`, `/it`, `/nl`, `/pt`, `/ru`, `/uk`, `/el`, `/sk`, `/tr`, `/fa`, `/id`, `/hi`, `/da`, `/ja`, `/ar` commands and `/translate` interactive menu (`gemini-3.5-flash-lite`, `thinking_level="minimal"`).
+- **Translations**: Fast `/en`, `/es`, `/fr`, `/de`, `/it`, `/nl`, `/pt`, `/ru`, `/uk`, `/el`, `/sk`, `/tr`, `/fa`, `/id`, `/hi`, `/da`, `/ja`, `/ar` commands and `/translate` interactive menu (`gemini-helium`, `thinking_level="high"`).
 - **Time Zones**: `/time` and `/settime`.
 - **Channel Drafting**: `/draft` in DM with inline URL buttons and discussion forwarding.
 
