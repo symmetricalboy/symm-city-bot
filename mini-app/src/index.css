@@ -8996,7 +8996,8 @@ html[data-motion-paused='true'] .symm-pixel-wordmark::after {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 0.75rem;
+  padding-block: 0.65rem 1.25rem;
+  border-block-end: 1px solid var(--card-border);
 }
 
 .desktop-brand-card.sidebar-user-btn {
@@ -9035,26 +9036,6 @@ html[data-motion-paused='true'] .symm-pixel-wordmark::after {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.sidebar-drawer-close-btn {
-  display: grid;
-  place-items: center;
-  align-self: flex-end;
-  inline-size: 2.5rem;
-  block-size: 2.5rem;
-  padding: 0;
-  border-radius: 0.78rem;
-  border: 1px solid var(--card-border);
-  background: var(--elevated-bg);
-  color: var(--text-muted);
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.sidebar-drawer-close-btn:hover {
-  color: var(--text-primary);
-  border-color: var(--accent);
 }
 
 .desktop-rail-menu {
@@ -9126,8 +9107,7 @@ html[data-motion-paused='true'] .symm-pixel-wordmark::after {
 @media (min-width: 960px) {
   :root:not([data-tg-desktop='true']) {
     .mobile-nav-backdrop,
-    .hud-hamburger-btn,
-    .sidebar-drawer-close-btn {
+    .hud-hamburger-btn {
       display: none !important;
     }
 

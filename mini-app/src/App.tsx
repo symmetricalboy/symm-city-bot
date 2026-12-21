@@ -1839,14 +1839,6 @@ export function App() {
         <div className="sidebar-top-row">
           <button
             type="button"
-            className="sidebar-drawer-close-btn"
-            aria-label="Close navigation menu"
-            onClick={() => setMobileNavOpen(false)}
-          >
-            <CyberIcon name="close" size={20} />
-          </button>
-          <button
-            type="button"
             className="desktop-brand-card sidebar-user-btn"
             onClick={() => openUserProfile(myUserId, 'dossier')}
           >
