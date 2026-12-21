@@ -79,6 +79,7 @@ export type CyberIconName =
   | 'palette'
   | 'slot-cabinet'
   | 'slot-reels'
+  | 'reel-juice'
   | 'recycle'
   | 'fusion'
   | 'dice'
@@ -137,7 +138,6 @@ const RASTER_ASSET_MAP: Partial<Record<CyberIconName, string>> = {
   leaderboards: '/assets/icon-leaderboards.webp',
   graphs: '/assets/icon-graphs.webp',
   themes: '/assets/icon-themes.webp',
-  'cxp-coin': '/assets/icon-cxp.webp',
   'aegis-shield': '/assets/icon-shield.webp',
   'dampener-field': '/assets/icon-dampener.webp',
   'reversal-trap': '/assets/icon-trap.webp',
@@ -455,6 +455,14 @@ function renderVectorGlyph(
           <path d="M4.5 9.8h2.6l-1.4 4.4M10.7 9.8h2.6l-1.4 4.4M16.9 9.8h2.6l-1.4 4.4" stroke={c1} strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
         </>
       )
+    case 'reel-juice':
+      return (
+        <>
+          <rect x="6.5" y="5.5" width="11" height="15" rx="3" stroke={grad} strokeWidth="1.9" fill="currentColor" fillOpacity="0.14" />
+          <path d="M9.5 5.5V3.4h5v2.1" stroke={c1} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M9.4 12.2L12 9.4l2.6 2.8M12 9.8v7.2" stroke={c1} strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )
     case 'recycle':
       return (
         <path d="M7 19H4.5L3 16l2.5-4.2M17 19h2.5L21 16l-2.5-4.2M9.2 5.5L12 3l2.8 2.5M12 3v6M5.5 11.8l3.5 1M18.5 11.8l-3.5 1" stroke={grad} strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" />
@@ -535,6 +543,14 @@ function renderVectorGlyph(
         <>
           <polygon points="12,3 21,8 3,8" stroke={grad} strokeWidth="1.8" fill="currentColor" fillOpacity="0.18" />
           <path d="M5.5 8v9M9.8 8v9M14.2 8v9M18.5 8v9M3.5 17.5h17M2.5 20.5h19" stroke={c1} strokeWidth="1.8" strokeLinecap="round" />
+        </>
+      )
+    case 'cxp-coin':
+      return (
+        <>
+          <polygon points="12,2 20.66,7 20.66,17 12,22 3.34,17 3.34,7" stroke={grad} strokeWidth="1.9" fill="currentColor" fillOpacity="0.16" strokeLinejoin="round" />
+          <polygon points="12,5.4 17.7,8.7 17.7,15.3 12,18.6 6.3,15.3 6.3,8.7" stroke={c1} strokeWidth="1.15" strokeOpacity="0.55" strokeLinejoin="round" />
+          <polygon points="12,8.4 15.2,12 12,15.6 8.8,12" stroke={c1} strokeWidth="1.65" fill="currentColor" fillOpacity="0.22" strokeLinejoin="round" />
         </>
       )
     case 'coin':

@@ -12666,3 +12666,10 @@ html[data-motion-paused='true'] .bg-preview-stage > div {
     transition: none;
   }
 }
+
+/* Vertically & horizontally center the Double or Dust modal on mobile & desktop */
+.triad-modal.slots-double-dialog {
+  margin: auto;
+  inset: 0;
+  max-block-size: calc(100dvh - max(var(--mobile-top-clearance, 0px), 1rem) - 1.5rem);
+}

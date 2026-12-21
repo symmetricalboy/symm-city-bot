@@ -2497,7 +2497,7 @@ export function SlotsGameView({
                       className="slots-double-flash-btn"
                       onClick={handleOpenDoubleModal}
                     >
-                      <CyberIcon name="coin" size={14} />
+                      <CyberIcon name="cxp-coin" size={14} />
                       <span>DOUBLE OR DUST?</span>
                     </button>
                     <div
@@ -2726,7 +2726,11 @@ export function SlotsGameView({
                         <div className="row-between">
                           <div className="upgrade-track-title">
                             <span className="upgrade-icon" aria-hidden="true">
-                              <CyberTokenIcon token={track.icon} size={22} />
+                              {trackKey === 'juice' ? (
+                                <CyberIcon name="reel-juice" size={22} />
+                              ) : (
+                                <CyberTokenIcon token={track.icon} size={22} />
+                              )}
                             </span>
                             <div>
                               <h3 className="sub-heading">{track.name}</h3>
@@ -3352,7 +3356,7 @@ export function SlotsGameView({
           <div className="modal-inner slots-double-inner">
             <div className="inspect-header-row">
               <span className="pill-badge gold-pill icon-inline-row">
-                <CyberIcon name="coin" size={13} />
+                <CyberIcon name="cxp-coin" size={13} />
                 <span>50 / 50 CSPRNG PRISM FLIP &bull; MAX 3 FLIPS (8×)</span>
               </span>
               <button
@@ -3428,12 +3432,18 @@ export function SlotsGameView({
                 }`}
               >
                 <CyberIcon
-                  name={
+                  name="cxp-coin"
+                  size={44}
+                  color={
                     lastFlipFeedback?.outcomeSide === 'cyan'
-                      ? 'diamond'
-                      : 'cxp-coin'
+                      ? '#e0f2fe'
+                      : '#fef9c3'
                   }
-                  size={40}
+                  secondaryColor={
+                    lastFlipFeedback?.outcomeSide === 'cyan'
+                      ? '#38bdf8'
+                      : '#f59e0b'
+                  }
                 />
               </div>
               {lastFlipFeedback && (
