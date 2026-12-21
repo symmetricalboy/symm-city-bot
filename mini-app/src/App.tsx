@@ -2235,7 +2235,7 @@ export function App() {
                     type="button"
                     className="menu-action-card cyber-bracket-card"
                     style={
-                      { '--menu-card-accent': '#22d3ee' } as React.CSSProperties
+                      { '--menu-card-accent': '#34d399' } as React.CSSProperties
                     }
                     onClick={() => {
                       triggerHaptic('medium')
@@ -2276,7 +2276,7 @@ export function App() {
                     type="button"
                     className="menu-action-card cyber-bracket-card"
                     style={
-                      { '--menu-card-accent': '#a78bfa' } as React.CSSProperties
+                      { '--menu-card-accent': '#fbbf24' } as React.CSSProperties
                     }
                     onClick={() => {
                       triggerHaptic('medium')
@@ -2298,7 +2298,7 @@ export function App() {
                     type="button"
                     className="menu-action-card cyber-bracket-card"
                     style={
-                      { '--menu-card-accent': '#34d399' } as React.CSSProperties
+                      { '--menu-card-accent': '#a78bfa' } as React.CSSProperties
                     }
                     onClick={() => {
                       triggerHaptic('medium')
@@ -2318,7 +2318,7 @@ export function App() {
                     type="button"
                     className="menu-action-card cyber-bracket-card"
                     style={
-                      { '--menu-card-accent': '#fbbf24' } as React.CSSProperties
+                      { '--menu-card-accent': '#fb7185' } as React.CSSProperties
                     }
                     onClick={() => {
                       triggerHaptic('medium')
