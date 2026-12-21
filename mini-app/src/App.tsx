@@ -1296,7 +1296,13 @@ export function App() {
           <CyberBackgroundCanvas bgKey={effectiveDocumentBg} paused={motionPaused} />
         </div>
         <div className="spinner-orb">
-          <CyberIcon name="city-crest" size={64} />
+          <img
+            src="/favicon.png"
+            alt="symm.city"
+            width={64}
+            height={64}
+            className="splash-brand-icon"
+          />
         </div>
         <p className="muted-copy">Connecting to symm.city...</p>
       </main>
@@ -1361,7 +1367,13 @@ export function App() {
           <CommunityDiscoveryBanner />
           <section className="panel-card auth-gate-card cyber-bracket-card">
             <div className="logo-big">
-              <CyberIcon name="city-crest" size={76} />
+              <img
+                src="/favicon.png"
+                alt="symm.city"
+                width={76}
+                height={76}
+                className="splash-brand-icon"
+              />
             </div>
             <h1>symm.city</h1>
             <p className="muted-copy">
