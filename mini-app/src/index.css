@@ -8323,6 +8323,7 @@ html[data-motion-paused='true'] .cyber-view-enter {
   align-items: center;
   gap: 1rem;
   inline-size: 100%;
+  block-size: var(--menu-card-h, 6rem);
   padding: 1.05rem 1.15rem;
   border-radius: 1.15rem;
   border: 1px solid color-mix(in srgb, var(--menu-card-accent) 34%, var(--card-border));
@@ -8407,6 +8408,8 @@ html[data-motion-paused='true'] .cyber-view-enter {
 
 @media (min-width: 960px) {
   :root:not([data-tg-desktop='true']) {
+    --menu-card-h: 6.75rem;
+
     .menu-card-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 1rem;
@@ -8755,7 +8758,9 @@ html[data-motion-paused='true'] .cyber-view-enter {
   position: relative;
   display: grid;
   place-items: center;
-  padding: clamp(1.35rem, 3.8vw, 2.15rem) 1rem;
+  inline-size: 100%;
+  block-size: calc(var(--menu-card-h, 6rem) * 2);
+  padding: 1rem;
   border-radius: 1.2rem;
   border: 1px solid rgba(0, 255, 0, 0.34);
   background:
@@ -8782,7 +8787,7 @@ html[data-motion-paused='true'] .cyber-view-enter {
   position: relative;
   margin: 0;
   font-family: 'Press Start 2P', ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: clamp(1.55rem, 6.2vw, 2.85rem);
+  font-size: clamp(1.75rem, 6.8vw, 3.35rem);
   line-height: 1.2;
   letter-spacing: 0.04em;
   color: #00ff00;
