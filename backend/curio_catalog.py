@@ -86,8 +86,37 @@ CURIO_COLOR_VARIANTS: list[dict[str, Any]] = [
     },
 ]
 
+# Ultra-rare unbuyable Color Variants exclusively dropped by Symm Slots reels
+CURIO_SLOT_EXCLUSIVE_VARIANTS: list[dict[str, Any]] = [
+    {
+        "key": "glitch_prismatic",
+        "label": "Glitch Prismatic (Slots Exclusive)",
+        "badge": "🌈",
+        "hex": "#00ffcc",
+        "secondary": "#ff00a0",
+        "glow": "rgba(0, 255, 204, 0.56)",
+        "bg_tint": "linear-gradient(145deg, rgba(6, 78, 59, 0.62), rgba(112, 26, 117, 0.70), rgba(12, 18, 36, 0.90))",
+        "slot_only": True,
+    },
+    {
+        "key": "jackpot_777_foil",
+        "label": "777 Jackpot Foil (Slots Exclusive)",
+        "badge": "🎰",
+        "hex": "#fde047",
+        "secondary": "#ef4444",
+        "glow": "rgba(250, 204, 21, 0.60)",
+        "bg_tint": "linear-gradient(145deg, rgba(153, 27, 27, 0.62), rgba(146, 64, 14, 0.65), rgba(20, 10, 14, 0.90))",
+        "slot_only": True,
+    },
+]
+
+CURIO_ALL_COLOR_VARIANTS: list[dict[str, Any]] = [
+    *CURIO_COLOR_VARIANTS,
+    *CURIO_SLOT_EXCLUSIVE_VARIANTS,
+]
+
 CURIO_COLOR_BY_KEY: dict[str, dict[str, Any]] = {
-    c["key"]: c for c in CURIO_COLOR_VARIANTS
+    c["key"]: c for c in CURIO_ALL_COLOR_VARIANTS
 }
 
 CURIO_TIERS: dict[str, dict[str, Any]] = {

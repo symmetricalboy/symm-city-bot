@@ -251,6 +251,7 @@ async def gamble_cmd(update: Update, context: CallbackContext):
             actor_id = None
 
     bank_line = ""
+    summary = None
     if actor_id and actor_id > 0:
         summary = await get_user_slots_summary_for_bot(
             actor_id, actor_name or f"User {actor_id}", actor_uname
@@ -271,12 +272,24 @@ async def gamble_cmd(update: Update, context: CallbackContext):
                 f"<code>{spins} / {cap} Spins</code> <i>({timer_note})</i>\n"
             )
 
+    hot_line = ""
+    prog_line = ""
+    if actor_id and actor_id > 0 and summary:
+        pot_v = int(summary.get("progressive_pot_cxp") or 0)
+        if pot_v > 0:
+            prog_line = f"🏆 <b>Community Jackpot Pot:</b> <code>{pot_v:,} CXP</code>\n"
+        hh_sec = int(summary.get("hot_hour_remaining_sec") or 0)
+        if hh_sec > 0:
+            hh_m = hh_sec // 60
+            hh_s = hh_sec % 60
+            hot_line = f"🔥 <b>HOT HOUR ACTIVE:</b> <code>+2.5% Boost ({hh_m}m {hh_s:02d}s left!)</code>\n"
+
     text = (
-        "🎰 <b>Symm Slots — High-Stakes Arcade Slot Machine</b>\n"
-        f"{bank_line}\n"
-        "• <b>250 CXP Fixed Wagers:</b> Every spin wagers <b>250 CXP</b> alongside spin consumption — cycle <code>1×</code> to <code>10×</code> Multi-Spin gears or hold SPIN for Auto Mode!\n"
-        "• <b>Jackpots &amp; Bonus Features:</b> Hit <b>16× 777 Jackpots</b>, ⚡ <b>Spin Capsules</b> for Free Spins, 🐷 <b>Piggy Vaults</b> for 3-Hammer Vault Raids, &amp; fill the <b>Hype Crate Bar</b>\n"
-        "• <b>Upgrades &amp; Daily Spins:</b> Level up your Spin Generator, Spin Bank, Reel Juice, Luck &amp; claim daily Free Spins right on the cabinet!"
+        "🎰 <b>Symm Slots — Arcade Casino Cabinets</b>\n"
+        f"{bank_line}{prog_line}{hot_line}\n"
+        "• <b>3 Identical-EV Volatility Cabinets:</b> Choose 🌊 <b>Steady</b> (frequent hits), 🕹️ <b>Arcade</b> (classic raids &amp; Fever), or ☢️ <b>Pure Symmetry</b> (brutal dry streaks, 65×–650× nukes!) at a locked <b>250 CXP/spin</b> (<code>1×–10×</code> Multi)\n"
+        "• <b>Fever Overdrive, Pity &amp; Double-Up:</b> Charge your 100% <b>Dry-Streak Pity Bar</b>, drop into 8–12 Free <b>Fever Spins</b> (<code>2×→3×→5×→10×</code>), or risk wins on <b>Double or Dust?</b>\n"
+        "• <b>Live Progressive Pot &amp; Rare Drops:</b> Crack the city-wide Progressive Pot, ignite 15-min <b>Hot Hours</b>, &amp; pull exclusive Cabinet Skins, Glitch-Foil Triad Cards, &amp; Prismatic Curios!"
     )
 
     if update.effective_chat.type == "private":

@@ -863,11 +863,22 @@ def build_cxp_history_report(
                     bucket["best_win"] = d
             elif d == 0 and sub == "push":
                 bucket["pushes"] += 1
-            elif sub not in ("upgrade_buy", "spin_buy", "skin_buy") and (
-                d < 0 or sub in ("loss", "partial")
+            elif sub not in ("upgrade_buy", "spin_buy", "skin_buy", "symm_jackpot_tax") and (
+                d < 0 or sub in ("loss", "partial", "double_up_loss")
             ):
                 bucket["losses"] += 1
-            if sub not in ("upgrade_buy", "spin_buy", "skin_buy"):
+            if sub not in (
+                "upgrade_buy",
+                "spin_buy",
+                "skin_buy",
+                "symm_jackpot_tax",
+                "symm_jackpot_tax_recv",
+                "milestone_bonus",
+                "pity_bonus",
+                "hype_bonus",
+                "progressive_jackpot",
+                "fever_win",
+            ):
                 bucket["wagered"] += int(meta.get("bet") or abs(d))
         elif cat_key == "steal":
             if sub == "stole" or d > 0:

@@ -34,6 +34,7 @@ import type {
   SlotLeaderboardEntry,
   SlotMilestoneDef,
   SlotPlayerState,
+  SlotProfileKey,
   SlotSpinOutcome,
   SlotUpgradeTrackKey,
   SocialMemberSummary,
@@ -460,7 +461,17 @@ export const clickerApi = {
 export const slotsApi = {
   state: () => requestJson<SlotBootstrapPayload>('/api/slots/state'),
 
-  spin: (multiplier: number, betPerSpin = 250) =>
+  selectProfile: (profile: SlotProfileKey) =>
+    requestJson<{
+      ok: boolean
+      selected_profile: SlotProfileKey
+      state: SlotPlayerState
+    }>('/api/slots/profile', {
+      method: 'POST',
+      body: JSON.stringify({ profile }),
+    }),
+
+  spin: (multiplier: number, profile: SlotProfileKey = 'arcade') =>
     requestJson<{
       ok: boolean
       spin: SlotSpinOutcome
@@ -468,7 +479,28 @@ export const slotsApi = {
       state: SlotPlayerState
     }>('/api/slots/spin', {
       method: 'POST',
-      body: JSON.stringify({ multiplier, bet_per_spin: betPerSpin }),
+      body: JSON.stringify({ multiplier, profile }),
+    }),
+
+  doubleUp: (
+    action: 'flip' | 'collect' = 'flip',
+    choice: 'gold' | 'cyan' = 'gold',
+  ) =>
+    requestJson<{
+      ok: boolean
+      action: 'flip' | 'collect'
+      won: boolean | null
+      choice?: 'gold' | 'cyan'
+      outcome_side: 'gold' | 'cyan' | null
+      payout_cxp: number
+      net_delta_cxp: number
+      flips_done: number
+      flips_left: number
+      new_milestones: SlotMilestoneDef[]
+      state: SlotPlayerState
+    }>('/api/slots/double', {
+      method: 'POST',
+      body: JSON.stringify({ action, choice }),
     }),
 
   raid: (vaultIndex: number) =>
@@ -481,6 +513,7 @@ export const slotsApi = {
       }>
       raid_completed: boolean
       total_raid_cxp: number
+      hot_hour_ignited: boolean
       missed_safes: Array<{
         index: number
         cxp: number

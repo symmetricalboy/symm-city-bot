@@ -6,8 +6,9 @@ import { CyberDialog } from './CyberDialog'
 import type {
   SlotBootstrapPayload,
   SlotCabinetSkinDef,
-  SlotHypeChestReward,
   SlotPlayerState,
+  SlotProfileKey,
+  SlotRareDropReward,
   SlotSpinOutcome,
   SlotSymbolKey,
   SlotUpgradeTrackKey,
@@ -59,11 +60,14 @@ const DEFAULT_IDLE_GRID: SlotSymbolKey[][] = [
   ['energy', 'vault', 'clover'],
 ]
 
+const PROFILE_ORDER: SlotProfileKey[] = ['steady', 'arcade', 'degen']
+
 // Centers of the 3x3 reel grid in normalized 0..300 x 0..240 SVG coordinates
 const CELL_X = [50, 150, 250]
 const CELL_Y = [40, 120, 200]
 const LOCKED_BET_PER_SPIN = 250
 const HOLD_FOR_AUTO_MS = 460
+const DOUBLE_PROMPT_DURATION_MS = 3600
 
 function formatCountdown(totalSec: number): string {
   const s = Math.max(0, Math.floor(totalSec))
@@ -117,22 +121,21 @@ function getSlotAudio(): AudioContext | null {
   }
 }
 
-function playSlotLeverSound() {
+function playSlotLeverSound(isFever = false) {
   const ctx = getSlotAudio()
   if (!ctx) return
   const now = ctx.currentTime
-  // Mechanical solenoid click + upward turbine spin-up
   const osc = ctx.createOscillator()
   const gain = ctx.createGain()
-  osc.type = 'triangle'
-  osc.frequency.setValueAtTime(140, now)
-  osc.frequency.exponentialRampToValueAtTime(420, now + 0.11)
-  gain.gain.setValueAtTime(0.16, now)
-  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13)
+  osc.type = isFever ? 'sawtooth' : 'triangle'
+  osc.frequency.setValueAtTime(isFever ? 220 : 140, now)
+  osc.frequency.exponentialRampToValueAtTime(isFever ? 660 : 420, now + 0.12)
+  gain.gain.setValueAtTime(isFever ? 0.13 : 0.16, now)
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14)
   osc.connect(gain)
   gain.connect(ctx.destination)
   osc.start(now)
-  osc.stop(now + 0.14)
+  osc.stop(now + 0.15)
 }
 
 function playReelStopSound(reelIdx: number, hasSpecial: boolean) {
@@ -140,7 +143,6 @@ function playReelStopSound(reelIdx: number, hasSpecial: boolean) {
   if (!ctx) return
   const now = ctx.currentTime
 
-  // Heavy drum lock thud
   const osc = ctx.createOscillator()
   const gain = ctx.createGain()
   osc.type = 'triangle'
@@ -155,7 +157,6 @@ function playReelStopSound(reelIdx: number, hasSpecial: boolean) {
   osc.stop(now + 0.1)
 
   if (hasSpecial) {
-    // Crisp crystal ping when a special/jackpot symbol lands on the reel
     const ping = ctx.createOscillator()
     const pGain = ctx.createGain()
     ping.type = 'sine'
@@ -174,13 +175,12 @@ function playReelTeaseRiser() {
   const ctx = getSlotAudio()
   if (!ctx) return
   const now = ctx.currentTime
-  // Coin-Master style rising drumroll synth ticks over 0.65s
-  for (let i = 0; i < 8; i++) {
-    const t0 = now + i * 0.075
+  for (let i = 0; i < 9; i++) {
+    const t0 = now + i * 0.072
     const osc = ctx.createOscillator()
     const gain = ctx.createGain()
     osc.type = 'sawtooth'
-    osc.frequency.setValueAtTime(340 + i * 72, t0)
+    osc.frequency.setValueAtTime(320 + i * 78, t0)
     gain.gain.setValueAtTime(0.075, t0)
     gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.065)
     osc.connect(gain)
@@ -190,10 +190,31 @@ function playReelTeaseRiser() {
   }
 }
 
-function playSlotWinFanfare(tier: SlotWinTier) {
+function playStickyRespinServo() {
+  const ctx = getSlotAudio()
+  if (!ctx) return
+  const now = ctx.currentTime
+  ;[280, 440, 660].forEach((freq, idx) => {
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = 'square'
+    const t0 = now + idx * 0.055
+    osc.frequency.setValueAtTime(freq, t0)
+    osc.frequency.exponentialRampToValueAtTime(freq * 1.35, t0 + 0.09)
+    gain.gain.setValueAtTime(0.09, t0)
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.11)
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start(t0)
+    osc.stop(t0 + 0.12)
+  })
+}
+
+function playSlotWinFanfare(tier: SlotWinTier, pitchSemitones = 0) {
   const ctx = getSlotAudio()
   if (!ctx || tier === 'miss') return
   const now = ctx.currentTime
+  const pitchMul = Math.pow(2, Math.min(8, Math.max(0, pitchSemitones)) / 12)
 
   if (tier === 'win') {
     ;[523.25, 659.25, 783.99].forEach((freq, i) => {
@@ -201,7 +222,7 @@ function playSlotWinFanfare(tier: SlotWinTier) {
       const gain = ctx.createGain()
       osc.type = 'triangle'
       const t0 = now + i * 0.055
-      osc.frequency.setValueAtTime(freq, t0)
+      osc.frequency.setValueAtTime(freq * pitchMul, t0)
       gain.gain.setValueAtTime(0.13, t0)
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22)
       osc.connect(gain)
@@ -217,8 +238,8 @@ function playSlotWinFanfare(tier: SlotWinTier) {
       const osc = ctx.createOscillator()
       const gain = ctx.createGain()
       osc.type = 'square'
-      const t0 = now + i * 0.06
-      osc.frequency.setValueAtTime(freq, t0)
+      const t0 = now + i * 0.058
+      osc.frequency.setValueAtTime(freq * pitchMul, t0)
       gain.gain.setValueAtTime(0.085, t0)
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.28)
       osc.connect(gain)
@@ -229,7 +250,6 @@ function playSlotWinFanfare(tier: SlotWinTier) {
     return
   }
 
-  // 'mega', 'raid', or 'jackpot'
   const notes =
     tier === 'jackpot'
       ? [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98, 2093.0]
@@ -238,8 +258,8 @@ function playSlotWinFanfare(tier: SlotWinTier) {
     const osc = ctx.createOscillator()
     const gain = ctx.createGain()
     osc.type = tier === 'jackpot' ? 'sawtooth' : 'triangle'
-    const t0 = now + i * 0.062
-    osc.frequency.setValueAtTime(freq, t0)
+    const t0 = now + i * 0.06
+    osc.frequency.setValueAtTime(freq * pitchMul, t0)
     gain.gain.setValueAtTime(tier === 'jackpot' ? 0.1 : 0.14, t0)
     gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.36)
     osc.connect(gain)
@@ -249,12 +269,70 @@ function playSlotWinFanfare(tier: SlotWinTier) {
   })
 }
 
+function playPrismFlipSound(won: boolean) {
+  const ctx = getSlotAudio()
+  if (!ctx) return
+  const now = ctx.currentTime
+  const notes = won
+    ? [587.33, 739.99, 880, 1174.66, 1479.98]
+    : [311.13, 233.08, 155.56]
+  notes.forEach((freq, idx) => {
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = won ? 'triangle' : 'sawtooth'
+    const t0 = now + idx * (won ? 0.05 : 0.085)
+    osc.frequency.setValueAtTime(freq, t0)
+    gain.gain.setValueAtTime(won ? 0.14 : 0.12, t0)
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.24)
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start(t0)
+    osc.stop(t0 + 0.25)
+  })
+}
+
+function playMythicDropFanfare() {
+  const ctx = getSlotAudio()
+  if (!ctx) return
+  const now = ctx.currentTime
+  ;[659.25, 830.61, 987.77, 1318.51, 1661.22, 1975.53].forEach((freq, i) => {
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = 'sine'
+    const t0 = now + i * 0.065
+    osc.frequency.setValueAtTime(freq, t0)
+    gain.gain.setValueAtTime(0.14, t0)
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.42)
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start(t0)
+    osc.stop(t0 + 0.44)
+  })
+}
+
+function playSmugTaxBloop() {
+  const ctx = getSlotAudio()
+  if (!ctx) return
+  const now = ctx.currentTime
+  const osc = ctx.createOscillator()
+  const gain = ctx.createGain()
+  osc.type = 'sine'
+  osc.frequency.setValueAtTime(540, now)
+  osc.frequency.exponentialRampToValueAtTime(980, now + 0.09)
+  osc.frequency.exponentialRampToValueAtTime(410, now + 0.22)
+  gain.gain.setValueAtTime(0.11, now)
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24)
+  osc.connect(gain)
+  gain.connect(ctx.destination)
+  osc.start(now)
+  osc.stop(now + 0.25)
+}
+
 function playVaultSmashSound(isMega: boolean) {
   const ctx = getSlotAudio()
   if (!ctx) return
   const now = ctx.currentTime
 
-  // Hammer impact crunch
   const thud = ctx.createOscillator()
   const tGain = ctx.createGain()
   thud.type = 'sawtooth'
@@ -267,7 +345,6 @@ function playVaultSmashSound(isMega: boolean) {
   thud.start(now)
   thud.stop(now + 0.14)
 
-  // Coin shower chime
   const chord = isMega
     ? [783.99, 987.77, 1174.66, 1567.98, 1975.53]
     : [659.25, 880, 1046.5, 1318.51]
@@ -315,10 +392,25 @@ export function SlotsGameView({
     false,
   ])
   const [reel3Teasing, setReel3Teasing] = useState(false)
+  const [stickyRespinActive, setStickyRespinActive] = useState(false)
+  const [activeStackedWildCol, setActiveStackedWildCol] = useState<number | null>(
+    null,
+  )
+  const [activeScatterCells, setActiveScatterCells] = useState<[number, number][]>(
+    [],
+  )
+  const [cabinetShakeTier, setCabinetShakeTier] = useState<
+    'big' | 'mega' | 'jackpot' | null
+  >(null)
+
   const [selectedMulti, setSelectedMulti] = useState<number>(1)
+  const [selectedProfile, setSelectedProfile] = useState<SlotProfileKey>('arcade')
+  const [paytableProfile, setPaytableProfile] = useState<SlotProfileKey>('arcade')
   const [turboMode, setTurboMode] = useState<boolean>(false)
   const [autoSpin, setAutoSpin] = useState<boolean>(false)
   const [milestonesModalOpen, setMilestonesModalOpen] = useState<boolean>(false)
+  const [rareDropSpotlight, setRareDropSpotlight] =
+    useState<SlotRareDropReward | null>(null)
   const [muted, setMuted] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem('symm_slots_muted') === '1'
@@ -336,20 +428,37 @@ export function SlotsGameView({
     headline: string
     subline: string
   } | null>(null)
-  const [recentChests, setRecentChests] = useState<SlotHypeChestReward[]>([])
 
-  // Live 1s countdown ticker for next Spin Generator batch drop & Daily Free Spins UTC reset
+  // Voluntary 3.6s "Double or Dust?" flashing trigger & Prism Coin Flip modal
+  const [doublePromptLeftMs, setDoublePromptLeftMs] = useState<number>(0)
+  const [doubleModalOpen, setDoubleModalOpen] = useState<boolean>(false)
+  const [busyDoubleFlip, setBusyDoubleFlip] = useState<boolean>(false)
+  const [flipAnimatingSide, setFlipAnimatingSide] = useState<
+    'gold' | 'cyan' | null
+  >(null)
+  const [lastFlipFeedback, setLastFlipFeedback] = useState<{
+    won: boolean
+    outcomeSide: 'gold' | 'cyan'
+    payoutCxp: number
+    flipsDone: number
+    flipsLeft: number
+  } | null>(null)
+
+  // Live 1s countdown tickers (Spin Generator, Daily UTC Reset, & 15m Community Hot Hour)
   const [liveCountdownSec, setLiveCountdownSec] = useState<number>(0)
   const [dailyResetSec, setDailyResetSec] = useState<number>(0)
+  const [hotHourSec, setHotHourSec] = useState<number>(0)
 
   // Modals (<dialog> per Modern Web Guidance)
   const [showPaytable, setShowPaytable] = useState(false)
   const paytableDialogRef = useRef<HTMLDialogElement | null>(null)
+  const doubleDialogRef = useRef<HTMLDialogElement | null>(null)
 
   const raidDialogRef = useRef<HTMLDialogElement | null>(null)
   const [completedRaidSummary, setCompletedRaidSummary] = useState<{
     totalCxp: number
     multiplier: number
+    hotHourIgnited: boolean
     safes: Array<{
       index: number
       cxp: number
@@ -359,7 +468,7 @@ export function SlotsGameView({
   } | null>(null)
   const [busyRaidPick, setBusyRaidPick] = useState(false)
 
-  // Refs for timers, fast-slam stop, & 60fps canvas coin explosion
+  // Refs for timers, fast-slam stop, win-chain pitch escalator & 60fps canvas coin explosion
   const spinInFlightRef = useRef(false)
   const slamRequestedRef = useRef(false)
   const pendingTimersRef = useRef<number[]>([])
@@ -367,6 +476,7 @@ export function SlotsGameView({
     spin: SlotSpinOutcome
     nextState: SlotPlayerState
   } | null>(null)
+  const winChainRef = useRef(0)
   const autoSpinRef = useRef(false)
   autoSpinRef.current = autoSpin
   const mutedRef = useRef(muted)
@@ -406,7 +516,9 @@ export function SlotsGameView({
         const res = await slotsApi.state()
         setBoot(res)
         setErr(null)
+        setSelectedProfile(res.state.selected_profile || 'arcade')
         setLiveCountdownSec(res.state.next_drop_sec)
+        setHotHourSec(res.state.community?.hot_hour_remaining_sec ?? 0)
         setDailyResetSec(
           res.state.daily_drop_available
             ? 0
@@ -430,6 +542,17 @@ export function SlotsGameView({
     void loadSlotsState(false)
   }, [loadSlotsState])
 
+  // Periodically refresh community progressive pot when idle on Play tab
+  useEffect(() => {
+    if (activePage !== 'play') return
+    const id = window.setInterval(() => {
+      if (!spinInFlightRef.current && !doubleModalOpen) {
+        void loadSlotsState(true)
+      }
+    }, 18000)
+    return () => window.clearInterval(id)
+  }, [activePage, doubleModalOpen, loadSlotsState])
+
   // Stop Auto-Spin if leaving the Machine sub-tab
   useEffect(() => {
     if (activePage !== 'play' && autoSpin) {
@@ -437,7 +560,7 @@ export function SlotsGameView({
     }
   }, [activePage, autoSpin])
 
-  // 1-second Spin Generator countdown timer; refreshes state automatically when batch drops!
+  // 1-second Spin Generator countdown timer
   useEffect(() => {
     if (!boot) return
     const { spins, bank_capacity } = boot.state
@@ -459,7 +582,7 @@ export function SlotsGameView({
     return () => window.clearInterval(id)
   }, [boot, loadSlotsState])
 
-  // 1-second Daily Free Spins reset countdown timer; refreshes state automatically at 00:00 UTC!
+  // 1-second Daily Free Spins reset countdown timer
   useEffect(() => {
     if (!boot || boot.state.daily_drop_available) {
       setDailyResetSec(0)
@@ -479,6 +602,32 @@ export function SlotsGameView({
     return () => window.clearInterval(id)
   }, [boot?.state.daily_drop_available, loadSlotsState])
 
+  // 1-second Community Hot Hour countdown timer
+  useEffect(() => {
+    if (hotHourSec <= 0) return
+    const id = window.setInterval(() => {
+      setHotHourSec((prev) => {
+        if (prev <= 1) {
+          if (!spinInFlightRef.current) {
+            void loadSlotsState(true)
+          }
+          return 0
+        }
+        return prev - 1
+      })
+    }, 1000)
+    return () => window.clearInterval(id)
+  }, [hotHourSec > 0, loadSlotsState])
+
+  // 80ms ticker for the 3.6-second flashing "Double or Dust?" prompt
+  useEffect(() => {
+    if (doublePromptLeftMs <= 0 || doubleModalOpen) return
+    const id = window.setInterval(() => {
+      setDoublePromptLeftMs((prev) => Math.max(0, prev - 80))
+    }, 80)
+    return () => window.clearInterval(id)
+  }, [doublePromptLeftMs > 0, doubleModalOpen])
+
   // Sync native <dialog> modals
   useEffect(() => {
     const dlg = paytableDialogRef.current
@@ -489,6 +638,16 @@ export function SlotsGameView({
       dlg.close()
     }
   }, [showPaytable])
+
+  useEffect(() => {
+    const dlg = doubleDialogRef.current
+    if (!dlg) return
+    if (doubleModalOpen) {
+      if (!dlg.open) dlg.showModal()
+    } else if (dlg.open) {
+      dlg.close()
+    }
+  }, [doubleModalOpen])
 
   const hasOpenRaidModal = Boolean(
     boot?.state.pending_raid || completedRaidSummary,
@@ -599,65 +758,86 @@ export function SlotsGameView({
     return () => window.cancelAnimationFrame(rafId)
   }, [])
 
-  const spawnCoinExplosion = useCallback((tier: SlotWinTier) => {
-    if (tier === 'miss') return
-    const rect = cabinetRef.current?.getBoundingClientRect()
-    const cx = (rect?.width ?? 320) / 2
-    const cy = (rect?.height ?? 340) * 0.44
-    const count =
-      tier === 'jackpot'
-        ? 84
-        : tier === 'mega' || tier === 'raid'
-          ? 56
-          : tier === 'big'
-            ? 36
-            : 20
-    const speedMul =
-      tier === 'jackpot' ? 1.65 : tier === 'mega' || tier === 'raid' ? 1.38 : 1.05
-    const colors = [
-      '#fde047',
-      '#22d3ee',
-      '#f472b6',
-      '#34d399',
-      '#c084fc',
-      '#fb7185',
-      '#ffffff',
-    ]
-    const shapes: SlotCanvasParticle['shape'][] = [
-      'coin',
-      'coin',
-      'star',
-      'diamond',
-      'rect',
-    ]
+  const spawnCoinExplosion = useCallback(
+    (tier: SlotWinTier, smugPalette = false) => {
+      if (tier === 'miss' && !smugPalette) return
+      const rect = cabinetRef.current?.getBoundingClientRect()
+      const cx = (rect?.width ?? 320) / 2
+      const cy = (rect?.height ?? 340) * 0.44
+      const count =
+        tier === 'jackpot'
+          ? 92
+          : tier === 'mega' || tier === 'raid'
+            ? 60
+            : tier === 'big'
+              ? 38
+              : 22
+      const speedMul =
+        tier === 'jackpot'
+          ? 1.68
+          : tier === 'mega' || tier === 'raid'
+            ? 1.38
+            : 1.06
+      const colors = smugPalette
+        ? ['#00ff66', '#ff00a0', '#fde047', '#22d3ee']
+        : [
+            '#fde047',
+            '#22d3ee',
+            '#f472b6',
+            '#34d399',
+            '#c084fc',
+            '#fb7185',
+            '#ffffff',
+          ]
+      const shapes: SlotCanvasParticle['shape'][] = smugPalette
+        ? ['rect', 'rect', 'star', 'diamond']
+        : ['coin', 'coin', 'star', 'diamond', 'rect']
 
-    for (let i = 0; i < count; i++) {
-      if (particlesRef.current.length > 260) {
-        particlesRef.current.shift()
+      for (let i = 0; i < count; i++) {
+        if (particlesRef.current.length > 280) {
+          particlesRef.current.shift()
+        }
+        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4
+        const spd = (2.5 + Math.random() * 6.2) * speedMul
+        particlesRef.current.push({
+          x: cx + (Math.random() - 0.5) * 60,
+          y: cy + (Math.random() - 0.5) * 30,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd - 2.6,
+          size: 4 + Math.random() * 4.4,
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.25,
+          alpha: 1,
+          decay: 0.015 + Math.random() * 0.013,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          shape: shapes[i % shapes.length],
+        })
       }
-      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4
-      const spd = (2.5 + Math.random() * 6.2) * speedMul
-      particlesRef.current.push({
-        x: cx + (Math.random() - 0.5) * 60,
-        y: cy + (Math.random() - 0.5) * 30,
-        vx: Math.cos(angle) * spd,
-        vy: Math.sin(angle) * spd - 2.6,
-        size: 4 + Math.random() * 4.4,
-        rot: Math.random() * Math.PI * 2,
-        vRot: (Math.random() - 0.5) * 0.25,
-        alpha: 1,
-        decay: 0.015 + Math.random() * 0.013,
-        color: colors[Math.floor(Math.random() * colors.length)],
-        shape: shapes[i % shapes.length],
-      })
-    }
-  }, [])
+    },
+    [],
+  )
 
   const skinMap = useMemo(() => {
     const m = new Map<string, SlotCabinetSkinDef>()
     for (const s of boot?.catalog.skins ?? []) m.set(s.key, s)
     return m
   }, [boot?.catalog.skins])
+
+  const triggerHitStopAndShake = useCallback((tier: SlotWinTier) => {
+    if (tier === 'jackpot') {
+      setCabinetShakeTier('jackpot')
+    } else if (tier === 'mega' || tier === 'raid') {
+      setCabinetShakeTier('mega')
+    } else if (tier === 'big') {
+      setCabinetShakeTier('big')
+    } else {
+      return
+    }
+    const tid = window.setTimeout(() => {
+      setCabinetShakeTier(null)
+    }, 440)
+    pendingTimersRef.current.push(tid)
+  }, [])
 
   const finalizeSpinReveal = useCallback(
     (
@@ -670,6 +850,11 @@ export function SlotsGameView({
       setGrid(spin.grid)
       setReelSpinning([false, false, false])
       setReel3Teasing(false)
+      setStickyRespinActive(false)
+      setActiveStackedWildCol(spin.stacked_wild_col)
+      setActiveScatterCells(
+        spin.scatter_count >= 3 ? spin.scatter_cells : [],
+      )
       setReelBouncing([false, false, true])
       const bounceEnd = window.setTimeout(() => {
         setReelBouncing([false, false, false])
@@ -677,98 +862,166 @@ export function SlotsGameView({
       pendingTimersRef.current.push(bounceEnd)
 
       setBoot((prev) => (prev ? { ...prev, state: nextState } : prev))
+      setSelectedProfile(nextState.selected_profile || 'arcade')
       setLiveCountdownSec(nextState.next_drop_sec)
+      setHotHourSec(nextState.community?.hot_hour_remaining_sec ?? 0)
       onLiveCxpChange(nextState.cxp)
       setActiveWinningLines(spin.winning_lines)
 
-      if (spin.hype_chests.length > 0) {
-        setRecentChests(spin.hype_chests)
+      if (spin.win_tier !== 'miss' || spin.pity_triggered) {
+        winChainRef.current = Math.min(8, winChainRef.current + 1)
+      } else {
+        winChainRef.current = 0
       }
 
-      if (spin.win_tier !== 'miss') {
+      const feverPitch =
+        spin.active_fever_mult >= 10
+          ? 6
+          : spin.active_fever_mult >= 5
+            ? 4
+            : spin.active_fever_mult >= 3
+              ? 2
+              : spin.active_fever_mult >= 2
+                ? 1
+                : 0
+      const pitchStep = Math.min(8, winChainRef.current - 1 + feverPitch)
+
+      if (
+        spin.win_tier !== 'miss' ||
+        spin.progressive_won_cxp > 0 ||
+        spin.pity_chest_cxp > 0
+      ) {
+        const effTier: SlotWinTier =
+          spin.progressive_won_cxp > 0
+            ? 'jackpot'
+            : spin.win_tier === 'miss'
+              ? 'big'
+              : spin.win_tier
+
         if (!mutedRef.current) {
-          playSlotWinFanfare(spin.win_tier)
+          playSlotWinFanfare(effTier, Math.max(0, pitchStep))
         }
         triggerHaptic(
-          spin.win_tier === 'jackpot' ||
-            spin.win_tier === 'mega' ||
-            spin.win_tier === 'raid'
+          effTier === 'jackpot' || effTier === 'mega' || effTier === 'raid'
             ? 'heavy'
             : 'success',
         )
-        spawnCoinExplosion(spin.win_tier)
+        triggerHitStopAndShake(effTier)
+        spawnCoinExplosion(effTier, spin.symm_tax_triggered)
 
         const extras: string[] = []
-        if (spin.free_spins_won > 0) {
-          extras.push(`+${spin.free_spins_won} FREE SPINS!`)
+        if (spin.progressive_won_cxp > 0) {
+          extras.push(
+            `COMMUNITY POT +${spin.progressive_won_cxp.toLocaleString()} CXP!`,
+          )
+        }
+        if (spin.fever_spins_awarded > 0) {
+          extras.push(`+${spin.fever_spins_awarded} FEVER OVERDRIVE SPINS!`)
+        }
+        if (spin.fever_extra_spins_won > 0) {
+          extras.push(`+${spin.fever_extra_spins_won} EXTRA FEVER SPINS!`)
         }
         if (spin.triggers_raid) {
           extras.push('PIGGY VAULT RAID!')
         }
-        if (spin.hype_chests.length > 0) {
-          const chestCxp = spin.hype_chests.reduce((a, c) => a + c.cxp, 0)
-          const chestSpins = spin.hype_chests.reduce(
-            (a, c) => a + c.free_spins,
-            0,
-          )
+        if (spin.pity_triggered && spin.pity_chest_cxp > 0) {
           extras.push(
-            `Hype Chest +${chestCxp} CXP & +${chestSpins} Spins!`,
+            `100% PITY BREACH +${spin.pity_chest_cxp.toLocaleString()} CXP!`,
           )
         }
+        if (spin.hot_hour_bonus_spin > 0) {
+          extras.push(`+${spin.hot_hour_bonus_spin} Hot Hour Spin!`)
+        }
+        if (spin.symm_tax_triggered) {
+          extras.push('symm took 1 CXP tax')
+        }
 
-        const netStr =
-          spin.net_cxp_delta >= 0
+        const totalGross =
+          spin.payout_cxp + spin.pity_chest_cxp + spin.progressive_won_cxp
+        const netStr = spin.is_fever_spin
+          ? `FREE FEVER ${spin.active_fever_mult}×`
+          : spin.net_cxp_delta >= 0
             ? `Net +${spin.net_cxp_delta.toLocaleString()} CXP`
             : `Net ${spin.net_cxp_delta.toLocaleString()} CXP`
+
         const headline =
-          spin.win_tier === 'jackpot'
-            ? `777 JACKPOT! +${spin.payout_cxp.toLocaleString()} CXP (${netStr})!`
-            : spin.win_tier === 'raid'
-              ? `VAULT RAID +${spin.payout_cxp.toLocaleString()} CXP!`
-              : spin.win_tier === 'mega'
-                ? `MEGA WIN! +${spin.payout_cxp.toLocaleString()} CXP (${netStr})!`
-                : spin.win_tier === 'big'
-                  ? `BIG WIN! +${spin.payout_cxp.toLocaleString()} CXP (${netStr})!`
-                  : `Payout +${spin.payout_cxp.toLocaleString()} CXP (${netStr})`
+          spin.progressive_won_cxp > 0
+            ? `COMMUNITY JACKPOT! +${totalGross.toLocaleString()} CXP!`
+            : effTier === 'jackpot'
+              ? `777 JACKPOT! +${totalGross.toLocaleString()} CXP (${netStr})!`
+              : effTier === 'raid'
+                ? `VAULT RAID +${totalGross.toLocaleString()} CXP!`
+                : spin.fever_spins_awarded > 0
+                  ? `FEVER OVERDRIVE! ${spin.fever_spins_awarded} FREE SPINS!`
+                  : effTier === 'mega'
+                    ? `MEGA WIN! +${totalGross.toLocaleString()} CXP (${netStr})!`
+                    : effTier === 'big'
+                      ? `BIG WIN! +${totalGross.toLocaleString()} CXP (${netStr})!`
+                      : `Payout +${totalGross.toLocaleString()} CXP (${netStr})`
 
         const lineDesc =
           extras.length > 0
             ? extras.join(' • ')
             : `${spin.winning_lines.length} Winning ${
                 spin.winning_lines.length === 1 ? 'Line' : 'Lines'
-              } (${spin.total_multiplier}x)`
+              } (${spin.total_multiplier}×)`
 
         setWinBanner({
-          tier: spin.win_tier,
+          tier: effTier,
           headline,
           subline: lineDesc,
         })
-      } else if (spin.hype_chests.length > 0) {
-        const chest = spin.hype_chests[0]
-        if (!mutedRef.current) playSlotWinFanfare('big')
-        spawnCoinExplosion('big')
-        setWinBanner({
-          tier: 'big',
-          headline: `${chest.chest_name}!`,
-          subline: `+${chest.cxp.toLocaleString()} CXP & +${chest.free_spins} Free Spins!`,
-        })
       } else {
+        const nextPityPct = Math.min(
+          100,
+          Math.floor(nextState.pity.points / Math.max(1, spin.multiplier)),
+        )
         setWinBanner({
           tier: 'miss',
-          headline: `-${spin.total_bet_cxp.toLocaleString()} CXP Wagered`,
-          subline: `No paylines matched • +${spin.hype_gained} Hype toward ${nextState.hype.chest_name}`,
+          headline: spin.is_fever_spin
+            ? `Fever Spin Whiff • Multiplier Reset → 2×`
+            : `-${spin.total_bet_cxp.toLocaleString()} CXP Wagered`,
+          subline: spin.is_fever_spin
+            ? `${nextState.bonus_mode.spins_left} Free Fever Spins remaining`
+            : spin.pity_gained_pct > 0
+              ? `Dry-Streak Pity +${spin.pity_gained_pct}% → ${nextPityPct}% Charged`
+              : `Pity Surge at ${nextPityPct}%`,
         })
       }
 
-      if (milestonesUnlockedCount > 0 && firstMilestoneText) {
+      if (spin.symm_tax_triggered) {
+        if (!mutedRef.current) playSmugTaxBloop()
+        onShowToast(
+          'Smug Confetti Protocol: symm personally confiscated 1 CXP from your jackpot for structural symmetry.',
+        )
+      }
+
+      if (spin.rare_drop) {
+        if (!mutedRef.current) playMythicDropFanfare()
+        setRareDropSpotlight(spin.rare_drop)
+        setAutoSpin(false)
+      } else if (milestonesUnlockedCount > 0 && firstMilestoneText) {
         onShowToast(firstMilestoneText)
       }
 
-      // Pause Auto-Spin if a Piggy Vault Raid opened, spins hit 0, or CXP can no longer cover the wager
+      // Trigger 3.6s flashing "Double or Dust?" prompt on eligible mid-sized+ wins when Auto-Spin is off
+      if (
+        nextState.pending_double_up &&
+        !autoSpinRef.current &&
+        !spin.triggers_raid &&
+        !nextState.bonus_mode.active
+      ) {
+        setDoublePromptLeftMs(DOUBLE_PROMPT_DURATION_MS)
+        setLastFlipFeedback(null)
+      } else {
+        setDoublePromptLeftMs(0)
+      }
+
+      // Pause Auto-Spin if a Vault Raid opened, Fever just triggered (let player feel the shift or keep spinning), or broke
       if (
         spin.triggers_raid ||
-        nextState.spins <= 0 ||
-        nextState.cxp < spin.bet_per_spin
+        (!nextState.bonus_mode.active &&
+          (nextState.spins <= 0 || nextState.cxp < LOCKED_BET_PER_SPIN))
       ) {
         setAutoSpin(false)
       }
@@ -777,13 +1030,19 @@ export function SlotsGameView({
       pendingOutcomeRef.current = null
       slamRequestedRef.current = false
     },
-    [clearPendingTimers, onLiveCxpChange, onShowToast, spawnCoinExplosion],
+    [
+      clearPendingTimers,
+      onLiveCxpChange,
+      onShowToast,
+      spawnCoinExplosion,
+      triggerHitStopAndShake,
+    ],
   )
 
   const handlePullSpin = useCallback(async () => {
     if (!boot) return
 
-    // If reels are already spinning and the server response has arrived, tapping again SLAM-STOPS immediately!
+    // Slam-stop immediately if already spinning and server outcome is ready
     if (spinInFlightRef.current) {
       slamRequestedRef.current = true
       if (pendingOutcomeRef.current) {
@@ -799,8 +1058,10 @@ export function SlotsGameView({
       return
     }
 
+    const inFever = boot.state.bonus_mode.active
     const availSpins = boot.state.spins
-    if (availSpins <= 0) {
+
+    if (!inFever && availSpins <= 0) {
       setAutoSpin(false)
       triggerHaptic('error')
       onShowToast(
@@ -809,23 +1070,23 @@ export function SlotsGameView({
       return
     }
 
-    // Auto-clamp selected multiplier down to the highest affordable gear for spins & locked 250 CXP bet
     const options = boot.catalog.multi_options
-    const cleanBet = LOCKED_BET_PER_SPIN
+    let effectiveMulti = inFever
+      ? boot.state.bonus_mode.locked_spin_multi
+      : selectedMulti
 
-    let effectiveMulti = selectedMulti
-    if (effectiveMulti > availSpins) {
+    if (!inFever && effectiveMulti > availSpins) {
       const affordable = [...options].reverse().find((m) => m <= availSpins) ?? 1
       effectiveMulti = affordable
       setSelectedMulti(affordable)
     }
 
-    const totalWagerCxp = cleanBet * effectiveMulti
-    if (boot.state.cxp < totalWagerCxp) {
+    const totalWagerCxp = inFever ? 0 : LOCKED_BET_PER_SPIN * effectiveMulti
+    if (!inFever && boot.state.cxp < totalWagerCxp) {
       setAutoSpin(false)
       triggerHaptic('error')
       onShowToast(
-        `Need ${totalWagerCxp.toLocaleString()} CXP for a ${effectiveMulti}x spin (you have ${boot.state.cxp.toLocaleString()} CXP).`,
+        `Need ${totalWagerCxp.toLocaleString()} CXP for a ${effectiveMulti}× spin (you have ${boot.state.cxp.toLocaleString()} CXP).`,
       )
       return
     }
@@ -835,29 +1096,34 @@ export function SlotsGameView({
     pendingOutcomeRef.current = null
     clearPendingTimers()
 
+    setDoublePromptLeftMs(0)
     setActiveWinningLines([])
+    setActiveStackedWildCol(null)
+    setActiveScatterCells([])
+    setStickyRespinActive(false)
+    setCabinetShakeTier(null)
     setWinBanner(null)
-    setRecentChests([])
     setReel3Teasing(false)
     setReelBouncing([false, false, false])
     setReelSpinning([true, true, true])
 
-    // Optimistically decrement displayed spins immediately on lever pull
-    setBoot((prev) =>
-      prev
-        ? {
-            ...prev,
-            state: {
-              ...prev.state,
-              spins: Math.max(0, prev.state.spins - effectiveMulti),
-            },
-          }
-        : prev,
-    )
+    if (!inFever) {
+      setBoot((prev) =>
+        prev
+          ? {
+              ...prev,
+              state: {
+                ...prev.state,
+                spins: Math.max(0, prev.state.spins - effectiveMulti),
+              },
+            }
+          : prev,
+      )
+    }
 
     triggerHaptic('medium')
     if (!mutedRef.current) {
-      playSlotLeverSound()
+      playSlotLeverSound(inFever)
     }
 
     const startedAt = performance.now()
@@ -867,7 +1133,7 @@ export function SlotsGameView({
     const fast = turboMode || reduceMotion
 
     try {
-      const res = await slotsApi.spin(effectiveMulti, cleanBet)
+      const res = await slotsApi.spin(effectiveMulti, selectedProfile)
       const { spin, state: nextState, new_milestones } = res
       pendingOutcomeRef.current = { spin, nextState }
 
@@ -883,10 +1149,10 @@ export function SlotsGameView({
       }
 
       const elapsed = performance.now() - startedAt
-      const t1 = Math.max(30, (fast ? 150 : 390) - elapsed)
-      const t2 = t1 + (fast ? 120 : 310)
-      const teaseExtra = !fast && spin.reel3_tease ? 640 : 0
-      const t3 = t2 + (fast ? 130 : 320) + teaseExtra
+      const t1 = Math.max(30, (fast ? 145 : 380) - elapsed)
+      const t2 = t1 + (fast ? 115 : 300)
+      const teaseExtra = !fast && spin.reel3_tease ? 680 : 0
+      const t3 = t2 + (fast ? 125 : 310) + teaseExtra
 
       const specialSet = new Set<SlotSymbolKey>([
         'energy',
@@ -895,34 +1161,39 @@ export function SlotsGameView({
         'seven',
       ])
 
+      const firstPassGrid =
+        !fast && spin.near_miss_respin && spin.pre_respin_grid
+          ? spin.pre_respin_grid
+          : spin.grid
+
       const timer1 = window.setTimeout(() => {
         setGrid((prev) => [
-          [spin.grid[0][0], prev[0][1], prev[0][2]],
-          [spin.grid[1][0], prev[1][1], prev[1][2]],
-          [spin.grid[2][0], prev[2][1], prev[2][2]],
+          [firstPassGrid[0][0], prev[0][1], prev[0][2]],
+          [firstPassGrid[1][0], prev[1][1], prev[1][2]],
+          [firstPassGrid[2][0], prev[2][1], prev[2][2]],
         ])
         setReelSpinning([false, true, true])
         setReelBouncing([true, false, false])
         const hasSpec =
-          specialSet.has(spin.grid[0][0]) ||
-          specialSet.has(spin.grid[1][0]) ||
-          specialSet.has(spin.grid[2][0])
+          specialSet.has(firstPassGrid[0][0]) ||
+          specialSet.has(firstPassGrid[1][0]) ||
+          specialSet.has(firstPassGrid[2][0])
         triggerHaptic('light')
         if (!mutedRef.current) playReelStopSound(0, hasSpec)
       }, t1)
 
       const timer2 = window.setTimeout(() => {
         setGrid((prev) => [
-          [spin.grid[0][0], spin.grid[0][1], prev[0][2]],
-          [spin.grid[1][0], spin.grid[1][1], prev[1][2]],
-          [spin.grid[2][0], spin.grid[2][1], prev[2][2]],
+          [firstPassGrid[0][0], firstPassGrid[0][1], prev[0][2]],
+          [firstPassGrid[1][0], firstPassGrid[1][1], prev[1][2]],
+          [firstPassGrid[2][0], firstPassGrid[2][1], prev[2][2]],
         ])
         setReelSpinning([false, false, true])
         setReelBouncing([false, true, false])
         const hasSpec =
-          specialSet.has(spin.grid[0][1]) ||
-          specialSet.has(spin.grid[1][1]) ||
-          specialSet.has(spin.grid[2][1])
+          specialSet.has(firstPassGrid[0][1]) ||
+          specialSet.has(firstPassGrid[1][1]) ||
+          specialSet.has(firstPassGrid[2][1])
         triggerHaptic(spin.reel3_tease ? 'medium' : 'light')
         if (!mutedRef.current) playReelStopSound(1, hasSpec)
 
@@ -932,20 +1203,59 @@ export function SlotsGameView({
         }
       }, t2)
 
-      const timer3 = window.setTimeout(() => {
-        const hasSpec =
-          specialSet.has(spin.grid[0][2]) ||
-          specialSet.has(spin.grid[1][2]) ||
-          specialSet.has(spin.grid[2][2])
-        if (!mutedRef.current) playReelStopSound(2, hasSpec)
-        finalizeSpinReveal(spin, nextState, new_milestones.length, msText)
-      }, t3)
+      if (!fast && spin.near_miss_respin && spin.pre_respin_grid) {
+        // Near-Miss Sticky Respin choreography: lock near-miss on Reel 3 briefly, fire servo nudge, respin Reel 3!
+        const timer3NearMiss = window.setTimeout(() => {
+          setGrid(firstPassGrid)
+          setReelSpinning([false, false, false])
+          setReel3Teasing(false)
+          setReelBouncing([false, false, true])
+          setStickyRespinActive(true)
+          triggerHaptic('medium')
+          if (!mutedRef.current) {
+            playReelStopSound(2, false)
+            playStickyRespinServo()
+          }
+        }, t3)
 
-      pendingTimersRef.current.push(timer1, timer2, timer3)
+        const timer4RespinStart = window.setTimeout(() => {
+          setReelBouncing([false, false, false])
+          setReelSpinning([false, false, true])
+        }, t3 + 310)
+
+        const timer5RespinDone = window.setTimeout(() => {
+          const hasSpec =
+            specialSet.has(spin.grid[0][2]) ||
+            specialSet.has(spin.grid[1][2]) ||
+            specialSet.has(spin.grid[2][2])
+          if (!mutedRef.current) playReelStopSound(2, hasSpec)
+          finalizeSpinReveal(spin, nextState, new_milestones.length, msText)
+        }, t3 + 760)
+
+        pendingTimersRef.current.push(
+          timer1,
+          timer2,
+          timer3NearMiss,
+          timer4RespinStart,
+          timer5RespinDone,
+        )
+      } else {
+        const timer3 = window.setTimeout(() => {
+          const hasSpec =
+            specialSet.has(spin.grid[0][2]) ||
+            specialSet.has(spin.grid[1][2]) ||
+            specialSet.has(spin.grid[2][2])
+          if (!mutedRef.current) playReelStopSound(2, hasSpec)
+          finalizeSpinReveal(spin, nextState, new_milestones.length, msText)
+        }, t3)
+
+        pendingTimersRef.current.push(timer1, timer2, timer3)
+      }
     } catch (e) {
       spinInFlightRef.current = false
       setReelSpinning([false, false, false])
       setReel3Teasing(false)
+      setStickyRespinActive(false)
       setAutoSpin(false)
       triggerHaptic('error')
       onShowToast(e instanceof Error ? e.message : 'Spin failed.')
@@ -958,6 +1268,7 @@ export function SlotsGameView({
     loadSlotsState,
     onShowToast,
     selectedMulti,
+    selectedProfile,
     turboMode,
   ])
 
@@ -971,15 +1282,17 @@ export function SlotsGameView({
       spinInFlightRef.current ||
       !boot ||
       boot.state.pending_raid ||
-      completedRaidSummary
+      completedRaidSummary ||
+      doubleModalOpen ||
+      Boolean(rareDropSpotlight)
     ) {
       return
     }
-    if (boot.state.spins <= 0) {
+    if (!boot.state.bonus_mode.active && boot.state.spins <= 0) {
       setAutoSpin(false)
       return
     }
-    const delay = turboMode ? 420 : winBanner ? 1150 : 650
+    const delay = turboMode ? 400 : winBanner ? 1100 : 620
     const id = window.setTimeout(() => {
       if (autoSpinRef.current && !spinInFlightRef.current) {
         void handlePullSpin()
@@ -991,8 +1304,10 @@ export function SlotsGameView({
     autoSpin,
     boot,
     completedRaidSummary,
+    doubleModalOpen,
     handlePullSpin,
     isSpinningAny,
+    rareDropSpotlight,
     turboMode,
     winBanner,
   ])
@@ -1032,8 +1347,12 @@ export function SlotsGameView({
   }
 
   const { state, catalog } = boot
-  const activeSkin =
-    skinMap.get(state.equipped_skin) ?? catalog.skins[0]
+  const activeSkin = skinMap.get(state.equipped_skin) ?? catalog.skins[0]
+  const inFever = state.bonus_mode.active
+  const activeProfileDef =
+    catalog.profiles[selectedProfile] ?? catalog.profiles.arcade
+  const paytableProfileDef =
+    catalog.profiles[paytableProfile] ?? activeProfileDef
 
   const spinFillPct = Math.min(
     100,
@@ -1048,24 +1367,68 @@ export function SlotsGameView({
       winningCellSet.add(`${r}-${c}`)
     }
   }
-  const hasWinningOverlay = activeWinningLines.length > 0 && !isSpinningAny
+  const scatterCellSet = new Set<string>(
+    activeScatterCells.map(([r, c]) => `${r}-${c}`),
+  )
+  const hasWinningOverlay =
+    (activeWinningLines.length > 0 || activeScatterCells.length >= 3) &&
+    !isSpinningAny
 
-  const effectivePullMulti =
-    state.spins > 0 && selectedMulti > state.spins
+  const effectivePullMulti = inFever
+    ? state.bonus_mode.locked_spin_multi
+    : state.spins > 0 && selectedMulti > state.spins
       ? ([...catalog.multi_options].reverse().find((m) => m <= state.spins) ?? 1)
       : selectedMulti
-  const lockedBetPerSpin = LOCKED_BET_PER_SPIN
-  const totalWagerCxp = lockedBetPerSpin * effectivePullMulti
-  const canAffordWager = state.cxp >= totalWagerCxp
-  const currentStakeValue = Math.round(totalWagerCxp * state.juice_mult)
+
+  const lockedBetPerSpin = catalog.locked_bet_per_spin || LOCKED_BET_PER_SPIN
+  const totalWagerCxp = inFever ? 0 : lockedBetPerSpin * effectivePullMulti
+  const canAffordWager = inFever || state.cxp >= totalWagerCxp
+  const hotBoostMul = hotHourSec > 0 ? 1.025 : 1.0
+  const currentStakeValue = Math.round(
+    lockedBetPerSpin * effectivePullMulti * state.juice_mult * hotBoostMul,
+  )
   const dailyDropSpinsCount = state.daily_drop_spins ?? 10
 
+  // Pity Surge percentage at active Multi-Spin gear (100% invariant per CXP wagered!)
+  const pityPctForGear = Math.min(
+    100,
+    Math.floor(state.pity.points / Math.max(1, effectivePullMulti)),
+  )
+  const pityChestForGear = Math.round(
+    activeProfileDef.pity_chest_mult *
+      lockedBetPerSpin *
+      effectivePullMulti *
+      state.raid_mult,
+  )
+  const isPityHot = pityPctForGear >= 75 && pityPctForGear < 100
+  const isPityPrimed = pityPctForGear >= 100
+
+  const showDoubleBanner =
+    doublePromptLeftMs > 0 &&
+    Boolean(state.pending_double_up) &&
+    !isSpinningAny &&
+    !inFever
+
+  const handleSelectVolatility = async (profKey: SlotProfileKey) => {
+    if (isSpinningAny || inFever || profKey === selectedProfile) return
+    triggerHaptic('select')
+    setSelectedProfile(profKey)
+    try {
+      const res = await slotsApi.selectProfile(profKey)
+      setBoot((prev) => (prev ? { ...prev, state: res.state } : prev))
+    } catch {
+      // Keep local selection; spin endpoint also validates & persists profile
+    }
+  }
+
   const handleCycleMultiSpin = () => {
+    if (inFever) return
     const allOpts = catalog.multi_options
     const usableOpts =
       state.spins > 0
         ? allOpts.filter(
-            (m) => m === 1 || (m <= state.spins && state.cxp >= m * lockedBetPerSpin),
+            (m) =>
+              m === 1 || (m <= state.spins && state.cxp >= m * lockedBetPerSpin),
           )
         : allOpts
     const pool = usableOpts.length > 0 ? usableOpts : [1]
@@ -1075,11 +1438,17 @@ export function SlotsGameView({
     setSelectedMulti(nextMulti)
   }
 
-  const handleSpinBtnPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const handleSpinBtnPointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+  ) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return
     clearHoldAutoTimer()
     holdAutoTriggeredRef.current = false
-    if (!autoSpinRef.current && (state.spins <= 0 || !canAffordWager)) {
+    if (
+      !autoSpinRef.current &&
+      !inFever &&
+      (state.spins <= 0 || !canAffordWager)
+    ) {
       return
     }
     holdAutoTimerRef.current = window.setTimeout(() => {
@@ -1125,6 +1494,101 @@ export function SlotsGameView({
     }
   }
 
+  const handleOpenDoubleModal = () => {
+    if (!state.pending_double_up) return
+    triggerHaptic('medium')
+    setDoublePromptLeftMs(0)
+    setLastFlipFeedback(null)
+    setDoubleModalOpen(true)
+  }
+
+  const handleDoubleAction = async (
+    action: 'flip' | 'collect',
+    choice: 'gold' | 'cyan' = 'gold',
+  ) => {
+    if (busyDoubleFlip) return
+    try {
+      setBusyDoubleFlip(true)
+      if (action === 'flip') {
+        setFlipAnimatingSide(choice)
+        triggerHaptic('medium')
+      }
+      const res = await slotsApi.doubleUp(action, choice)
+      if (action === 'flip') {
+        await new Promise((r) => window.setTimeout(r, 380))
+      }
+      setFlipAnimatingSide(null)
+      setBoot((prev) => (prev ? { ...prev, state: res.state } : prev))
+      onLiveCxpChange(res.state.cxp)
+
+      if (action === 'collect') {
+        triggerHaptic('light')
+        setDoubleModalOpen(false)
+        setLastFlipFeedback(null)
+        onShowToast(
+          `Banked +${res.payout_cxp.toLocaleString()} CXP safely!`,
+        )
+        return
+      }
+
+      const won = Boolean(res.won)
+      if (!muted) playPrismFlipSound(won)
+      triggerHaptic(won ? 'heavy' : 'error')
+
+      if (won) {
+        spawnCoinExplosion(res.flips_done >= 2 ? 'jackpot' : 'mega')
+        setLastFlipFeedback({
+          won: true,
+          outcomeSide: res.outcome_side || choice,
+          payoutCxp: res.payout_cxp,
+          flipsDone: res.flips_done,
+          flipsLeft: res.flips_left,
+        })
+        setWinBanner({
+          tier: res.flips_done >= 2 ? 'jackpot' : 'mega',
+          headline: `DOUBLED (${res.flips_done}/3)! +${res.payout_cxp.toLocaleString()} CXP!`,
+          subline:
+            res.flips_left > 0
+              ? `${res.flips_left} prism flips left or bank now!`
+              : 'MAX 3/3 (8×) PRISM FLIP BANKED!',
+        })
+        if (res.flips_left <= 0) {
+          onShowToast(
+            `8× MAX DOUBLE-UP! Banked +${res.payout_cxp.toLocaleString()} CXP!`,
+          )
+        }
+      } else {
+        setLastFlipFeedback({
+          won: false,
+          outcomeSide: res.outcome_side || (choice === 'gold' ? 'cyan' : 'gold'),
+          payoutCxp: 0,
+          flipsDone: res.flips_done,
+          flipsLeft: 0,
+        })
+        setWinBanner({
+          tier: 'miss',
+          headline: 'DUSTED ON PRISM FLIP!',
+          subline: '50/50 coin landed the other way — spin to charge back!',
+        })
+      }
+
+      if (res.new_milestones.length > 0) {
+        const m = res.new_milestones[0]
+        onShowToast(
+          `Milestone: ${m.name} (+${m.reward_cxp} CXP & +${m.reward_spins} Spins)!`,
+        )
+      }
+    } catch (e) {
+      setFlipAnimatingSide(null)
+      setDoubleModalOpen(false)
+      triggerHaptic('error')
+      onShowToast(e instanceof Error ? e.message : 'Double-up expired.')
+      void loadSlotsState(true)
+    } finally {
+      setBusyDoubleFlip(false)
+    }
+  }
+
   const handlePickVaultSafe = async (vaultIndex: number) => {
     if (busyRaidPick || !state.pending_raid) return
     try {
@@ -1138,7 +1602,6 @@ export function SlotsGameView({
       }
 
       if (res.raid_completed) {
-        // Merge opened safes + missed safe so player can admire the full 4-safe reveal!
         const openedMap = new Map<
           number,
           { cxp: number; tier: 'standard' | 'gold' | 'mega'; missed?: boolean }
@@ -1163,12 +1626,14 @@ export function SlotsGameView({
         setCompletedRaidSummary({
           totalCxp: res.total_raid_cxp,
           multiplier: state.pending_raid.multiplier,
+          hotHourIgnited: Boolean(res.hot_hour_ignited),
           safes: merged,
         })
         spawnCoinExplosion('raid')
       }
 
       setBoot((prev) => (prev ? { ...prev, state: res.state } : prev))
+      setHotHourSec(res.state.community?.hot_hour_remaining_sec ?? 0)
       onLiveCxpChange(res.state.cxp)
 
       if (res.new_milestones.length > 0) {
@@ -1234,9 +1699,7 @@ export function SlotsGameView({
           ? res.state.daily_drop_reset_sec
           : computeSecondsUntilUtcMidnight(),
       )
-      onShowToast(
-        `Claimed +${res.spins_added} FREE Spins!`,
-      )
+      onShowToast(`Claimed +${res.spins_added} FREE Spins!`)
     } catch (e) {
       triggerHaptic('error')
       onShowToast(e instanceof Error ? e.message : 'Daily drop unavailable.')
@@ -1284,70 +1747,193 @@ export function SlotsGameView({
       >
         {activePage === 'play' && (
           <div className="slots-machine-bento">
-            {/* HYPE CRATE BAR ABOVE THE ENTIRE SLOT MACHINE SECTION */}
-            <section className="panel-card cyber-bracket-card slots-hype-card slots-top-hype-bar">
-              <div className="row-between">
-                <div className="slots-hype-title">
-                  <span className="hype-chest-badge" aria-hidden="true">
-                    <CyberIcon name="gift" size={18} />
+            {/* TOP SOCIAL FOMO + PITY / FEVER OVERDRIVE DUAL-STATUS CARD */}
+            <section
+              className={`panel-card cyber-bracket-card slots-hype-card slots-top-hype-bar ${
+                inFever
+                  ? 'is-fever-bar'
+                  : isPityPrimed
+                    ? 'is-pity-primed-bar'
+                    : isPityHot
+                      ? 'is-pity-hot-bar'
+                      : ''
+              }`}
+            >
+              {/* Row 1: Live Progressive Community Pot & 15-Minute Hot Hour */}
+              <div className="slots-fomo-strip">
+                <div className="slots-prog-pot-pill" title={
+                  state.community.last_winner_name
+                    ? `Last cracked by ${state.community.last_winner_name} (+${state.community.last_won_cxp.toLocaleString()} CXP)`
+                    : '1.5% of every spin across symm.city feeds this live 777 jackpot!'
+                }>
+                  <CyberIcon name="trophy" size={13} />
+                  <span className="prog-pot-label">COMMUNITY POT</span>
+                  <strong className="prog-pot-amount">
+                    {state.community.pot_cxp.toLocaleString()} CXP
+                  </strong>
+                </div>
+
+                {hotHourSec > 0 ? (
+                  <span
+                    className="slots-hothour-pill is-live"
+                    title={
+                      state.community.hot_hour_triggered_by
+                        ? `Ignited by ${state.community.hot_hour_triggered_by}! +2.5% payouts & bonus spin sparks!`
+                        : '15-minute community-wide Hot Hour active!'
+                    }
+                  >
+                    <CyberIcon name="flame" size={12} />
+                    <span>
+                      HOT HOUR +{state.community.hot_hour_boost_pct}% &bull;{' '}
+                      {formatCountdown(hotHourSec)}
+                    </span>
                   </span>
-                  <div>
-                    <div className="hype-name-line">
-                      <strong>{state.hype.chest_name}</strong>
-                      <span className="hype-stage-pill">
-                        Stage {state.hype.stage_number}
-                      </span>
-                    </div>
-                    <div className="hype-reward-sub">
-                      {recentChests.length > 0 ? (
-                        <span className="pos-txt">
-                          Popped +{recentChests[0].cxp.toLocaleString()} CXP &amp; +
-                          {recentChests[0].free_spins} Spins!
-                        </span>
-                      ) : (
-                        <>
-                          Prize:{' '}
-                          <strong>
-                            +{state.hype.reward_cxp.toLocaleString()} CXP
-                          </strong>{' '}
-                          + <strong>+{state.hype.reward_spins} Spins</strong>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </div>
-                <div className="hype-pts-readout">
-                  {state.hype.points} / {state.hype.target}
-                </div>
+                ) : state.community.last_winner_name ? (
+                  <span className="slots-hothour-pill is-idle">
+                    Last: {state.community.last_winner_name} (+
+                    {state.community.last_won_cxp.toLocaleString()})
+                  </span>
+                ) : (
+                  <span className="slots-hothour-pill is-idle">
+                    +{state.community.skim_pct}% Live 777 Pot
+                  </span>
+                )}
               </div>
 
-              <label htmlFor="slots-hype-progress" className="visually-hidden">
-                Hype Frenzy Chest progress
-              </label>
-              <progress
-                id="slots-hype-progress"
-                className="slots-native-progress hype-progress"
-                value={state.hype.points}
-                max={state.hype.target}
-              />
+              {/* Row 2: Either Active FEVER OVERDRIVE Ladder OR Dry-Streak Pity Surge Bar */}
+              {inFever ? (
+                <div className="slots-fever-status-wrap">
+                  <div className="row-between">
+                    <div className="hype-name-line">
+                      <CyberIcon name="bolt" size={16} />
+                      <strong className="fever-title-txt">
+                        FEVER OVERDRIVE
+                      </strong>
+                      <span className="fever-spins-pill">
+                        {state.bonus_mode.spins_left} FREE{' '}
+                        {state.bonus_mode.spins_left === 1 ? 'SPIN' : 'SPINS'}
+                      </span>
+                    </div>
+                    <div className="fever-mult-ladder" aria-label="Fever win multiplier ladder">
+                      {catalog.fever_mult_ladder.map((stepMul) => (
+                        <span
+                          key={stepMul}
+                          className={`fever-ladder-rung ${
+                            state.bonus_mode.current_mult === stepMul
+                              ? 'is-active'
+                              : state.bonus_mode.current_mult > stepMul
+                                ? 'is-passed'
+                                : ''
+                          }`}
+                        >
+                          {stepMul}×
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <label
+                    htmlFor="slots-fever-progress"
+                    className="visually-hidden"
+                  >
+                    Fever Overdrive multiplier charge
+                  </label>
+                  <progress
+                    id="slots-fever-progress"
+                    className="slots-native-progress fever-progress"
+                    value={state.bonus_mode.current_mult}
+                    max={10}
+                  />
+                </div>
+              ) : (
+                <>
+                  <div className="row-between">
+                    <div className="slots-hype-title">
+                      <span className="hype-chest-badge" aria-hidden="true">
+                        <CyberIcon
+                          name={isPityPrimed ? 'bolt' : 'flame'}
+                          size={17}
+                        />
+                      </span>
+                      <div>
+                        <div className="hype-name-line">
+                          <strong>Dry-Streak Pity Surge</strong>
+                          <span
+                            className={`hype-stage-pill ${
+                              isPityPrimed
+                                ? 'is-primed'
+                                : isPityHot
+                                  ? 'is-hot'
+                                  : ''
+                            }`}
+                          >
+                            {isPityPrimed
+                              ? 'GUARANTEED NEXT!'
+                              : isPityHot
+                                ? 'ALMOST THERE'
+                                : `+${activeProfileDef.whiff_pity_gain}% / whiff`}
+                          </span>
+                        </div>
+                        <div className="hype-reward-sub">
+                          100% forces <strong>Raid / Fever / Wild Stack</strong>{' '}
+                          + <strong>+{pityChestForGear.toLocaleString()} CXP</strong>
+                        </div>
+                      </div>
+                    </div>
+                    <div
+                      className={`hype-pts-readout ${
+                        isPityPrimed ? 'is-primed' : isPityHot ? 'is-hot' : ''
+                      }`}
+                    >
+                      {pityPctForGear}%
+                    </div>
+                  </div>
+
+                  <label
+                    htmlFor="slots-pity-progress"
+                    className="visually-hidden"
+                  >
+                    Dry-Streak Pity Surge progress
+                  </label>
+                  <progress
+                    id="slots-pity-progress"
+                    className={`slots-native-progress ${
+                      isPityPrimed
+                        ? 'pity-primed'
+                        : isPityHot
+                          ? 'pity-hot'
+                          : 'hype-progress'
+                    }`}
+                    value={pityPctForGear}
+                    max={100}
+                  />
+                </>
+              )}
             </section>
 
             {/* 3D ARCADE SLOT REELS CABINET */}
             <section
               ref={cabinetRef}
               className={`panel-card slots-cabinet-shell slots-bento-cabinet ${
+                inFever ? 'cabinet-fever-overdrive' : ''
+              } ${
                 winBanner?.tier === 'jackpot'
                   ? 'cabinet-jackpot-flash'
-                  : reel3Teasing
+                  : reel3Teasing || stickyRespinActive
                     ? 'cabinet-tease-glow'
                     : ''
-              }`}
+              } ${cabinetShakeTier ? `cabinet-shake-${cabinetShakeTier}` : ''}`}
               style={
                 {
-                  '--slot-frame': activeSkin.frame_grad,
-                  '--slot-accent': activeSkin.accent_color,
-                  '--slot-glow': activeSkin.glow_color,
-                  '--slot-reel-bg': activeSkin.reel_tint,
+                  '--slot-frame': inFever
+                    ? 'linear-gradient(155deg, #00ffcc 0%, #c084fc 50%, #ff00a0 100%)'
+                    : activeSkin.frame_grad,
+                  '--slot-accent': inFever
+                    ? '#00ffcc'
+                    : activeSkin.accent_color,
+                  '--slot-glow': inFever
+                    ? 'rgba(0, 255, 204, 0.58)'
+                    : activeSkin.glow_color,
+                  '--slot-reel-bg': inFever ? '#100726' : activeSkin.reel_tint,
                 } as React.CSSProperties
               }
             >
@@ -1364,6 +1950,7 @@ export function SlotsGameView({
                   className="slots-hud-pill-btn btn-with-icon"
                   onClick={() => {
                     triggerHaptic('light')
+                    setPaytableProfile(selectedProfile)
                     setShowPaytable(true)
                   }}
                 >
@@ -1412,17 +1999,39 @@ export function SlotsGameView({
                 </button>
               </div>
 
-              {/* Marquee Bulb Lights */}
-              <div className="slots-bulb-row" aria-hidden="true">
-                {Array.from({ length: 11 }).map((_, idx) => (
-                  <span
-                    key={idx}
-                    className={`slots-marquee-bulb ${
-                      isSpinningAny || Boolean(winBanner) ? 'bulb-chasing' : ''
-                    }`}
-                    style={{ animationDelay: `${(idx % 3) * 0.14}s` }}
-                  />
-                ))}
+              {/* 3 IDENTICAL-EV VOLATILITY CABINET TIER SWITCHER */}
+              <div
+                className="slots-volatility-bar"
+                role="group"
+                aria-label="Cabinet volatility tier"
+              >
+                {PROFILE_ORDER.map((pk) => {
+                  const pdef = catalog.profiles[pk]
+                  if (!pdef) return null
+                  const isSel = selectedProfile === pk
+                  return (
+                    <button
+                      key={pk}
+                      type="button"
+                      disabled={isSpinningAny || inFever}
+                      aria-pressed={isSel}
+                      className={`slots-vol-pill vol-${pk} ${
+                        isSel ? 'is-selected' : ''
+                      }`}
+                      style={
+                        {
+                          '--vol-accent': pdef.accent,
+                        } as React.CSSProperties
+                      }
+                      onClick={() => void handleSelectVolatility(pk)}
+                    >
+                      <span className="vol-pill-top">
+                        <span>{pdef.name}</span>
+                      </span>
+                      <span className="vol-pill-sub">{pdef.ceiling_label}</span>
+                    </button>
+                  )
+                })}
               </div>
 
               {/* 3x3 CYLINDRICAL REEL WINDOW + 5-PAYLINE LASER SVG OVERLAY */}
@@ -1432,6 +2041,9 @@ export function SlotsGameView({
                     const spinning = reelSpinning[colIdx]
                     const bouncing = reelBouncing[colIdx]
                     const teasing = colIdx === 2 && reel3Teasing
+                    const isStickyLocked = stickyRespinActive && colIdx < 2
+                    const isStackedWild =
+                      !spinning && activeStackedWildCol === colIdx
                     return (
                       <div
                         key={colIdx}
@@ -1439,11 +2051,15 @@ export function SlotsGameView({
                           spinning ? 'is-spinning' : ''
                         } ${bouncing ? 'is-bouncing' : ''} ${
                           teasing ? 'is-teasing-reel' : ''
+                        } ${isStickyLocked ? 'is-sticky-locked' : ''} ${
+                          isStackedWild ? 'is-stacked-wild-col' : ''
                         }`}
                       >
                         {spinning ? (
                           <div
-                            className={`slot-spinning-strip strip-col-${colIdx}`}
+                            className={`slot-spinning-strip strip-col-${colIdx} ${
+                              teasing ? 'is-slow-roll' : ''
+                            }`}
                             aria-hidden="true"
                           >
                             {[...ALL_SYMBOLS_RING, ...ALL_SYMBOLS_RING].map(
@@ -1464,7 +2080,8 @@ export function SlotsGameView({
                               const cellKey = `${rowIdx}-${colIdx}`
                               const isWinCell =
                                 hasWinningOverlay &&
-                                winningCellSet.has(cellKey)
+                                (winningCellSet.has(cellKey) ||
+                                  scatterCellSet.has(cellKey))
                               const isDimmed =
                                 hasWinningOverlay && !isWinCell
                               return (
@@ -1487,7 +2104,7 @@ export function SlotsGameView({
                     )
                   })}
 
-                  {hasWinningOverlay && (
+                  {hasWinningOverlay && activeWinningLines.length > 0 && (
                     <svg
                       viewBox="0 0 300 240"
                       preserveAspectRatio="none"
@@ -1536,19 +2153,61 @@ export function SlotsGameView({
                 </div>
               </div>
 
-              {/* Dynamic Payout / Tease Readout Display (blank when idle) */}
+              {/* Dynamic Payout / Tease / 3.6s Flashing DOUBLE OR DUST Readout Display (strict fixed height) */}
               <div
                 className={`slots-readout-banner ${
-                  winBanner ? `tier-${winBanner.tier}` : ''
+                  showDoubleBanner
+                    ? 'is-double-prompt'
+                    : winBanner
+                      ? `tier-${winBanner.tier}`
+                      : ''
                 }`}
                 role="status"
                 aria-live="polite"
               >
-                {reel3Teasing ? (
+                {stickyRespinActive ? (
                   <div className="readout-tease-text icon-inline-row">
                     <CyberIcon name="bolt" size={16} />
-                    <span>BIG HIT INCOMING... COME ON REEL 3!!</span>
+                    <span>NEAR-MISS STICKY RESPIN ON REEL 3!!</span>
                     <CyberIcon name="bolt" size={16} />
+                  </div>
+                ) : reel3Teasing ? (
+                  <div className="readout-tease-text icon-inline-row">
+                    <CyberIcon name="bolt" size={16} />
+                    <span>SLOW-ROLL TEASE... COME ON REEL 3!!</span>
+                    <CyberIcon name="bolt" size={16} />
+                  </div>
+                ) : showDoubleBanner && state.pending_double_up ? (
+                  <div className="slots-double-inline-bar">
+                    <div className="double-inline-copy">
+                      <strong>
+                        +{state.pending_double_up.amount.toLocaleString()} CXP
+                        WON!
+                      </strong>
+                      <span>
+                        Flip for +
+                        {state.pending_double_up.next_win_amount.toLocaleString()}{' '}
+                        CXP?
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="slots-double-flash-btn"
+                      onClick={handleOpenDoubleModal}
+                    >
+                      <CyberIcon name="coin" size={14} />
+                      <span>DOUBLE OR DUST?</span>
+                    </button>
+                    <div
+                      className="slots-double-fuse"
+                      style={{
+                        transform: `scaleX(${Math.max(
+                          0,
+                          doublePromptLeftMs / DOUBLE_PROMPT_DURATION_MS,
+                        )})`,
+                      }}
+                      aria-hidden="true"
+                    />
                   </div>
                 ) : winBanner ? (
                   <>
@@ -1561,11 +2220,16 @@ export function SlotsGameView({
                   </>
                 ) : isSpinningAny ? (
                   <div className="readout-idle-text">
-                    Spinning {effectivePullMulti}× (
-                    {currentStakeValue.toLocaleString()} CXP stake) — tap SPIN
-                    to slam-stop!
+                    {inFever
+                      ? `FEVER OVERDRIVE ${state.bonus_mode.current_mult}× (${effectivePullMulti}× stake) — tap to slam!`
+                      : `Spinning ${activeProfileDef.name} ${effectivePullMulti}× (${currentStakeValue.toLocaleString()} CXP stake) — tap to slam!`}
                   </div>
-                ) : null}
+                ) : (
+                  <div className="readout-idle-text">
+                    {activeProfileDef.name}: {activeProfileDef.hit_rate_label}{' '}
+                    &bull; {activeProfileDef.ceiling_label}
+                  </div>
+                )}
               </div>
 
               {/* SPIN COUNTER BAR BELOW THE PAYOUT DISPLAY BOX */}
@@ -1580,7 +2244,11 @@ export function SlotsGameView({
                       {state.bank_capacity} Spins
                     </span>
                   </div>
-                  {isSpinBankOvercharged ? (
+                  {inFever ? (
+                    <span className="spin-status-tag fever-free">
+                      FEVER SPINS FREE!
+                    </span>
+                  ) : isSpinBankOvercharged ? (
                     <span className="spin-status-tag overcharged">
                       OVERCHARGED
                     </span>
@@ -1603,7 +2271,7 @@ export function SlotsGameView({
                 </div>
               </div>
 
-              {/* SQUARE TURBO | TALLER BET & SPIN (HOLD FOR AUTO) | SQUARE MULTI-SPIN CYCLER */}
+              {/* SQUARE TURBO | TALLER BET & SPIN / FEVER SPIN (HOLD FOR AUTO) | SQUARE MULTI-SPIN CYCLER */}
               <div className="slots-controls-deck">
                 <button
                   type="button"
@@ -1618,15 +2286,15 @@ export function SlotsGameView({
                   <span>Turbo</span>
                 </button>
 
-                {state.spins > 0 || isSpinningAny ? (
+                {inFever || state.spins > 0 || isSpinningAny ? (
                   <button
                     type="button"
                     disabled={!isSpinningAny && !canAffordWager && !autoSpin}
                     className={`slots-spin-btn ${
                       isSpinningAny ? 'is-slam-mode' : ''
-                    } ${!isSpinningAny && !canAffordWager ? 'is-empty-spins' : ''} ${
-                      autoSpin ? 'is-auto-active' : ''
-                    }`}
+                    } ${inFever && !isSpinningAny ? 'is-fever-btn' : ''} ${
+                      !isSpinningAny && !canAffordWager ? 'is-empty-spins' : ''
+                    } ${autoSpin ? 'is-auto-active' : ''}`}
                     onPointerDown={handleSpinBtnPointerDown}
                     onPointerUp={handleSpinBtnPointerEnd}
                     onPointerCancel={handleSpinBtnPointerEnd}
@@ -1638,20 +2306,24 @@ export function SlotsGameView({
                     <span className="slots-spin-main-label">
                       {isSpinningAny
                         ? 'SLAM STOP'
-                        : !canAffordWager
-                          ? `NEED ${totalWagerCxp.toLocaleString()}`
-                          : effectivePullMulti > 1
-                            ? `BET & SPIN ${effectivePullMulti}×`
-                            : 'BET & SPIN'}
+                        : inFever
+                          ? `FEVER SPIN ${state.bonus_mode.current_mult}×`
+                          : !canAffordWager
+                            ? `NEED ${totalWagerCxp.toLocaleString()}`
+                            : effectivePullMulti > 1
+                              ? `BET & SPIN ${effectivePullMulti}×`
+                              : 'BET & SPIN'}
                     </span>
                     <span className="slots-spin-sub-label">
                       {isSpinningAny
                         ? 'Tap to reveal'
-                        : !canAffordWager
-                          ? `${totalWagerCxp.toLocaleString()} CXP required`
-                          : `-${totalWagerCxp.toLocaleString()} CXP & ${effectivePullMulti} ${
-                              effectivePullMulti === 1 ? 'Spin' : 'Spins'
-                            }`}
+                        : inFever
+                          ? `FREE • ${state.bonus_mode.spins_left} Overdrive left`
+                          : !canAffordWager
+                            ? `${totalWagerCxp.toLocaleString()} CXP required`
+                            : `-${totalWagerCxp.toLocaleString()} CXP & ${effectivePullMulti} ${
+                                effectivePullMulti === 1 ? 'Spin' : 'Spins'
+                              }`}
                     </span>
                     <span className="slots-spin-hold-label">
                       {autoSpin ? 'AUTO ON • STOP' : 'HOLD FOR AUTO'}
@@ -1697,14 +2369,14 @@ export function SlotsGameView({
                   className={`slots-aux-toggle slots-multi-cycle-btn ${
                     effectivePullMulti > 1 ? 'is-multi-on' : ''
                   }`}
-                  disabled={isSpinningAny}
+                  disabled={isSpinningAny || inFever}
                   aria-label={`Multi-Spin ${effectivePullMulti}x. Tap to cycle multiplier.`}
                   onClick={handleCycleMultiSpin}
                 >
                   <span className="slots-multi-cycle-val">
                     {effectivePullMulti}×
                   </span>
-                  <span>Multi</span>
+                  <span>{inFever ? 'Locked' : 'Multi'}</span>
                 </button>
               </div>
             </section>
@@ -1746,83 +2418,85 @@ export function SlotsGameView({
 
             <div className="bento-scroll-body">
               <div className="clicker-upgrades-list">
-                {(
-                  ['regen', 'bank', 'juice', 'luck', 'raid'] as const
-                ).map((trackKey) => {
-                  const track = catalog.upgrades[trackKey]
-                  const lvlMap: Record<SlotUpgradeTrackKey, number> = {
-                    regen: state.regen_level,
-                    bank: state.bank_level,
-                    juice: state.juice_level,
-                    luck: state.luck_level,
-                    raid: state.raid_level,
-                  }
-                  const curLvl = lvlMap[trackKey]
-                  const curTier = track.tiers[curLvl]
-                  const nextTier = track.tiers[curLvl + 1]
-                  const isMaxed = !nextTier
-                  const canAfford = nextTier ? state.cxp >= nextTier.cost : false
+                {(['regen', 'bank', 'juice', 'luck', 'raid'] as const).map(
+                  (trackKey) => {
+                    const track = catalog.upgrades[trackKey]
+                    const lvlMap: Record<SlotUpgradeTrackKey, number> = {
+                      regen: state.regen_level,
+                      bank: state.bank_level,
+                      juice: state.juice_level,
+                      luck: state.luck_level,
+                      raid: state.raid_level,
+                    }
+                    const curLvl = lvlMap[trackKey]
+                    const curTier = track.tiers[curLvl]
+                    const nextTier = track.tiers[curLvl + 1]
+                    const isMaxed = !nextTier
+                    const canAfford = nextTier
+                      ? state.cxp >= nextTier.cost
+                      : false
 
-                  return (
-                    <article key={trackKey} className="upgrade-track-card">
-                      <div className="row-between">
-                        <div className="upgrade-track-title">
-                          <span className="upgrade-icon" aria-hidden="true">
-                            <CyberTokenIcon token={track.icon} size={22} />
-                          </span>
-                          <div>
-                            <h3 className="sub-heading">{track.name}</h3>
-                            <div className="tiny-hint">
-                              Lv.{curLvl}/{track.tiers.length - 1} •{' '}
-                              {curTier.name}
+                    return (
+                      <article key={trackKey} className="upgrade-track-card">
+                        <div className="row-between">
+                          <div className="upgrade-track-title">
+                            <span className="upgrade-icon" aria-hidden="true">
+                              <CyberTokenIcon token={track.icon} size={22} />
+                            </span>
+                            <div>
+                              <h3 className="sub-heading">{track.name}</h3>
+                              <div className="tiny-hint">
+                                Lv.{curLvl}/{track.tiers.length - 1} &bull;{' '}
+                                {curTier.name}
+                              </div>
                             </div>
                           </div>
+                          <span className="upgrade-stat-badge">
+                            {curTier.value_label}
+                          </span>
                         </div>
-                        <span className="upgrade-stat-badge">
-                          {curTier.value_label}
-                        </span>
-                      </div>
 
-                      <p className="upgrade-desc">{track.description}</p>
+                        <p className="upgrade-desc">{track.description}</p>
 
-                      <div className="upgrade-pips-row" aria-hidden="true">
-                        {track.tiers.slice(1).map((t) => (
-                          <span
-                            key={t.level}
-                            className={`upgrade-pip ${
-                              curLvl >= t.level ? 'filled' : ''
-                            }`}
-                          />
-                        ))}
-                      </div>
-
-                      {isMaxed ? (
-                        <div className="maxed-pill-banner icon-inline-row">
-                          <CyberIcon name="sparkle" size={14} />
-                          <span>MAX LEVEL REACHED</span>
+                        <div className="upgrade-pips-row" aria-hidden="true">
+                          {track.tiers.slice(1).map((t) => (
+                            <span
+                              key={t.level}
+                              className={`upgrade-pip ${
+                                curLvl >= t.level ? 'filled' : ''
+                              }`}
+                            />
+                          ))}
                         </div>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn-primary btn-wide"
-                          disabled={busyShop || !canAfford}
-                          onClick={() => void handleBuyUpgrade(trackKey)}
-                        >
-                          {canAfford
-                            ? `Upgrade → ${nextTier.value_label} (${nextTier.cost.toLocaleString()} CXP)`
-                            : `Need ${nextTier.cost.toLocaleString()} CXP (Next: ${nextTier.value_label})`}
-                        </button>
-                      )}
-                    </article>
-                  )
-                })}
+
+                        {isMaxed ? (
+                          <div className="maxed-pill-banner icon-inline-row">
+                            <CyberIcon name="sparkle" size={14} />
+                            <span>MAX LEVEL REACHED</span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn-primary btn-wide"
+                            disabled={busyShop || !canAfford}
+                            onClick={() => void handleBuyUpgrade(trackKey)}
+                          >
+                            {canAfford
+                              ? `Upgrade → ${nextTier.value_label} (${nextTier.cost.toLocaleString()} CXP)`
+                              : `Need ${nextTier.cost.toLocaleString()} CXP (Next: ${nextTier.value_label})`}
+                          </button>
+                        )}
+                      </article>
+                    )
+                  },
+                )}
               </div>
             </div>
           </section>
         )}
       </div>
 
-      {/* ================= PAGE 3: CABINET SKINS (STYLE TAB) ================= */}
+      {/* ================= PAGE 3: CABINET SKINS (STYLE TAB + REEL-DROP EXCLUSIVES) ================= */}
       <div
         role="tabpanel"
         aria-labelledby="slots-tab-shop"
@@ -1847,13 +2521,14 @@ export function SlotsGameView({
                 {catalog.skins.map((sk) => {
                   const owned = state.unlocked_skins.includes(sk.key)
                   const equipped = state.equipped_skin === sk.key
-                  const canAfford = state.cxp >= sk.cost
+                  const isDropOnly = Boolean(sk.reel_drop_only)
+                  const canAfford = !isDropOnly && state.cxp >= sk.cost
                   return (
                     <article
                       key={sk.key}
                       className={`cosmetic-item-card ${
                         equipped ? 'is-equipped' : ''
-                      }`}
+                      } ${isDropOnly ? 'is-reel-drop-skin' : ''}`}
                     >
                       <div className="cosmetic-preview-row">
                         <span
@@ -1865,7 +2540,14 @@ export function SlotsGameView({
                           aria-hidden="true"
                         />
                         <div className="cosmetic-meta">
-                          <strong>{sk.name}</strong>
+                          <div className="icon-inline-row">
+                            <strong>{sk.name}</strong>
+                            {isDropOnly && (
+                              <span className="reel-drop-exclusive-pill">
+                                REEL DROP
+                              </span>
+                            )}
+                          </div>
                           <span className="tiny-hint">{sk.tagline}</span>
                         </div>
                       </div>
@@ -1877,7 +2559,9 @@ export function SlotsGameView({
                             : 'btn-primary btn-compact'
                         }
                         disabled={
-                          busyShop || equipped || (!owned && !canAfford)
+                          busyShop ||
+                          equipped ||
+                          (!owned && (isDropOnly || !canAfford))
                         }
                         onClick={() => void handleEquipSkin(sk.key)}
                       >
@@ -1885,9 +2569,11 @@ export function SlotsGameView({
                           ? 'Equipped'
                           : owned
                             ? 'Equip'
-                            : canAfford
-                              ? `Unlock (${sk.cost.toLocaleString()} CXP)`
-                              : `Need ${sk.cost.toLocaleString()} CXP`}
+                            : isDropOnly
+                              ? 'Win on Reels Only'
+                              : canAfford
+                                ? `Unlock (${sk.cost.toLocaleString()} CXP)`
+                                : `Need ${sk.cost.toLocaleString()} CXP`}
                       </button>
                     </article>
                   )
@@ -1985,13 +2671,185 @@ export function SlotsGameView({
         )}
       </div>
 
+      {/* ================= NATIVE <dialog>: DOUBLE OR DUST? PRISM COIN FLIP ================= */}
+      <dialog
+        ref={doubleDialogRef}
+        className="triad-modal slots-double-dialog"
+        aria-labelledby="slots-double-title"
+        onClose={() => {
+          if (!busyDoubleFlip) {
+            setDoubleModalOpen(false)
+            setLastFlipFeedback(null)
+          }
+        }}
+      >
+        {doubleModalOpen && (
+          <div className="modal-inner slots-double-inner">
+            <div className="inspect-header-row">
+              <span className="pill-badge gold-pill icon-inline-row">
+                <CyberIcon name="coin" size={13} />
+                <span>50 / 50 CSPRNG PRISM FLIP &bull; MAX 3 FLIPS (8×)</span>
+              </span>
+              <button
+                type="button"
+                className="modal-close-btn"
+                aria-label="Keep winnings and close"
+                disabled={busyDoubleFlip}
+                onClick={() => {
+                  if (state.pending_double_up) {
+                    void handleDoubleAction('collect')
+                  } else {
+                    setDoubleModalOpen(false)
+                  }
+                }}
+              >
+                <CyberIcon name="close" size={16} />
+              </button>
+            </div>
+
+            <h1 id="slots-double-title" className="modal-heading">
+              {lastFlipFeedback && !lastFlipFeedback.won
+                ? 'Prism Dusted!'
+                : state.pending_double_up
+                  ? `Risk ${state.pending_double_up.amount.toLocaleString()} → Win ${state.pending_double_up.next_win_amount.toLocaleString()} CXP`
+                  : `8× MAX! +${(lastFlipFeedback?.payoutCxp ?? 0).toLocaleString()} CXP!`}
+            </h1>
+
+            {/* 3 Flip Ladder Pips */}
+            <div className="double-flips-track" aria-label="Double-up flip steps">
+              {[1, 2, 3].map((stepNum) => {
+                const done =
+                  state.pending_double_up?.flips_done ??
+                  lastFlipFeedback?.flipsDone ??
+                  0
+                const wonStep =
+                  stepNum <= done &&
+                  !(
+                    lastFlipFeedback &&
+                    !lastFlipFeedback.won &&
+                    stepNum === done
+                  )
+                const bustedStep =
+                  Boolean(lastFlipFeedback && !lastFlipFeedback.won) &&
+                  stepNum === done
+                return (
+                  <span
+                    key={stepNum}
+                    className={`double-step-pill ${
+                      wonStep
+                        ? 'is-won'
+                        : bustedStep
+                          ? 'is-busted'
+                          : stepNum === done + 1 && state.pending_double_up
+                            ? 'is-current'
+                            : ''
+                    }`}
+                  >
+                    Flip #{stepNum} ({Math.pow(2, stepNum)}×)
+                  </span>
+                )
+              })}
+            </div>
+
+            {/* 3D Prism Coin Visual */}
+            <div className="double-prism-stage">
+              <div
+                className={`double-prism-disc ${
+                  flipAnimatingSide ? 'is-flipping' : ''
+                } ${
+                  lastFlipFeedback
+                    ? `landed-${lastFlipFeedback.outcomeSide}`
+                    : ''
+                }`}
+              >
+                <CyberIcon
+                  name={
+                    lastFlipFeedback?.outcomeSide === 'cyan'
+                      ? 'diamond'
+                      : 'cxp-coin'
+                  }
+                  size={40}
+                />
+              </div>
+              {lastFlipFeedback && (
+                <div
+                  className={`double-feedback-tag ${
+                    lastFlipFeedback.won ? 'is-win' : 'is-loss'
+                  }`}
+                >
+                  {lastFlipFeedback.won
+                    ? `HIT ${lastFlipFeedback.outcomeSide.toUpperCase()}! POT DOUBLED TO +${lastFlipFeedback.payoutCxp.toLocaleString()} CXP!`
+                    : `LANDED ${lastFlipFeedback.outcomeSide.toUpperCase()} — WINNINGS TURNED TO DUST`}
+                </div>
+              )}
+            </div>
+
+            {state.pending_double_up && state.pending_double_up.flips_left > 0 ? (
+              <div className="cta-stack">
+                <div className="double-choice-grid">
+                  <button
+                    type="button"
+                    className="double-side-btn side-gold"
+                    disabled={busyDoubleFlip}
+                    onClick={() => void handleDoubleAction('flip', 'gold')}
+                  >
+                    <span className="side-title">SOLAR GOLD</span>
+                    <span className="side-sub">
+                      2× → +
+                      {state.pending_double_up.next_win_amount.toLocaleString()}{' '}
+                      CXP
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="double-side-btn side-cyan"
+                    disabled={busyDoubleFlip}
+                    onClick={() => void handleDoubleAction('flip', 'cyan')}
+                  >
+                    <span className="side-title">NEON CYAN</span>
+                    <span className="side-sub">
+                      2× → +
+                      {state.pending_double_up.next_win_amount.toLocaleString()}{' '}
+                      CXP
+                    </span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary btn-wide btn-with-icon"
+                  disabled={busyDoubleFlip}
+                  onClick={() => void handleDoubleAction('collect')}
+                >
+                  <CyberIcon name="bank" size={15} />
+                  <span>
+                    Bank +{state.pending_double_up.amount.toLocaleString()} CXP
+                    Now
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn-primary btn-wide btn-with-icon"
+                onClick={() => {
+                  setDoubleModalOpen(false)
+                  setLastFlipFeedback(null)
+                }}
+              >
+                <CyberIcon name="slots" size={16} />
+                <span>Back to Reels</span>
+              </button>
+            )}
+          </div>
+        )}
+      </dialog>
+
       {/* ================= NATIVE <dialog>: 3-HAMMER PIGGY VAULT RAID MINI-GAME ================= */}
       <dialog
         ref={raidDialogRef}
         className="triad-modal slots-raid-dialog"
         aria-labelledby="slots-raid-title"
         onCancel={(e) => {
-          // Prevent accidental Esc dismiss while hammers remain so players see & smash their vaults
           if (state.pending_raid && state.pending_raid.picks_left > 0) {
             e.preventDefault()
           }
@@ -2011,7 +2869,7 @@ export function SlotsGameView({
                 {state.pending_raid?.multiplier ??
                   completedRaidSummary?.multiplier ??
                   1}
-                x MULTI
+                × MULTI
               </span>
             </span>
             <h1 id="slots-raid-title" className="modal-heading icon-inline-row">
@@ -2024,11 +2882,21 @@ export function SlotsGameView({
                     }!`}
               </span>
             </h1>
-            <p className="muted-copy">
-              {completedRaidSummary
-                ? 'Every smashed safe paid straight into your CXP balance!'
-                : 'Tap any armored Piggy Safe below to crack it open for instant bonus CXP:'}
-            </p>
+            {completedRaidSummary?.hotHourIgnited ? (
+              <div className="raid-hothour-callout icon-inline-row">
+                <CyberIcon name="flame" size={16} />
+                <span>
+                  MEGA SAFE CRACKED! You ignited a 15-Minute Community HOT HOUR
+                  (+2.5% payouts across symm.city)!
+                </span>
+              </div>
+            ) : (
+              <p className="muted-copy">
+                {completedRaidSummary
+                  ? 'Every smashed safe paid straight into your CXP balance!'
+                  : 'Tap any armored Piggy Safe below — cracking a MEGA SAFE ignites a 15m city-wide Hot Hour!'}
+              </p>
+            )}
 
             <div className="vault-raid-grid">
               {(completedRaidSummary
@@ -2105,7 +2973,9 @@ export function SlotsGameView({
                   onClick={() => void handlePickVaultSafe(-1)}
                 >
                   <CyberIcon name="bolt" size={15} />
-                  <span>Smash All Remaining ({state.pending_raid.picks_left})</span>
+                  <span>
+                    Smash All Remaining ({state.pending_raid.picks_left})
+                  </span>
                 </button>
               </div>
             ) : (
@@ -2118,8 +2988,8 @@ export function SlotsGameView({
                 <CyberIcon name="cxp-coin" size={16} />
                 <span>
                   Collect +
-                  {(completedRaidSummary?.totalCxp ?? 0).toLocaleString()} CXP &amp;
-                  Continue
+                  {(completedRaidSummary?.totalCxp ?? 0).toLocaleString()} CXP
+                  &amp; Continue
                 </span>
               </button>
             )}
@@ -2127,7 +2997,7 @@ export function SlotsGameView({
         )}
       </dialog>
 
-      {/* ================= NATIVE <dialog>: CUSTOM SVG PAYTABLE & RULES ================= */}
+      {/* ================= NATIVE <dialog>: PROFILE-AWARE SVG PAYTABLE & RULES ================= */}
       <dialog
         ref={paytableDialogRef}
         className="triad-modal slots-paytable-dialog"
@@ -2138,8 +3008,8 @@ export function SlotsGameView({
           <div className="modal-inner slots-paytable-inner">
             <div className="inspect-header-row">
               <span className="pill-badge">
-                {effectivePullMulti}× Multi • {currentStakeValue.toLocaleString()}{' '}
-                CXP Stake
+                {effectivePullMulti}× Multi &bull;{' '}
+                {currentStakeValue.toLocaleString()} CXP Stake
               </span>
               <button
                 type="button"
@@ -2152,18 +3022,51 @@ export function SlotsGameView({
             </div>
 
             <h1 id="slots-paytable-title" className="modal-heading">
-              Symm Slots Paytable
+              Symm Slots Paytable ({paytableProfileDef.name})
             </h1>
+
+            <div
+              className="slots-volatility-bar paytable-vol-tabs"
+              role="group"
+              aria-label="Preview volatility cabinet paytable"
+            >
+              {PROFILE_ORDER.map((pk) => {
+                const pdef = catalog.profiles[pk]
+                if (!pdef) return null
+                return (
+                  <button
+                    key={pk}
+                    type="button"
+                    aria-pressed={paytableProfile === pk}
+                    className={`slots-vol-pill vol-${pk} ${
+                      paytableProfile === pk ? 'is-selected' : ''
+                    }`}
+                    style={
+                      {
+                        '--vol-accent': pdef.accent,
+                      } as React.CSSProperties
+                    }
+                    onClick={() => setPaytableProfile(pk)}
+                  >
+                    <span className="vol-pill-top">{pdef.name}</span>
+                    <span className="vol-pill-sub">{pdef.hit_rate_label}</span>
+                  </button>
+                )
+              })}
+            </div>
+
             <p className="tiny-hint">
-              Every spin wagers a fixed{' '}
+              {paytableProfileDef.tagline} Fixed{' '}
               <strong>{lockedBetPerSpin.toLocaleString()} CXP/spin</strong> (
-              <strong>{totalWagerCxp.toLocaleString()} CXP</strong> total at{' '}
-              <strong>{effectivePullMulti}× Multi-Spin</strong>) and scales all 5
-              paylines &amp; Piggy Vault Raids with your Reel Juice boost:
+              <strong>
+                {(lockedBetPerSpin * effectivePullMulti).toLocaleString()} CXP
+              </strong>{' '}
+              at {effectivePullMulti}×). All 3 cabinets share the exact same{' '}
+              <strong>~102% max-level EV</strong>!
             </p>
 
             <div className="paytable-symbol-list">
-              {[...catalog.symbols].reverse().map((sym) => {
+              {[...paytableProfileDef.symbols].reverse().map((sym) => {
                 const threeCxp = Math.max(
                   1,
                   Math.round(currentStakeValue * sym.three_mult),
@@ -2183,22 +3086,24 @@ export function SlotsGameView({
                     </div>
                     <div className="paytable-mult-cell">
                       <div className="pt-three">
-                        3×: <strong>+{threeCxp.toLocaleString()}</strong>
-                        {sym.special === 'free_spins' && (
-                          <span className="pt-special-tag">
-                            {' '}
-                            +{(sym.free_spins_base ?? 3) * effectivePullMulti}{' '}
-                            Spins
-                          </span>
+                        3×: <strong>+{threeCxp.toLocaleString()}</strong> (
+                        {sym.three_mult}×)
+                        {sym.special === 'scatter_fever' && (
+                          <span className="pt-special-tag"> + 8–12 FEVER</span>
                         )}
                         {sym.special === 'vault_raid' && (
                           <span className="pt-special-tag"> + RAID</span>
                         )}
+                        {sym.special === 'wild' && (
+                          <span className="pt-special-tag"> WILD</span>
+                        )}
                       </div>
-                      {pairCxp > 0 && (
+                      {pairCxp > 0 ? (
                         <div className="pt-pair">
-                          2×: +{pairCxp.toLocaleString()} CXP
+                          2×: +{pairCxp.toLocaleString()} CXP ({sym.pair_mult}×)
                         </div>
+                      ) : (
+                        <div className="pt-pair">3-of-a-kind / Bonus</div>
                       )}
                     </div>
                   </div>
@@ -2217,6 +3122,38 @@ export function SlotsGameView({
           </div>
         )}
       </dialog>
+
+      {/* ================= MODAL: ULTRA-RARE NON-CXP REEL DROP SPOTLIGHT ================= */}
+      <CyberDialog
+        open={Boolean(rareDropSpotlight)}
+        onClose={() => setRareDropSpotlight(null)}
+        badge={<span className="pill-badge gold-pill">ULTRA-RARE REEL DROP!</span>}
+        title={rareDropSpotlight ? rareDropSpotlight.title : 'Rare Reel Drop'}
+      >
+        {rareDropSpotlight && (
+          <div className="cta-stack">
+            <p className="muted-copy">{rareDropSpotlight.subtitle}</p>
+            <button
+              type="button"
+              className="btn-primary btn-wide btn-with-icon"
+              onClick={() => {
+                const kind = rareDropSpotlight.kind
+                setRareDropSpotlight(null)
+                if (kind === 'skin') {
+                  onNavigateSubTab('shop')
+                }
+              }}
+            >
+              <CyberIcon name="sparkle" size={16} />
+              <span>
+                {rareDropSpotlight.kind === 'skin'
+                  ? 'View in Cabinet Skins'
+                  : 'Awesome — Keep Spinning!'}
+              </span>
+            </button>
+          </div>
+        )}
+      </CyberDialog>
 
       {/* ================= MODAL: SLOT BONUS MILESTONES ================= */}
       <CyberDialog

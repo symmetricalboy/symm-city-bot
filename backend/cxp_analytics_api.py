@@ -859,10 +859,22 @@ def _describe_cxp_activity_row(
     if cat == "reaction":
         return f"Positive reaction from {cp}" if delta_cxp >= 0 else f"Negative reaction from {cp}"
     if cat == "gamble":
+        if sub == "progressive_jackpot":
+            return "Symm Slots Progressive Community Jackpot!"
         if sub == "vault_raid":
             return "Symm Slots Piggy Vault Raid"
-        if sub == "hype_chest":
-            return "Symm Slots Hype Chest"
+        if sub in ("pity_bonus", "hype_bonus", "hype_chest"):
+            return "Symm Slots Pity Surge Bonus"
+        if sub == "fever_win":
+            return f"Symm Slots Fever Overdrive ({metadata.get('fever_mult', 2)}×)"
+        if sub == "double_up_win":
+            return f"Symm Slots Double-or-Dust WIN (Flip #{metadata.get('flip_number', 1)})"
+        if sub == "double_up_loss":
+            return "Symm Slots Double-or-Dust busted"
+        if sub == "symm_jackpot_tax":
+            return "Smug 1 CXP Jackpot Symmetry Tax → symm"
+        if sub == "symm_jackpot_tax_recv":
+            return f"Smug 1 CXP Jackpot Tax from {cp}"
         if sub == "milestone_bonus":
             return "Symm Slots milestone bonus"
         if sub == "upgrade_buy":

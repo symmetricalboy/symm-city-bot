@@ -484,6 +484,29 @@ export function SlotSymbolIcon({
           d="M15 8 L16.5 12 L20.5 13.5 L16.5 15 L15 19 L13.5 15 L9.5 13.5 L13.5 12 Z"
           fill="#ffffff"
         />
+        {/* Holographic WILD crest ribbon */}
+        <rect
+          x="12"
+          y="44"
+          width="40"
+          height="14"
+          rx="4.5"
+          fill="#1e1b4b"
+          stroke="#e879f9"
+          strokeWidth="1.6"
+        />
+        <text
+          x="32"
+          y="54.2"
+          textAnchor="middle"
+          fill="#fef08a"
+          fontSize="9.8"
+          fontWeight="900"
+          letterSpacing="0.8"
+          fontFamily="system-ui, -apple-system, sans-serif"
+        >
+          WILD
+        </text>
       </svg>
     )
   }

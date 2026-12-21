@@ -194,13 +194,23 @@ async def announce_slots_jackpot_or_megawin(
     bet_per_spin: int,
     multiplier: int,
     is_raid: bool = False,
+    profile_name: str | None = None,
+    is_progressive: bool = False,
 ) -> None:
     safe_user = html.escape(display_name or f"User {user_id}")
     total_wager = bet_per_spin * multiplier
-    if is_jackpot:
+    cab_note = f" on the <b>{html.escape(profile_name)}</b> cabinet" if profile_name else ""
+    if is_progressive:
+        headline = "🏆 <b>SYMM SLOTS — PROGRESSIVE COMMUNITY POT CRACKED!!</b> 🚨"
+        detail = (
+            f"🎰 <b>{safe_user}</b> cracked the city-wide <b>Progressive Community Jackpot</b>"
+            f"{cab_note} (<code>{bet_per_spin:,} CXP × {multiplier}×</code>) and swept "
+            f"<b><code>+{payout_cxp:,} CXP</code></b>!!"
+        )
+    elif is_jackpot:
         headline = "🚨 <b>SYMM SLOTS — 777 JACKPOT!!</b> 🚨"
         detail = (
-            f"🎰 <b>{safe_user}</b> lined up <b>TRIPLE SEVENS</b> on a "
+            f"🎰 <b>{safe_user}</b> lined up <b>TRIPLE SEVENS</b>{cab_note} on a "
             f"<code>{bet_per_spin:,} CXP × {multiplier}×</code> pull "
             f"(<code>{total_wager:,} CXP</code> wager) and won "
             f"<b><code>+{payout_cxp:,} CXP</code></b>!!"
@@ -208,7 +218,7 @@ async def announce_slots_jackpot_or_megawin(
     elif is_raid:
         headline = "🐷 <b>SYMM SLOTS — MEGA VAULT RAID!</b> 🔨"
         detail = (
-            f"💥 <b>{safe_user}</b> smashed the Piggy Vaults on a "
+            f"💥 <b>{safe_user}</b> smashed the Piggy Vaults{cab_note} on a "
             f"<code>{bet_per_spin:,} CXP × {multiplier}×</code> raid for "
             f"<b><code>+{payout_cxp:,} CXP</code></b>!"
         )
@@ -216,12 +226,54 @@ async def announce_slots_jackpot_or_megawin(
         headline = "💎 <b>SYMM SLOTS — HIGH-ROLLER MEGA WIN!</b> 💎"
         detail = (
             f"🔥 <b>{safe_user}</b> ripped a <code>{bet_per_spin:,} CXP × {multiplier}×</code> "
-            f"spin and hit <b><code>+{payout_cxp:,} CXP</code></b>!"
+            f"spin{cab_note} and hit <b><code>+{payout_cxp:,} CXP</code></b>!"
         )
 
     await send_group_event_announcement(
         f"{headline}\n\n{detail}",
         button_label="🎰 Spin Symm Slots",
+        start_param="slots",
+    )
+
+
+async def announce_slots_hot_hour(
+    user_id: int,
+    display_name: str,
+    *,
+    raid_payout_cxp: int,
+    duration_minutes: int = 15,
+) -> None:
+    safe_user = html.escape(display_name or f"User {user_id}")
+    text = (
+        f"🔥 <b>SYMM SLOTS — {duration_minutes}-MINUTE HOT HOUR ACTIVATED!</b> ⚡\n\n"
+        f"🐷 <b>{safe_user}</b> just cracked a <b>MEGA PIGGY SAFE</b> "
+        f"(<code>+{raid_payout_cxp:,} CXP</code>), triggering a chain-reaction hype buff across all of symm.city!\n"
+        f"✨ For the next <b>{duration_minutes} minutes</b>, every cabinet gets a <b>+2.5% Hot Reel Boost</b> + bonus <b>Free Spin sparks</b>!"
+    )
+    await send_group_event_announcement(
+        text,
+        button_label="🔥 Join Hot Hour Spins",
+        start_param="slots",
+    )
+
+
+async def announce_slots_rare_drop(
+    user_id: int,
+    display_name: str,
+    *,
+    drop_badge: str,
+    drop_title: str,
+    drop_subtitle: str,
+) -> None:
+    safe_user = html.escape(display_name or f"User {user_id}")
+    text = (
+        f"{html.escape(drop_badge)} <b>SYMM SLOTS — ULTRA-RARE REEL DROP!</b> ✨\n\n"
+        f"🎰 <b>{safe_user}</b> just pulled an exclusive non-CXP chase drop off the reels:\n"
+        f"🏆 <b>{html.escape(drop_title)}</b> — <i>{html.escape(drop_subtitle)}</i>"
+    )
+    await send_group_event_announcement(
+        text,
+        button_label="🎰 Chase Reel Drops",
         start_param="slots",
     )
 

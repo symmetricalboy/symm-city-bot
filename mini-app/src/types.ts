@@ -786,6 +786,8 @@ export type SlotSymbolKey =
 
 export type SlotUpgradeTrackKey = 'regen' | 'bank' | 'juice' | 'luck' | 'raid'
 
+export type SlotProfileKey = 'steady' | 'arcade' | 'degen'
+
 export type SlotWinTier = 'miss' | 'win' | 'big' | 'mega' | 'raid' | 'jackpot'
 
 export interface SlotSymbolDef {
@@ -796,9 +798,24 @@ export interface SlotSymbolDef {
   accent: string
   three_mult: number
   pair_mult: number
-  special: 'free_spins' | 'vault_raid' | 'jackpot' | null
+  special: 'scatter_fever' | 'vault_raid' | 'wild' | 'jackpot' | null
   free_spins_base?: number
   desc: string
+}
+
+export interface SlotVolatilityProfileDef {
+  key: SlotProfileKey
+  name: string
+  subtitle: string
+  badge: string
+  accent: string
+  hit_rate_label: string
+  ceiling_label: string
+  tagline: string
+  whiff_pity_gain: number
+  pity_chest_mult: number
+  scatter_mult: number
+  symbols: SlotSymbolDef[]
 }
 
 export interface SlotPaylineDef {
@@ -817,7 +834,6 @@ export interface SlotUpgradeTier {
   interval_min?: number
   capacity?: number
   mult?: number
-  align_chance?: number
   luck_ratio?: number
 }
 
@@ -830,16 +846,6 @@ export interface SlotUpgradeTrackDef {
   tiers: SlotUpgradeTier[]
 }
 
-export interface SlotSpinPackDef {
-  key: 'sip_10' | 'sixpack_30' | 'barrel_75'
-  name: string
-  spins: number
-  cost_cxp: number
-  badge: string
-  popular?: boolean
-  tagline: string
-}
-
 export interface SlotCabinetSkinDef {
   key: string
   name: string
@@ -850,6 +856,7 @@ export interface SlotCabinetSkinDef {
   glow_color: string
   reel_tint: string
   tagline: string
+  reel_drop_only?: boolean
 }
 
 export interface SlotMilestoneDef {
@@ -861,13 +868,57 @@ export interface SlotMilestoneDef {
   reward_spins: number
 }
 
-export interface SlotHypeState {
-  stage_number: number
-  chest_name: string
+export interface SlotPityState {
   points: number
-  target: number
-  reward_cxp: number
-  reward_spins: number
+  base_target: number
+  pct_1x: number
+  whiff_gain_pct: number
+  micro_gain_pct: number
+  base_chest_cxp: number
+  chest_mult: number
+}
+
+export interface SlotBonusModeState {
+  active: boolean
+  spins_left: number
+  current_mult: number
+  locked_spin_multi: number
+  palette: 'normal' | 'fever_overdrive'
+}
+
+export interface SlotPendingDoubleUpView {
+  amount: number
+  initial_amount: number
+  next_win_amount: number
+  flips_done: number
+  flips_left: number
+  max_flips: number
+  remaining_ms: number
+  expires_at: string
+}
+
+export interface SlotCommunityState {
+  pot_cxp: number
+  seed_cxp: number
+  skim_pct: number
+  total_popped_count: number
+  last_winner_name: string | null
+  last_won_cxp: number
+  last_won_at: string | null
+  hot_hour_active: boolean
+  hot_hour_remaining_sec: number
+  hot_hour_boost_pct: number
+  hot_hour_triggered_by: string | null
+}
+
+export interface SlotRareDropReward {
+  kind: 'skin' | 'curio' | 'triad_foil'
+  item_key: string
+  color_variant?: string
+  badge: string
+  title: string
+  subtitle: string
+  announce?: boolean
 }
 
 export interface SlotRaidSafeView {
@@ -896,19 +947,23 @@ export interface SlotPlayerState {
   regen_interval_sec: number
   next_drop_sec: number
   base_spin_cxp: number
-  last_bet_cxp?: number
   biggest_bet_cxp?: number
   max_multi_used?: number
+  selected_profile: SlotProfileKey
   effective_spin_cxp: number
   juice_mult: number
+  luck_ratio: number
   raid_mult: number
   regen_level: number
   bank_level: number
   juice_level: number
   luck_level: number
   raid_level: number
-  hype: SlotHypeState
+  pity: SlotPityState
+  bonus_mode: SlotBonusModeState
+  pending_double_up: SlotPendingDoubleUpView | null
   pending_raid: SlotPendingRaidView | null
+  community: SlotCommunityState
   daily_drop_available: boolean
   daily_drop_spins?: number
   daily_drop_reset_sec?: number
@@ -920,6 +975,9 @@ export interface SlotPlayerState {
   total_wins: number
   total_jackpots: number
   total_raids: number
+  total_fever_rounds?: number
+  total_double_wins?: number
+  total_rare_drops?: number
   biggest_win_cxp: number
   total_won_cxp: number
   total_spent_cxp: number
@@ -936,34 +994,44 @@ export interface SlotWinningLine {
   cells: [number, number][]
   multiplier: number
   cxp_payout: number
-  free_spins: number
+  wild_assisted?: boolean
   triggers_raid: boolean
-}
-
-export interface SlotHypeChestReward {
-  stage_number: number
-  chest_name: string
-  cxp: number
-  free_spins: number
 }
 
 export interface SlotSpinOutcome {
+  profile: SlotProfileKey
   multiplier: number
   bet_per_spin: number
   total_bet_cxp: number
+  is_fever_spin: boolean
+  fever_extra_spins_won: number
   net_cxp_delta: number
   stake_value_cxp: number
   grid: SlotSymbolKey[][]
+  pre_respin_grid: SlotSymbolKey[][] | null
+  near_miss_respin: boolean
+  stacked_wild_col: number | null
   winning_lines: SlotWinningLine[]
+  scatter_count: number
+  scatter_cells: [number, number][]
+  scatter_payout_cxp: number
+  fever_spins_awarded: number
+  active_fever_mult: number
   total_multiplier: number
   payout_cxp: number
-  free_spins_won: number
   triggers_raid: boolean
   jackpots_hit: number
   reel3_tease: boolean
-  hype_gained: number
   win_tier: SlotWinTier
-  hype_chests: SlotHypeChestReward[]
+  pity_triggered: boolean
+  pity_feature: 'vault_raid' | 'fever_spins' | 'stacked_wild' | null
+  pity_chest_cxp: number
+  pity_gained_pct: number
+  progressive_won_cxp: number
+  hot_hour_active: boolean
+  hot_hour_bonus_spin: number
+  symm_tax_triggered: boolean
+  rare_drop: SlotRareDropReward | null
 }
 
 export interface SlotLeaderboardEntry {
@@ -982,15 +1050,13 @@ export interface SlotLeaderboardEntry {
 }
 
 export interface SlotCatalog {
+  locked_bet_per_spin: number
   symbols: SlotSymbolDef[]
+  profiles: Record<SlotProfileKey, SlotVolatilityProfileDef>
+  fever_mult_ladder: number[]
   paylines: SlotPaylineDef[]
   multi_options: number[]
-  multi_odds_bonuses?: Record<string, number>
-  bet_options: number[]
-  min_bet_per_spin: number
-  max_bet_per_spin: number
   upgrades: Record<SlotUpgradeTrackKey, SlotUpgradeTrackDef>
-  spin_packs: SlotSpinPackDef[]
   skins: SlotCabinetSkinDef[]
   milestones: SlotMilestoneDef[]
 }

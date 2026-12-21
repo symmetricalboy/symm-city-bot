@@ -352,6 +352,11 @@ async def buy_curio_from_shop(
     color = CURIO_COLOR_BY_KEY.get(payload.color_variant)
     if not color:
         raise HTTPException(status_code=400, detail="Unknown Color Variant.")
+    if color.get("slot_only"):
+        raise HTTPException(
+            status_code=400,
+            detail="That prismatic Curio variant cannot be bought — it only drops from Symm Slots!",
+        )
 
     buyer_id = int(auth_user["user_id"])
     buyer_name = (auth_user.get("display_name") or f"User {buyer_id}").strip()

@@ -490,6 +490,38 @@ class Database:
                 ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS last_bet_cxp INTEGER NOT NULL DEFAULT 100;
                 ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS biggest_bet_cxp INTEGER NOT NULL DEFAULT 0;
                 ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS max_multi_used SMALLINT NOT NULL DEFAULT 1;
+                ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS selected_profile VARCHAR(16) NOT NULL DEFAULT 'arcade';
+                ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS dry_streak_pts INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS bonus_spins_left SMALLINT NOT NULL DEFAULT 0;
+                ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS bonus_mult SMALLINT NOT NULL DEFAULT 1;
+                ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS bonus_spin_multi SMALLINT NOT NULL DEFAULT 1;
+                ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS bonus_extra_granted SMALLINT NOT NULL DEFAULT 0;
+                ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS pending_double_up JSONB;
+                ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS total_fever_rounds INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS total_double_wins INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS total_rare_drops INTEGER NOT NULL DEFAULT 0;
+
+                CREATE TABLE IF NOT EXISTS slots_progressive_pool (
+                    id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+                    pot_cxp BIGINT NOT NULL DEFAULT 5000,
+                    seed_cxp BIGINT NOT NULL DEFAULT 5000,
+                    total_contributed_cxp BIGINT NOT NULL DEFAULT 0,
+                    total_popped_count INTEGER NOT NULL DEFAULT 0,
+                    last_winner_user_id BIGINT,
+                    last_winner_name VARCHAR(128),
+                    last_won_cxp BIGINT NOT NULL DEFAULT 0,
+                    last_won_at TIMESTAMPTZ,
+                    hot_hour_until TIMESTAMPTZ,
+                    hot_hour_triggered_by_id BIGINT,
+                    hot_hour_triggered_by_name VARCHAR(128),
+                    hot_hour_announced_at TIMESTAMPTZ,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                INSERT INTO slots_progressive_pool (id, pot_cxp, seed_cxp)
+                VALUES (1, 5000, 5000)
+                ON CONFLICT (id) DO NOTHING;
+
                 ALTER TABLE clicker_user_state ADD COLUMN IF NOT EXISTS daily_charged_taps INTEGER NOT NULL DEFAULT 0;
 
                 CREATE TABLE IF NOT EXISTS steal_user_state (
