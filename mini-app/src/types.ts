@@ -784,7 +784,13 @@ export type SlotSymbolKey =
   | 'diamond'
   | 'seven'
 
-export type SlotUpgradeTrackKey = 'regen' | 'bank' | 'juice' | 'luck' | 'raid'
+export type SlotUpgradeTrackKey =
+  | 'regen'
+  | 'bank'
+  | 'juice'
+  | 'luck'
+  | 'raid'
+  | 'radar'
 
 export type SlotProfileKey = 'steady' | 'arcade' | 'degen'
 
@@ -987,11 +993,14 @@ export interface SlotPlayerState {
   juice_mult: number
   luck_ratio: number
   raid_mult: number
+  radar_mult?: number
+  radar_dup_guard?: boolean
   regen_level: number
   bank_level: number
   juice_level: number
   luck_level: number
   raid_level: number
+  radar_level?: number
   pity: SlotPityState
   bonus_mode: SlotBonusModeState
   pending_double_up: SlotPendingDoubleUpView | null

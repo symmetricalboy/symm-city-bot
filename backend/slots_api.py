@@ -341,6 +341,21 @@ UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
             {"level": 5, "name": "Diamond Megahammer", "mult": 1.25, "value_label": "1.25× Bonus", "cost": 21000},
         ],
     },
+    "radar": {
+        "key": "radar",
+        "name": "Chase Radar",
+        "icon": "📡",
+        "unit": "Drop Odds",
+        "description": "Boosts odds of pulling reel-only Cabinet Skins, Glitch-Foil Triad cards & Prismatic Curios. Lv.5 rerolls duplicate skins into a Foil card or Prismatic Curio.",
+        "tiers": [
+            {"level": 0, "name": "Passive Scanner", "mult": 1.00, "dup_guard": False, "value_label": "1.00× Drops", "cost": 0},
+            {"level": 1, "name": "Signal Dish", "mult": 1.15, "dup_guard": False, "value_label": "1.15× Drops", "cost": 1500},
+            {"level": 2, "name": "Frequency Lock", "mult": 1.35, "dup_guard": False, "value_label": "1.35× Drops", "cost": 4200},
+            {"level": 3, "name": "Deep-Reel Sonar", "mult": 1.65, "dup_guard": False, "value_label": "1.65× Drops", "cost": 10500},
+            {"level": 4, "name": "Quantum Array", "mult": 2.00, "dup_guard": False, "value_label": "2.00× Drops", "cost": 24000},
+            {"level": 5, "name": "Prism Lock + Dup Guard", "mult": 2.50, "dup_guard": True, "value_label": "2.50× + Dup Guard", "cost": 48000},
+        ],
+    },
 }
 
 # ---------------------------------------------------------------------------
@@ -712,7 +727,7 @@ class VaultRaidPickRequest(BaseModel):
 
 
 class SlotUpgradeRequest(BaseModel):
-    track: Literal["regen", "bank", "juice", "luck", "raid"]
+    track: Literal["regen", "bank", "juice", "luck", "raid", "radar"]
 
 
 class EquipSkinRequest(BaseModel):
@@ -769,12 +784,14 @@ def _get_tier_stats(s_row: dict[str, Any]) -> dict[str, Any]:
     juice_lvl = min(int(s_row["juice_level"]), len(UPGRADE_TRACKS["juice"]["tiers"]) - 1)
     luck_lvl = min(int(s_row["luck_level"]), len(UPGRADE_TRACKS["luck"]["tiers"]) - 1)
     raid_lvl = min(int(s_row["raid_level"]), len(UPGRADE_TRACKS["raid"]["tiers"]) - 1)
+    radar_lvl = min(int(s_row.get("radar_level") or 0), len(UPGRADE_TRACKS["radar"]["tiers"]) - 1)
 
     regen_tier = UPGRADE_TRACKS["regen"]["tiers"][regen_lvl]
     bank_tier = UPGRADE_TRACKS["bank"]["tiers"][bank_lvl]
     juice_tier = UPGRADE_TRACKS["juice"]["tiers"][juice_lvl]
     luck_tier = UPGRADE_TRACKS["luck"]["tiers"][luck_lvl]
     raid_tier = UPGRADE_TRACKS["raid"]["tiers"][raid_lvl]
+    radar_tier = UPGRADE_TRACKS["radar"]["tiers"][radar_lvl]
 
     return {
         "regen_level": regen_lvl,
@@ -782,6 +799,7 @@ def _get_tier_stats(s_row: dict[str, Any]) -> dict[str, Any]:
         "juice_level": juice_lvl,
         "luck_level": luck_lvl,
         "raid_level": raid_lvl,
+        "radar_level": radar_lvl,
         "regen_batch": int(regen_tier["spins"]),
         "regen_interval_min": int(regen_tier["interval_min"]),
         "regen_interval_sec": int(regen_tier["interval_min"]) * 60,
@@ -789,6 +807,8 @@ def _get_tier_stats(s_row: dict[str, Any]) -> dict[str, Any]:
         "juice_mult": float(juice_tier["mult"]),
         "luck_ratio": float(luck_tier["luck_ratio"]),
         "raid_mult": float(raid_tier["mult"]),
+        "radar_mult": float(radar_tier["mult"]),
+        "radar_dup_guard": bool(radar_tier.get("dup_guard", False)),
     }
 
 
@@ -1207,45 +1227,53 @@ async def _roll_non_cxp_chase_drop_in_tx(
     multiplier: int,
     luck_ratio: float,
     now_utc: datetime,
+    radar_mult: float = 1.0,
+    radar_dup_guard: bool = False,
 ) -> dict[str, Any] | None:
     """Rare post-spin chase loot roll awarding unbuyable Curio variants, Foil Triad cards, or exclusive Skins."""
-    per_spin_prob = 0.0030 + 0.0012 * min(1.0, luck_ratio)
+    base_prob = 0.0030 + 0.0012 * min(1.0, luck_ratio)
+    per_spin_prob = min(0.05, base_prob * max(1.0, radar_mult))
     pull_prob = 1.0 - ((1.0 - per_spin_prob) ** max(1, multiplier))
     if secrets.SystemRandom().random() >= pull_prob:
         return None
 
     rng = secrets.SystemRandom()
     unlocked_skins = list(s_row.get("unlocked_skins") or ["vegas_gold"])
-    locked_excl_skins = [sk for sk in REEL_EXCLUSIVE_SKIN_KEYS if sk not in unlocked_skins]
 
     roll = rng.random()
-    # 1. Exclusive Reel-Only Cabinet Skin (20% when locked skin remains)
-    if locked_excl_skins and roll < 0.20:
-        chosen_skin_key = rng.choice(locked_excl_skins)
-        skin_def = SKIN_BY_KEY[chosen_skin_key]
-        unlocked_skins.append(chosen_skin_key)
-        await conn.execute(
-            """
-            UPDATE slots_user_state
-            SET unlocked_skins = $2::text[],
-                total_rare_drops = COALESCE(total_rare_drops, 0) + 1,
-                updated_at = $3
-            WHERE user_id = $1
-            """,
-            user_id,
-            unlocked_skins,
-            now_utc,
-        )
-        s_row["unlocked_skins"] = unlocked_skins
-        s_row["total_rare_drops"] = int(s_row.get("total_rare_drops") or 0) + 1
-        return {
-            "kind": "skin",
-            "item_key": chosen_skin_key,
-            "badge": skin_def["badge"],
-            "title": skin_def["name"],
-            "subtitle": "Slot-Exclusive Arcade Cabinet Skin",
-            "announce": True,
-        }
+    # 1. Exclusive Reel-Only Cabinet Skin (20% bucket)
+    if REEL_EXCLUSIVE_SKIN_KEYS and roll < 0.20:
+        chosen_skin_key = rng.choice(REEL_EXCLUSIVE_SKIN_KEYS)
+        if chosen_skin_key not in unlocked_skins:
+            skin_def = SKIN_BY_KEY[chosen_skin_key]
+            unlocked_skins.append(chosen_skin_key)
+            await conn.execute(
+                """
+                UPDATE slots_user_state
+                SET unlocked_skins = $2::text[],
+                    total_rare_drops = COALESCE(total_rare_drops, 0) + 1,
+                    updated_at = $3
+                WHERE user_id = $1
+                """,
+                user_id,
+                unlocked_skins,
+                now_utc,
+            )
+            s_row["unlocked_skins"] = unlocked_skins
+            s_row["total_rare_drops"] = int(s_row.get("total_rare_drops") or 0) + 1
+            return {
+                "kind": "skin",
+                "item_key": chosen_skin_key,
+                "badge": skin_def["badge"],
+                "title": skin_def["name"],
+                "subtitle": "Slot-Exclusive Arcade Cabinet Skin",
+                "announce": True,
+            }
+        # Duplicate skin rolled:
+        # Lv.5 Chase Radar Duplicate-Skin Guard rerolls it into a Prismatic Curio or Glitch-Foil Triad card.
+        if not radar_dup_guard:
+            return None
+        roll = 0.35 if rng.random() < 0.50 else 0.85
 
     # 2. Unbuyable Prismatic / 777-Foil Curio Variant (~44%)
     if roll < 0.62 and ELIGIBLE_DROP_CURIOS:
@@ -1429,11 +1457,14 @@ def _serialize_slots_state(
         "juice_mult": snap["juice_mult"],
         "luck_ratio": snap["luck_ratio"],
         "raid_mult": snap["raid_mult"],
+        "radar_mult": snap["radar_mult"],
+        "radar_dup_guard": snap["radar_dup_guard"],
         "regen_level": snap["regen_level"],
         "bank_level": snap["bank_level"],
         "juice_level": snap["juice_level"],
         "luck_level": snap["luck_level"],
         "raid_level": snap["raid_level"],
+        "radar_level": snap["radar_level"],
         "pity": pity_info,
         "bonus_mode": {
             "active": bonus_spins_left > 0,
@@ -2373,7 +2404,14 @@ async def post_slots_spin(
             # Non-CXP Chase Loot Table Roll on paid spins
             if not in_fever:
                 rare_drop = await _roll_non_cxp_chase_drop_in_tx(
-                    conn, uid, s_row, mult, snap["luck_ratio"], now_utc
+                    conn,
+                    uid,
+                    s_row,
+                    mult,
+                    snap["luck_ratio"],
+                    now_utc,
+                    radar_mult=snap["radar_mult"],
+                    radar_dup_guard=snap["radar_dup_guard"],
                 )
 
             # Milestones have been migrated to global Achievements (achievements_engine.py)
@@ -2893,6 +2931,7 @@ async def buy_slots_upgrade(
         "juice": "juice_level",
         "luck": "luck_level",
         "raid": "raid_level",
+        "radar": "radar_level",
     }
     col_name = col_map[payload.track]
 

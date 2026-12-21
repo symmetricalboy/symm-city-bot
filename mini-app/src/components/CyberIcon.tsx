@@ -80,6 +80,7 @@ export type CyberIconName =
   | 'slot-cabinet'
   | 'slot-reels'
   | 'reel-juice'
+  | 'chase-radar'
   | 'recycle'
   | 'fusion'
   | 'dice'
@@ -461,6 +462,16 @@ function renderVectorGlyph(
           <rect x="6.5" y="5.5" width="11" height="15" rx="3" stroke={grad} strokeWidth="1.9" fill="currentColor" fillOpacity="0.14" />
           <path d="M9.5 5.5V3.4h5v2.1" stroke={c1} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
           <path d="M9.4 12.2L12 9.4l2.6 2.8M12 9.8v7.2" stroke={c1} strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )
+    case 'chase-radar':
+      return (
+        <>
+          <circle cx="12" cy="12" r="9.2" stroke={grad} strokeWidth="1.9" fill="currentColor" fillOpacity="0.14" />
+          <circle cx="12" cy="12" r="5.2" stroke={c1} strokeWidth="1.35" strokeOpacity="0.65" />
+          <path d="M12 12l6.2-6.2" stroke={c1} strokeWidth="1.85" strokeLinecap="round" />
+          <circle cx="12" cy="12" r="1.4" fill={c1} />
+          <circle cx="15.8" cy="14.5" r="1.35" fill={c1} />
         </>
       )
     case 'recycle':

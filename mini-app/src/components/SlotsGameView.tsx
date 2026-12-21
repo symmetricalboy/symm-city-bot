@@ -2703,16 +2703,19 @@ export function SlotsGameView({
 
             <div className="bento-scroll-body slots-subpage-scroll">
               <div className="clicker-upgrades-list">
-                {(['regen', 'bank', 'juice', 'luck', 'raid'] as const).map(
-                  (trackKey) => {
-                    const track = catalog.upgrades[trackKey]
-                    const lvlMap: Record<SlotUpgradeTrackKey, number> = {
-                      regen: state.regen_level,
-                      bank: state.bank_level,
-                      juice: state.juice_level,
-                      luck: state.luck_level,
-                      raid: state.raid_level,
-                    }
+                {(
+                  ['regen', 'bank', 'juice', 'luck', 'raid', 'radar'] as const
+                ).map((trackKey) => {
+                  const track = catalog.upgrades[trackKey]
+                  if (!track) return null
+                  const lvlMap: Record<SlotUpgradeTrackKey, number> = {
+                    regen: state.regen_level,
+                    bank: state.bank_level,
+                    juice: state.juice_level,
+                    luck: state.luck_level,
+                    raid: state.raid_level,
+                    radar: state.radar_level ?? 0,
+                  }
                     const curLvl = lvlMap[trackKey]
                     const curTier = track.tiers[curLvl]
                     const nextTier = track.tiers[curLvl + 1]
@@ -2728,6 +2731,8 @@ export function SlotsGameView({
                             <span className="upgrade-icon" aria-hidden="true">
                               {trackKey === 'juice' ? (
                                 <CyberIcon name="reel-juice" size={22} />
+                              ) : trackKey === 'radar' ? (
+                                <CyberIcon name="chase-radar" size={22} />
                               ) : (
                                 <CyberTokenIcon token={track.icon} size={22} />
                               )}
@@ -3326,12 +3331,14 @@ export function SlotsGameView({
                 </article>
 
                 <article className="slots-howto-card">
-                  <h3>Upgrades</h3>
+                  <h3>Upgrade</h3>
                   <p>
-                    The <strong>Upgrades</strong> menu lets you spend CXP on 5
+                    The <strong>Upgrade</strong> menu lets you spend CXP on 6
                     permanent tracks that increase Spin regeneration rate, Spin
-                    Bank capacity, base payout scaling, bonus and drop odds, and
-                    Vault Raid / Surge Chest rewards.
+                    Bank capacity, base payout scaling, reel strip odds, Vault
+                    Raid / Surge Chest rewards, and non-CXP Reel Drop odds
+                    (Chase Radar, which also unlocks a Duplicate-Skin Guard at
+                    Lv.5).
                   </p>
                 </article>
               </div>
