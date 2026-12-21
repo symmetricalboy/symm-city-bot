@@ -62,12 +62,35 @@ const DEFAULT_IDLE_GRID: SlotSymbolKey[][] = [
 // Centers of the 3x3 reel grid in normalized 0..300 x 0..240 SVG coordinates
 const CELL_X = [50, 150, 250]
 const CELL_Y = [40, 120, 200]
+const LOCKED_BET_PER_SPIN = 250
+const HOLD_FOR_AUTO_MS = 460
 
 function formatCountdown(totalSec: number): string {
   const s = Math.max(0, Math.floor(totalSec))
   const m = Math.floor(s / 60)
   const rem = s % 60
   return `${m}:${String(rem).padStart(2, '0')}`
+}
+
+function formatDailyCountdown(totalSec: number): string {
+  const s = Math.max(0, Math.floor(totalSec))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const rem = s % 60
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`
+}
+
+function computeSecondsUntilUtcMidnight(): number {
+  const now = new Date()
+  const nextMidnight = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate() + 1,
+    0,
+    0,
+    0,
+  )
+  return Math.max(1, Math.floor((nextMidnight - now.getTime()) / 1000))
 }
 
 // -------------------------------------------------------------------
@@ -293,11 +316,8 @@ export function SlotsGameView({
   ])
   const [reel3Teasing, setReel3Teasing] = useState(false)
   const [selectedMulti, setSelectedMulti] = useState<number>(1)
-  const [betPerSpin, setBetPerSpin] = useState<number>(100)
-  const [customBetDraft, setCustomBetDraft] = useState<string>('100')
   const [turboMode, setTurboMode] = useState<boolean>(false)
   const [autoSpin, setAutoSpin] = useState<boolean>(false)
-  const [wagerModalOpen, setWagerModalOpen] = useState<boolean>(false)
   const [milestonesModalOpen, setMilestonesModalOpen] = useState<boolean>(false)
   const [muted, setMuted] = useState<boolean>(() => {
     try {
@@ -318,8 +338,9 @@ export function SlotsGameView({
   } | null>(null)
   const [recentChests, setRecentChests] = useState<SlotHypeChestReward[]>([])
 
-  // Live 1s countdown ticker for next Spin Generator batch drop
+  // Live 1s countdown ticker for next Spin Generator batch drop & Daily Free Spins UTC reset
   const [liveCountdownSec, setLiveCountdownSec] = useState<number>(0)
+  const [dailyResetSec, setDailyResetSec] = useState<number>(0)
 
   // Modals (<dialog> per Modern Web Guidance)
   const [showPaytable, setShowPaytable] = useState(false)
@@ -350,6 +371,15 @@ export function SlotsGameView({
   autoSpinRef.current = autoSpin
   const mutedRef = useRef(muted)
   mutedRef.current = muted
+  const holdAutoTimerRef = useRef<number | null>(null)
+  const holdAutoTriggeredRef = useRef(false)
+
+  const clearHoldAutoTimer = useCallback(() => {
+    if (holdAutoTimerRef.current !== null) {
+      window.clearTimeout(holdAutoTimerRef.current)
+      holdAutoTimerRef.current = null
+    }
+  }, [])
 
   const cabinetRef = useRef<HTMLElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -365,8 +395,9 @@ export function SlotsGameView({
   useEffect(() => {
     return () => {
       clearPendingTimers()
+      clearHoldAutoTimer()
     }
-  }, [clearPendingTimers])
+  }, [clearHoldAutoTimer, clearPendingTimers])
 
   const loadSlotsState = useCallback(
     async (silent = false) => {
@@ -376,10 +407,13 @@ export function SlotsGameView({
         setBoot(res)
         setErr(null)
         setLiveCountdownSec(res.state.next_drop_sec)
-        if (!silent && res.state.last_bet_cxp && res.state.last_bet_cxp > 0) {
-          setBetPerSpin(res.state.last_bet_cxp)
-          setCustomBetDraft(String(res.state.last_bet_cxp))
-        }
+        setDailyResetSec(
+          res.state.daily_drop_available
+            ? 0
+            : res.state.daily_drop_reset_sec && res.state.daily_drop_reset_sec > 0
+              ? res.state.daily_drop_reset_sec
+              : computeSecondsUntilUtcMidnight(),
+        )
         onLiveCxpChange(res.state.cxp)
       } catch (e) {
         if (!silent) {
@@ -424,6 +458,26 @@ export function SlotsGameView({
     }, 1000)
     return () => window.clearInterval(id)
   }, [boot, loadSlotsState])
+
+  // 1-second Daily Free Spins reset countdown timer; refreshes state automatically at 00:00 UTC!
+  useEffect(() => {
+    if (!boot || boot.state.daily_drop_available) {
+      setDailyResetSec(0)
+      return
+    }
+    const id = window.setInterval(() => {
+      setDailyResetSec((prev) => {
+        if (prev <= 1) {
+          if (!spinInFlightRef.current) {
+            void loadSlotsState(true)
+          }
+          return 0
+        }
+        return prev - 1
+      })
+    }, 1000)
+    return () => window.clearInterval(id)
+  }, [boot?.state.daily_drop_available, loadSlotsState])
 
   // Sync native <dialog> modals
   useEffect(() => {
@@ -755,15 +809,9 @@ export function SlotsGameView({
       return
     }
 
-    // Auto-clamp selected multiplier down to the highest affordable gear for both spins and CXP
+    // Auto-clamp selected multiplier down to the highest affordable gear for spins & locked 250 CXP bet
     const options = boot.catalog.multi_options
-    const minBet = boot.catalog.min_bet_per_spin || 10
-    const maxBet = boot.catalog.max_bet_per_spin || 2500
-    const cleanBet = Math.max(minBet, Math.min(maxBet, Math.round(betPerSpin || 10)))
-    if (cleanBet !== betPerSpin) {
-      setBetPerSpin(cleanBet)
-      setCustomBetDraft(String(cleanBet))
-    }
+    const cleanBet = LOCKED_BET_PER_SPIN
 
     let effectiveMulti = selectedMulti
     if (effectiveMulti > availSpins) {
@@ -777,7 +825,7 @@ export function SlotsGameView({
       setAutoSpin(false)
       triggerHaptic('error')
       onShowToast(
-        `Need ${totalWagerCxp.toLocaleString()} CXP for a ${cleanBet.toLocaleString()} x ${effectiveMulti}x bet (you have ${boot.state.cxp.toLocaleString()} CXP). Lower your Bet/Spin!`,
+        `Need ${totalWagerCxp.toLocaleString()} CXP for a ${effectiveMulti}x spin (you have ${boot.state.cxp.toLocaleString()} CXP).`,
       )
       return
     }
@@ -904,7 +952,6 @@ export function SlotsGameView({
       void loadSlotsState(true)
     }
   }, [
-    betPerSpin,
     boot,
     clearPendingTimers,
     finalizeSpinReveal,
@@ -1007,18 +1054,66 @@ export function SlotsGameView({
     state.spins > 0 && selectedMulti > state.spins
       ? ([...catalog.multi_options].reverse().find((m) => m <= state.spins) ?? 1)
       : selectedMulti
-  const minBetAllowed = catalog.min_bet_per_spin || 10
-  const maxBetAllowed = catalog.max_bet_per_spin || 2500
-  const clampedBetPerSpin = Math.max(
-    minBetAllowed,
-    Math.min(maxBetAllowed, Math.round(betPerSpin || 10)),
-  )
-  const totalWagerCxp = clampedBetPerSpin * effectivePullMulti
+  const lockedBetPerSpin = LOCKED_BET_PER_SPIN
+  const totalWagerCxp = lockedBetPerSpin * effectivePullMulti
   const canAffordWager = state.cxp >= totalWagerCxp
   const currentStakeValue = Math.round(totalWagerCxp * state.juice_mult)
-  const betChips = catalog.bet_options ?? [
-    10, 25, 50, 100, 250, 500, 1000, 2500,
-  ]
+  const dailyDropSpinsCount = state.daily_drop_spins ?? 10
+
+  const handleCycleMultiSpin = () => {
+    const allOpts = catalog.multi_options
+    const usableOpts =
+      state.spins > 0
+        ? allOpts.filter(
+            (m) => m === 1 || (m <= state.spins && state.cxp >= m * lockedBetPerSpin),
+          )
+        : allOpts
+    const pool = usableOpts.length > 0 ? usableOpts : [1]
+    const curIdx = pool.indexOf(effectivePullMulti)
+    const nextMulti = pool[(curIdx + 1) % pool.length] ?? 1
+    triggerHaptic('select')
+    setSelectedMulti(nextMulti)
+  }
+
+  const handleSpinBtnPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    clearHoldAutoTimer()
+    holdAutoTriggeredRef.current = false
+    if (!autoSpinRef.current && (state.spins <= 0 || !canAffordWager)) {
+      return
+    }
+    holdAutoTimerRef.current = window.setTimeout(() => {
+      holdAutoTimerRef.current = null
+      holdAutoTriggeredRef.current = true
+      const nextAuto = !autoSpinRef.current
+      setAutoSpin(nextAuto)
+      triggerHaptic(nextAuto ? 'heavy' : 'medium')
+      onShowToast(nextAuto ? 'Auto-Spin ON' : 'Auto-Spin OFF')
+      if (nextAuto && !spinInFlightRef.current) {
+        void handlePullSpin()
+      }
+    }, HOLD_FOR_AUTO_MS)
+  }
+
+  const handleSpinBtnPointerEnd = () => {
+    clearHoldAutoTimer()
+  }
+
+  const handleSpinBtnClick = () => {
+    if (holdAutoTriggeredRef.current) {
+      holdAutoTriggeredRef.current = false
+      return
+    }
+    if (autoSpin) {
+      setAutoSpin(false)
+      triggerHaptic('medium')
+      if (isSpinningAny) {
+        void handlePullSpin()
+      }
+      return
+    }
+    void handlePullSpin()
+  }
 
   const handleToggleMute = () => {
     const next = !muted
@@ -1134,8 +1229,13 @@ export function SlotsGameView({
       if (!muted) playSlotWinFanfare('mega')
       setBoot((prev) => (prev ? { ...prev, state: res.state } : prev))
       setLiveCountdownSec(res.state.next_drop_sec)
+      setDailyResetSec(
+        res.state.daily_drop_reset_sec && res.state.daily_drop_reset_sec > 0
+          ? res.state.daily_drop_reset_sec
+          : computeSecondsUntilUtcMidnight(),
+      )
       onShowToast(
-        `Daily Spin Drop! Claimed +${res.spins_added} FREE Spins!`,
+        `Claimed +${res.spins_added} FREE Spins!`,
       )
     } catch (e) {
       triggerHaptic('error')
@@ -1173,109 +1273,9 @@ export function SlotsGameView({
     }
   }
 
-  const renderWagerAndMultiControls = (idPrefix: string) => (
-    <>
-      <div className="slots-bet-selector-box">
-        <div className="row-between">
-          <span className="multispin-label">
-            BET / SPIN ({minBetAllowed}–{maxBetAllowed.toLocaleString()} CXP)
-          </span>
-          <div className="slots-custom-bet-wrap">
-            <label
-              htmlFor={`${idPrefix}-custom-bet-input`}
-              className="visually-hidden"
-            >
-              Custom CXP bet per spin
-            </label>
-            <input
-              id={`${idPrefix}-custom-bet-input`}
-              type="number"
-              inputMode="numeric"
-              min={minBetAllowed}
-              max={maxBetAllowed}
-              disabled={isSpinningAny}
-              className="slots-custom-bet-input"
-              value={customBetDraft}
-              onChange={(e) => {
-                setCustomBetDraft(e.target.value)
-                const parsed = parseInt(e.target.value, 10)
-                if (!Number.isNaN(parsed) && parsed > 0) {
-                  setBetPerSpin(
-                    Math.max(minBetAllowed, Math.min(maxBetAllowed, parsed)),
-                  )
-                }
-              }}
-              onBlur={() => {
-                setCustomBetDraft(String(clampedBetPerSpin))
-              }}
-            />
-            <span className="tiny-hint">CXP</span>
-          </div>
-        </div>
-        <div
-          className="filter-scroll-row slots-bet-chips-row"
-          role="group"
-          aria-label="Bet per spin quick presets"
-        >
-          {betChips.map((bVal) => {
-            const isSel = clampedBetPerSpin === bVal
-            const tooHigh = state.cxp < bVal
-            return (
-              <button
-                key={bVal}
-                type="button"
-                className={`mini-filter-btn ${isSel ? 'active' : ''}`}
-                disabled={isSpinningAny || tooHigh}
-                aria-pressed={isSel}
-                onClick={() => {
-                  triggerHaptic('select')
-                  setBetPerSpin(bVal)
-                  setCustomBetDraft(String(bVal))
-                }}
-              >
-                {bVal >= 1000 ? `${bVal / 1000}K` : bVal}
-              </button>
-            )
-          })}
-        </div>
-      </div>
-
-      <div className="slots-multispin-bar">
-        <div className="row-between">
-          <span className="multispin-label">MULTI-SPIN</span>
-        </div>
-        <div
-          className="multispin-pills"
-          role="group"
-          aria-label="Multi-Spin multiplier"
-        >
-          {catalog.multi_options.map((m) => {
-            const isSelected = effectivePullMulti === m
-            const cantAfford = state.spins > 0 && m > state.spins
-            return (
-              <button
-                key={m}
-                type="button"
-                className={`multispin-pill-btn ${isSelected ? 'active' : ''}`}
-                disabled={isSpinningAny || cantAfford}
-                aria-pressed={isSelected}
-                onClick={() => {
-                  triggerHaptic('select')
-                  setSelectedMulti(m)
-                }}
-              >
-                {m}×
-              </button>
-            )
-          })}
-        </div>
-      </div>
-    </>
-  )
-
   return (
     <div className="bento-stage bento-fill bento-compact-h">
-      {/* ================= PAGE 1: SYMM SLOTS ARCADE CABINET (SYMMETRICAL 2-COLUMN BENTO) ================= */}
+      {/* ================= PAGE 1: SYMM SLOTS ARCADE CABINET ================= */}
       <div
         role="tabpanel"
         aria-labelledby="slots-tab-play"
@@ -1284,44 +1284,55 @@ export function SlotsGameView({
       >
         {activePage === 'play' && (
           <div className="slots-machine-bento">
-            {/* Compact Mobile Top HUD (Spins + Hype in 1 slim non-shifting card; hidden on Desktop where Right Column shows full bento cards) */}
-            <section className="panel-card slots-mobile-compact-hud">
+            {/* HYPE CRATE BAR ABOVE THE ENTIRE SLOT MACHINE SECTION */}
+            <section className="panel-card cyber-bracket-card slots-hype-card slots-top-hype-bar">
               <div className="row-between">
-                <span className="slots-spin-count-line">
-                  <CyberIcon name="bolt" size={14} />
-                  <strong>{state.spins.toLocaleString()}</strong>/
-                  {state.bank_capacity} Spins
-                  {!isSpinBankFull && !isSpinBankOvercharged && (
-                    <span className="spin-status-tag regen">
-                      +{state.regen_batch} in {formatCountdown(liveCountdownSec)}
-                    </span>
-                  )}
-                </span>
-                {state.daily_drop_available ? (
-                  <button
-                    type="button"
-                    className="btn-primary btn-xs piggy-collect-pulse btn-with-icon"
-                    disabled={busyShop}
-                    onClick={() => void handleClaimDailyDrop()}
-                  >
-                    <CyberIcon name="gift" size={12} />
-                    <span>Free Drop!</span>
-                  </button>
-                ) : (
-                  <span className="tiny-hint">
-                    Hype {state.hype.points}/{state.hype.target}
+                <div className="slots-hype-title">
+                  <span className="hype-chest-badge" aria-hidden="true">
+                    <CyberIcon name="gift" size={18} />
                   </span>
-                )}
+                  <div>
+                    <div className="hype-name-line">
+                      <strong>{state.hype.chest_name}</strong>
+                      <span className="hype-stage-pill">
+                        Stage {state.hype.stage_number}
+                      </span>
+                    </div>
+                    <div className="hype-reward-sub">
+                      {recentChests.length > 0 ? (
+                        <span className="pos-txt">
+                          Popped +{recentChests[0].cxp.toLocaleString()} CXP &amp; +
+                          {recentChests[0].free_spins} Spins!
+                        </span>
+                      ) : (
+                        <>
+                          Prize:{' '}
+                          <strong>
+                            +{state.hype.reward_cxp.toLocaleString()} CXP
+                          </strong>{' '}
+                          + <strong>+{state.hype.reward_spins} Spins</strong>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="hype-pts-readout">
+                  {state.hype.points} / {state.hype.target}
+                </div>
               </div>
+
+              <label htmlFor="slots-hype-progress" className="visually-hidden">
+                Hype Frenzy Chest progress
+              </label>
               <progress
+                id="slots-hype-progress"
                 className="slots-native-progress hype-progress"
                 value={state.hype.points}
                 max={state.hype.target}
-                aria-label="Hype Frenzy Chest progress"
               />
             </section>
 
-            {/* LEFT BENTO COLUMN: 3D ARCADE SLOT REELS CABINET */}
+            {/* 3D ARCADE SLOT REELS CABINET */}
             <section
               ref={cabinetRef}
               className={`panel-card slots-cabinet-shell slots-bento-cabinet ${
@@ -1346,7 +1357,7 @@ export function SlotsGameView({
                 aria-hidden="true"
               />
 
-              {/* Marquee Top Bar */}
+              {/* Marquee Top Bar: Paytable | +XX FREE SPINS! (or Cooldown Timer) | Mute */}
               <div className="slots-marquee-bar">
                 <button
                   type="button"
@@ -1360,12 +1371,29 @@ export function SlotsGameView({
                   <span>Paytable</span>
                 </button>
 
-                <div className="slots-stake-badge">
-                  WAGER <strong>{totalWagerCxp.toLocaleString()} CXP</strong>
-                  {state.juice_mult > 1
-                    ? ` • ${currentStakeValue.toLocaleString()} PAY`
-                    : ''}
-                </div>
+                {state.daily_drop_available ? (
+                  <button
+                    type="button"
+                    className="slots-top-freespins-btn is-available piggy-collect-pulse"
+                    disabled={busyShop}
+                    onClick={() => void handleClaimDailyDrop()}
+                  >
+                    +{dailyDropSpinsCount} FREE SPINS!
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="slots-top-freespins-btn is-cooldown"
+                    disabled
+                    aria-label={`Next daily free spins available in ${formatDailyCountdown(
+                      dailyResetSec,
+                    )}`}
+                    title="Daily free spins reset at 00:00 UTC"
+                  >
+                    <CyberIcon name="clock" size={12} />
+                    <span>{formatDailyCountdown(dailyResetSec)}</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -1508,7 +1536,7 @@ export function SlotsGameView({
                 </div>
               </div>
 
-              {/* Dynamic Win / Tease Ticker Readout */}
+              {/* Dynamic Payout / Tease Readout Display (blank when idle) */}
               <div
                 className={`slots-readout-banner ${
                   winBanner ? `tier-${winBanner.tier}` : ''
@@ -1537,31 +1565,45 @@ export function SlotsGameView({
                     {currentStakeValue.toLocaleString()} CXP stake) — tap SPIN
                     to slam-stop!
                   </div>
-                ) : (
-                  <div className="readout-idle-text">
-                    5 Paylines Active • Hit 3 Piggy Vaults for 3-Hammer Raid!
-                  </div>
-                )}
+                ) : null}
               </div>
 
-              {/* Mobile One-Tap Wager & Multi-Spin Modal Launcher (keeps mobile cabinet 100% single-screen!) */}
-              <button
-                type="button"
-                className="slots-mobile-wager-btn"
-                disabled={isSpinningAny}
-                onClick={() => {
-                  triggerHaptic('select')
-                  setWagerModalOpen(true)
-                }}
-              >
-                <span>
-                  Bet: <strong>{clampedBetPerSpin.toLocaleString()} CXP</strong>{' '}
-                  • Multi: <strong>{effectivePullMulti}×</strong>
-                </span>
-                <span className="bento-modal-trigger">Adjust Bet &amp; Multi</span>
-              </button>
+              {/* SPIN COUNTER BAR BELOW THE PAYOUT DISPLAY BOX */}
+              <div className="slots-cabinet-spin-bar">
+                <div className="row-between">
+                  <div className="slots-spin-count-line">
+                    <span className="spin-bolt-icon" aria-hidden="true">
+                      <CyberIcon name="bolt" size={15} />
+                    </span>
+                    <span className="spin-count-numbers">
+                      <strong>{state.spins.toLocaleString()}</strong> /{' '}
+                      {state.bank_capacity} Spins
+                    </span>
+                  </div>
+                  {isSpinBankOvercharged ? (
+                    <span className="spin-status-tag overcharged">
+                      OVERCHARGED
+                    </span>
+                  ) : isSpinBankFull ? (
+                    <span className="spin-status-tag full">FULL</span>
+                  ) : (
+                    <span className="spin-status-tag regen">
+                      +{state.regen_batch} in{' '}
+                      {formatCountdown(liveCountdownSec)}
+                    </span>
+                  )}
+                </div>
+                <div className="slots-energy-track" aria-hidden="true">
+                  <div
+                    className={`slots-energy-fill ${
+                      isSpinBankOvercharged ? 'is-overcharged' : ''
+                    }`}
+                    style={{ width: `${spinFillPct}%` }}
+                  />
+                </div>
+              </div>
 
-              {/* GIANT 3D SPIN DECK + TURBO & AUTO CONTROLS */}
+              {/* SQUARE TURBO | TALLER BET & SPIN (HOLD FOR AUTO) | SQUARE MULTI-SPIN CYCLER */}
               <div className="slots-controls-deck">
                 <button
                   type="button"
@@ -1572,25 +1614,32 @@ export function SlotsGameView({
                     setTurboMode((v) => !v)
                   }}
                 >
-                  <CyberIcon name="bolt" size={16} />
+                  <CyberIcon name="bolt" size={18} />
                   <span>Turbo</span>
                 </button>
 
                 {state.spins > 0 || isSpinningAny ? (
                   <button
                     type="button"
-                    disabled={!isSpinningAny && !canAffordWager}
+                    disabled={!isSpinningAny && !canAffordWager && !autoSpin}
                     className={`slots-spin-btn ${
                       isSpinningAny ? 'is-slam-mode' : ''
-                    } ${!isSpinningAny && !canAffordWager ? 'is-empty-spins' : ''}`}
-                    onClick={() => void handlePullSpin()}
+                    } ${!isSpinningAny && !canAffordWager ? 'is-empty-spins' : ''} ${
+                      autoSpin ? 'is-auto-active' : ''
+                    }`}
+                    onPointerDown={handleSpinBtnPointerDown}
+                    onPointerUp={handleSpinBtnPointerEnd}
+                    onPointerCancel={handleSpinBtnPointerEnd}
+                    onPointerLeave={handleSpinBtnPointerEnd}
+                    onContextMenu={(e) => e.preventDefault()}
+                    onClick={handleSpinBtnClick}
                   >
                     <span className="slots-spin-gloss" aria-hidden="true" />
                     <span className="slots-spin-main-label">
                       {isSpinningAny
                         ? 'SLAM STOP'
                         : !canAffordWager
-                          ? 'LOWER BET'
+                          ? `NEED ${totalWagerCxp.toLocaleString()}`
                           : effectivePullMulti > 1
                             ? `BET & SPIN ${effectivePullMulti}×`
                             : 'BET & SPIN'}
@@ -1599,10 +1648,13 @@ export function SlotsGameView({
                       {isSpinningAny
                         ? 'Tap to reveal'
                         : !canAffordWager
-                          ? `Need ${totalWagerCxp.toLocaleString()} CXP`
+                          ? `${totalWagerCxp.toLocaleString()} CXP required`
                           : `-${totalWagerCxp.toLocaleString()} CXP & ${effectivePullMulti} ${
                               effectivePullMulti === 1 ? 'Spin' : 'Spins'
                             }`}
+                    </span>
+                    <span className="slots-spin-hold-label">
+                      {autoSpin ? 'AUTO ON • TAP TO STOP' : 'HOLD FOR AUTO'}
                     </span>
                   </button>
                 ) : state.daily_drop_available ? (
@@ -1613,10 +1665,13 @@ export function SlotsGameView({
                     onClick={() => void handleClaimDailyDrop()}
                   >
                     <span className="slots-spin-gloss" aria-hidden="true" />
-                    <span className="slots-spin-main-label">DAILY SPINS</span>
-                    <span className="slots-spin-sub-label">
-                      Claim +8–15 Free Spins Now!
+                    <span className="slots-spin-main-label">
+                      +{dailyDropSpinsCount} FREE SPINS!
                     </span>
+                    <span className="slots-spin-sub-label">
+                      Tap to claim daily spins
+                    </span>
+                    <span className="slots-spin-hold-label">HOLD FOR AUTO</span>
                   </button>
                 ) : (
                   <button
@@ -1633,137 +1688,26 @@ export function SlotsGameView({
                       +{state.regen_batch} Spins in{' '}
                       {formatCountdown(liveCountdownSec)}
                     </span>
+                    <span className="slots-spin-hold-label">HOLD FOR AUTO</span>
                   </button>
                 )}
 
                 <button
                   type="button"
-                  className={`slots-aux-toggle ${autoSpin ? 'is-auto-live' : ''}`}
-                  disabled={state.spins <= 0 && !autoSpin}
-                  onClick={() => {
-                    triggerHaptic('medium')
-                    setAutoSpin((prev) => !prev)
-                  }}
+                  className={`slots-aux-toggle slots-multi-cycle-btn ${
+                    effectivePullMulti > 1 ? 'is-multi-on' : ''
+                  }`}
+                  disabled={isSpinningAny}
+                  aria-label={`Multi-Spin ${effectivePullMulti}x. Tap to cycle multiplier.`}
+                  onClick={handleCycleMultiSpin}
                 >
-                  <CyberIcon name={autoSpin ? 'pause' : 'refresh'} size={15} />
-                  <span>{autoSpin ? 'Stop' : 'Auto'}</span>
+                  <span className="slots-multi-cycle-val">
+                    {effectivePullMulti}×
+                  </span>
+                  <span>Multi</span>
                 </button>
               </div>
             </section>
-
-            {/* RIGHT BENTO COLUMN (DESKTOP): SYMMETRICAL ENERGY/HYPE + WAGER/MULTISPIN COMMAND DECK */}
-            <div className="slots-bento-side">
-              <section className="panel-card cyber-bracket-card slots-energy-card">
-                <div className="row-between">
-                  <div className="slots-spin-count-line">
-                    <span className="spin-bolt-icon" aria-hidden="true">
-                      <CyberIcon name="bolt" size={16} />
-                    </span>
-                    <span className="spin-count-numbers">
-                      <strong>{state.spins.toLocaleString()}</strong> /{' '}
-                      {state.bank_capacity} Spins
-                    </span>
-                    {isSpinBankOvercharged ? (
-                      <span className="spin-status-tag overcharged">
-                        OVERCHARGED
-                      </span>
-                    ) : isSpinBankFull ? (
-                      <span className="spin-status-tag full">FULL</span>
-                    ) : (
-                      <span className="spin-status-tag regen">
-                        +{state.regen_batch} in{' '}
-                        {formatCountdown(liveCountdownSec)}
-                      </span>
-                    )}
-                  </div>
-
-                  {state.daily_drop_available && (
-                    <button
-                      type="button"
-                      className="btn-primary btn-xs piggy-collect-pulse btn-with-icon"
-                      disabled={busyShop}
-                      onClick={() => void handleClaimDailyDrop()}
-                    >
-                      <CyberIcon name="gift" size={13} />
-                      <span>Free Drop!</span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="slots-energy-track" aria-hidden="true">
-                  <div
-                    className={`slots-energy-fill ${
-                      isSpinBankOvercharged ? 'is-overcharged' : ''
-                    }`}
-                    style={{ width: `${spinFillPct}%` }}
-                  />
-                </div>
-
-                <div
-                  className="row-between"
-                  style={{
-                    paddingBlockStart: '0.45rem',
-                    borderBlockStart: '1px solid var(--card-border)',
-                  }}
-                >
-                  <div className="slots-hype-title">
-                    <span className="hype-chest-badge" aria-hidden="true">
-                      <CyberIcon name="gift" size={18} />
-                    </span>
-                    <div>
-                      <div className="hype-name-line">
-                        <strong>{state.hype.chest_name}</strong>
-                        <span className="hype-stage-pill">
-                          Stage {state.hype.stage_number}
-                        </span>
-                      </div>
-                      <div className="hype-reward-sub">
-                        {recentChests.length > 0 ? (
-                          <span className="pos-txt">
-                            Popped +{recentChests[0].cxp.toLocaleString()} CXP &amp; +
-                            {recentChests[0].free_spins} Spins!
-                          </span>
-                        ) : (
-                          <>
-                            Prize:{' '}
-                            <strong>
-                              +{state.hype.reward_cxp.toLocaleString()} CXP
-                            </strong>{' '}
-                            + <strong>+{state.hype.reward_spins} Spins</strong>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="hype-pts-readout">
-                    {state.hype.points} / {state.hype.target}
-                  </div>
-                </div>
-
-                <label htmlFor="slots-hype-progress" className="visually-hidden">
-                  Hype Frenzy Chest progress
-                </label>
-                <progress
-                  id="slots-hype-progress"
-                  className="slots-native-progress hype-progress"
-                  value={state.hype.points}
-                  max={state.hype.target}
-                />
-              </section>
-
-              <section className="panel-card cyber-bracket-card slots-bento-wager-card">
-                <div className="row-between">
-                  <h3 className="sub-heading icon-inline-row">
-                    <CyberIcon name="cxp-coin" size={17} />
-                    <span>Wager &amp; Multi-Spin</span>
-                  </h3>
-                  <span className="pill-badge">
-                    Total: {totalWagerCxp.toLocaleString()} CXP
-                  </span>
-                </div>
-                {renderWagerAndMultiControls('desktop')}
-              </section>
-            </div>
           </div>
         )}
       </div>
@@ -1878,7 +1822,7 @@ export function SlotsGameView({
         )}
       </div>
 
-      {/* ================= PAGE 3: DAILY DROP & CABINET SKINS (SYMMETRICAL 2-COLUMN BENTO) ================= */}
+      {/* ================= PAGE 3: CABINET SKINS (STYLE TAB) ================= */}
       <div
         role="tabpanel"
         aria-labelledby="slots-tab-shop"
@@ -1886,106 +1830,71 @@ export function SlotsGameView({
         hidden={activePage !== 'shop'}
       >
         {activePage === 'shop' && (
-          <div className="bento-grid-asymmetric bento-fill mobile-stack-auto">
-            <section className="panel-card slots-daily-drop-card cyber-bracket-card bento-card">
-              <span className="pill-badge gold-pill-inline">
-                0 CXP &bull; Daily Reset 00:00 UTC
-              </span>
-              <h2 className="section-heading icon-inline-row">
-                <CyberIcon name="gift" size={20} />
-                <span>Daily Lucky Spin Drop</span>
-              </h2>
-              <p className="muted-copy">
-                Claim <strong>+8 to +15 Free Spins</strong> every day &mdash;
-                stacks right on top of your Spin Bank! Passive spins also
-                recharge automatically (+{state.regen_batch} every{' '}
-                {state.regen_interval_min}m).
-              </p>
-              <button
-                type="button"
-                className="btn-primary btn-wide btn-with-icon"
-                style={{ marginBlockStart: 'auto' }}
-                disabled={busyShop || !state.daily_drop_available}
-                onClick={() => void handleClaimDailyDrop()}
-              >
-                <CyberIcon
-                  name={state.daily_drop_available ? 'gift' : 'check'}
-                  size={16}
-                />
-                <span>
-                  {state.daily_drop_available
-                    ? 'Claim Free Daily Spins!'
-                    : 'Claimed Today — Come Back Tomorrow!'}
+          <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
+            <div className="bento-card-header">
+              <div className="row-between">
+                <h2 className="section-heading icon-inline-row">
+                  <CyberIcon name="palette" size={20} />
+                  <span>Arcade Cabinet Skins</span>
+                </h2>
+                <span className="pill-badge">
+                  {state.unlocked_skins.length}/{catalog.skins.length} Owned
                 </span>
-              </button>
-            </section>
-
-            <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
-              <div className="bento-card-header">
-                <div className="row-between">
-                  <h2 className="section-heading icon-inline-row">
-                    <CyberIcon name="palette" size={20} />
-                    <span>Arcade Cabinet Skins</span>
-                  </h2>
-                  <span className="pill-badge">
-                    {state.unlocked_skins.length}/{catalog.skins.length} Owned
-                  </span>
-                </div>
               </div>
-              <div className="bento-scroll-body">
-                <div className="cosmetic-grid">
-                  {catalog.skins.map((sk) => {
-                    const owned = state.unlocked_skins.includes(sk.key)
-                    const equipped = state.equipped_skin === sk.key
-                    const canAfford = state.cxp >= sk.cost
-                    return (
-                      <article
-                        key={sk.key}
-                        className={`cosmetic-item-card ${
-                          equipped ? 'is-equipped' : ''
-                        }`}
-                      >
-                        <div className="cosmetic-preview-row">
-                          <span
-                            className="mini-button-swatch"
-                            style={{
-                              background: sk.frame_grad,
-                              boxShadow: `0 0 12px ${sk.glow_color}`,
-                            }}
-                            aria-hidden="true"
-                          />
-                          <div className="cosmetic-meta">
-                            <strong>{sk.name}</strong>
-                            <span className="tiny-hint">{sk.tagline}</span>
-                          </div>
+            </div>
+            <div className="bento-scroll-body">
+              <div className="cosmetic-grid">
+                {catalog.skins.map((sk) => {
+                  const owned = state.unlocked_skins.includes(sk.key)
+                  const equipped = state.equipped_skin === sk.key
+                  const canAfford = state.cxp >= sk.cost
+                  return (
+                    <article
+                      key={sk.key}
+                      className={`cosmetic-item-card ${
+                        equipped ? 'is-equipped' : ''
+                      }`}
+                    >
+                      <div className="cosmetic-preview-row">
+                        <span
+                          className="mini-button-swatch"
+                          style={{
+                            background: sk.frame_grad,
+                            boxShadow: `0 0 12px ${sk.glow_color}`,
+                          }}
+                          aria-hidden="true"
+                        />
+                        <div className="cosmetic-meta">
+                          <strong>{sk.name}</strong>
+                          <span className="tiny-hint">{sk.tagline}</span>
                         </div>
-                        <button
-                          type="button"
-                          className={
-                            equipped
-                              ? 'btn-secondary btn-compact'
-                              : 'btn-primary btn-compact'
-                          }
-                          disabled={
-                            busyShop || equipped || (!owned && !canAfford)
-                          }
-                          onClick={() => void handleEquipSkin(sk.key)}
-                        >
-                          {equipped
-                            ? 'Equipped'
-                            : owned
-                              ? 'Equip'
-                              : canAfford
-                                ? `Unlock (${sk.cost.toLocaleString()} CXP)`
-                                : `Need ${sk.cost.toLocaleString()} CXP`}
-                        </button>
-                      </article>
-                    )
-                  })}
-                </div>
+                      </div>
+                      <button
+                        type="button"
+                        className={
+                          equipped
+                            ? 'btn-secondary btn-compact'
+                            : 'btn-primary btn-compact'
+                        }
+                        disabled={
+                          busyShop || equipped || (!owned && !canAfford)
+                        }
+                        onClick={() => void handleEquipSkin(sk.key)}
+                      >
+                        {equipped
+                          ? 'Equipped'
+                          : owned
+                            ? 'Equip'
+                            : canAfford
+                              ? `Unlock (${sk.cost.toLocaleString()} CXP)`
+                              : `Need ${sk.cost.toLocaleString()} CXP`}
+                      </button>
+                    </article>
+                  )
+                })}
               </div>
-            </section>
-          </div>
+            </div>
+          </section>
         )}
       </div>
 
@@ -2246,14 +2155,11 @@ export function SlotsGameView({
               Symm Slots Paytable
             </h1>
             <p className="tiny-hint">
-              Each spin deducts your chosen{' '}
-              <strong>{clampedBetPerSpin.toLocaleString()} CXP/spin</strong>{' '}
-              wager (<strong>{totalWagerCxp.toLocaleString()} CXP</strong> total at{' '}
+              Every spin wagers a fixed{' '}
+              <strong>{lockedBetPerSpin.toLocaleString()} CXP/spin</strong> (
+              <strong>{totalWagerCxp.toLocaleString()} CXP</strong> total at{' '}
               <strong>{effectivePullMulti}× Multi-Spin</strong>) and scales all 5
-              paylines &amp; Piggy Vault Raids with your Reel Juice boost. Spending
-              more spins per turn (<strong>2×–25×</strong>) also boosts your
-              payline alignment &amp; jackpot odds (up to <strong>+26%</strong> at
-              25×):
+              paylines &amp; Piggy Vault Raids with your Reel Juice boost:
             </p>
 
             <div className="paytable-symbol-list">
@@ -2311,29 +2217,6 @@ export function SlotsGameView({
           </div>
         )}
       </dialog>
-
-      {/* ================= MODAL: MOBILE WAGER & MULTI-SPIN ADJUSTER ================= */}
-      <CyberDialog
-        open={wagerModalOpen}
-        onClose={() => setWagerModalOpen(false)}
-        badge={
-          <span className="pill-badge">
-            Total Wager: {totalWagerCxp.toLocaleString()} CXP
-          </span>
-        }
-        title="Bet & Multi-Spin"
-        footer={
-          <button
-            type="button"
-            className="btn-primary btn-wide"
-            onClick={() => setWagerModalOpen(false)}
-          >
-            Lock Wager ({totalWagerCxp.toLocaleString()} CXP)
-          </button>
-        }
-      >
-        {renderWagerAndMultiControls('modal')}
-      </CyberDialog>
 
       {/* ================= MODAL: SLOT BONUS MILESTONES ================= */}
       <CyberDialog

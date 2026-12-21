@@ -2,8 +2,8 @@
 FastAPI Backend for Symm Slots (`/api/slots/*`) in the symm.city Telegram Mini App.
 
 Game & Economy Design:
-  - Players choose a CXP wager per spin (10–2,500 CXP) and Multi-Spin gear (1x–10x), deducting
-    the wager from CXP and consuming spins from their passive Spin Bank.
+  - Fixed 250 CXP wager per spin with Multi-Spin gears (1x–10x), deducting 250 CXP × Multi
+    from CXP and consuming spins from the player's passive Spin Bank.
   - Passive Spin Generator drops batches of spins on a timer up to Spin Bank capacity
     (starting at +5 Spins every 20m / 30 max bank, upgradable to +12 Spins every 12m / 175 bank).
   - Bet-scaled RTP is calibrated strictly below 100% (~90.5% at Lv.0 -> ~97.2% at Lv.5 MAX),
@@ -36,11 +36,12 @@ logger = logging.getLogger(__name__)
 
 slots_router = APIRouter(prefix="/api/slots", tags=["symm_slots"])
 
-BASE_SPIN_STAKE = 100
-DEFAULT_BET_PER_SPIN = 100
-MIN_BET_PER_SPIN = 10
-MAX_BET_PER_SPIN = 2500
-BET_OPTIONS = [10, 25, 50, 100, 250, 500, 1000, 2500]
+LOCKED_BET_PER_SPIN = 250
+BASE_SPIN_STAKE = LOCKED_BET_PER_SPIN
+DEFAULT_BET_PER_SPIN = LOCKED_BET_PER_SPIN
+MIN_BET_PER_SPIN = LOCKED_BET_PER_SPIN
+MAX_BET_PER_SPIN = LOCKED_BET_PER_SPIN
+BET_OPTIONS = [LOCKED_BET_PER_SPIN]
 MULTI_SPIN_OPTIONS = [1, 2, 3, 5, 10]
 
 # Multi-spin scales wager & rewards linearly without extra odds boosts.
@@ -386,7 +387,7 @@ MILESTONES: list[dict[str, Any]] = [
 
 class SlotSpinRequest(BaseModel):
     multiplier: int = Field(default=1, ge=1, le=10)
-    bet_per_spin: int = Field(default=DEFAULT_BET_PER_SPIN, ge=MIN_BET_PER_SPIN, le=MAX_BET_PER_SPIN)
+    bet_per_spin: int = Field(default=LOCKED_BET_PER_SPIN)
 
 
 class VaultRaidPickRequest(BaseModel):
@@ -816,6 +817,20 @@ async def _fetch_slots_leaderboard(conn, limit: int = 30) -> list[dict[str, Any]
     return out
 
 
+def _get_daily_drop_spins(user_id: int, day_utc: Any) -> int:
+    """Deterministic daily free spin roll (+8, +10, +12, or +15) per user & UTC date so UI displays exact `+XX FREE SPINS!` beforehand."""
+    rng = random.Random(f"symm_slots_daily_drop:{int(user_id)}:{day_utc.isoformat()}")
+    return rng.choices([8, 10, 12, 15], weights=[25, 40, 25, 10], k=1)[0]
+
+
+def _seconds_until_next_utc_midnight(now_utc: datetime) -> int:
+    tomorrow_utc = now_utc.date() + timedelta(days=1)
+    next_midnight = datetime(
+        tomorrow_utc.year, tomorrow_utc.month, tomorrow_utc.day, tzinfo=timezone.utc
+    )
+    return max(1, int((next_midnight - now_utc).total_seconds()))
+
+
 def _serialize_slots_state(
     u_row: dict[str, Any],
     s_row: dict[str, Any],
@@ -823,12 +838,15 @@ def _serialize_slots_state(
 ) -> dict[str, Any]:
     snap = _compute_regen_snapshot(s_row, now_utc)
     cxp_val = int(u_row.get("cxp") or 0)
+    uid_int = int(u_row["user_id"])
     today_utc = now_utc.date()
     daily_claimed = s_row.get("daily_drop_date") == today_utc
+    daily_spins_amt = _get_daily_drop_spins(uid_int, today_utc)
+    daily_reset_sec = _seconds_until_next_utc_midnight(now_utc) if daily_claimed else 0
     pending_raid = _parse_pending_raid(s_row.get("pending_raid"))
 
     return {
-        "user_id": int(u_row["user_id"]),
+        "user_id": uid_int,
         "cxp": cxp_val,
         "level": calculate_level(max(0, cxp_val)),
         "spins": snap["spins"],
@@ -837,11 +855,11 @@ def _serialize_slots_state(
         "regen_interval_min": snap["regen_interval_min"],
         "regen_interval_sec": snap["regen_interval_sec"],
         "next_drop_sec": snap["next_drop_sec"],
-        "base_spin_cxp": int(s_row.get("last_bet_cxp") or DEFAULT_BET_PER_SPIN),
-        "last_bet_cxp": int(s_row.get("last_bet_cxp") or DEFAULT_BET_PER_SPIN),
+        "base_spin_cxp": LOCKED_BET_PER_SPIN,
+        "last_bet_cxp": LOCKED_BET_PER_SPIN,
         "biggest_bet_cxp": int(s_row.get("biggest_bet_cxp") or 0),
         "max_multi_used": int(s_row.get("max_multi_used") or 1),
-        "effective_spin_cxp": int(round(int(s_row.get("last_bet_cxp") or DEFAULT_BET_PER_SPIN) * snap["juice_mult"])),
+        "effective_spin_cxp": int(round(LOCKED_BET_PER_SPIN * snap["juice_mult"])),
         "juice_mult": snap["juice_mult"],
         "raid_mult": snap["raid_mult"],
         "regen_level": snap["regen_level"],
@@ -852,6 +870,8 @@ def _serialize_slots_state(
         "hype": _build_hype_info(s_row, snap["raid_mult"]),
         "pending_raid": _sanitize_pending_raid_for_client(pending_raid),
         "daily_drop_available": not daily_claimed,
+        "daily_drop_spins": daily_spins_amt,
+        "daily_drop_reset_sec": daily_reset_sec,
         "equipped_skin": s_row["equipped_skin"],
         "unlocked_skins": list(s_row.get("unlocked_skins") or ["vegas_gold"]),
         "claimed_milestones": list(s_row.get("claimed_milestones") or []),
@@ -1138,12 +1158,7 @@ async def post_slots_spin(
             detail=f"Invalid multi-spin multiplier (choose from {MULTI_SPIN_OPTIONS}).",
         )
 
-    bet_per_spin = int(payload.bet_per_spin)
-    if bet_per_spin < MIN_BET_PER_SPIN or bet_per_spin > MAX_BET_PER_SPIN:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Bet per spin must be between {MIN_BET_PER_SPIN:,} and {MAX_BET_PER_SPIN:,} CXP.",
-        )
+    bet_per_spin = LOCKED_BET_PER_SPIN
     total_bet_cxp = bet_per_spin * mult
 
     uid, disp, uname = _extract_auth_identity(auth_user)
@@ -1657,7 +1672,7 @@ async def claim_daily_spin_drop(auth_user: dict = Depends(get_authenticated_user
                     detail="You already claimed today's Daily Spin Drop! Come back after 00:00 UTC.",
                 )
 
-            bonus_spins = random.choices([8, 10, 12, 15], weights=[25, 40, 25, 10], k=1)[0]
+            bonus_spins = _get_daily_drop_spins(uid, today_utc)
             new_spins = int(snap["spins"]) + bonus_spins
             new_anchor = (
                 now_utc if new_spins >= snap["bank_capacity"] else snap["last_regen_at"]

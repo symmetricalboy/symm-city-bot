@@ -274,10 +274,9 @@ async def gamble_cmd(update: Update, context: CallbackContext):
     text = (
         "🎰 <b>Symm Slots — High-Stakes Arcade Slot Machine</b>\n"
         f"{bank_line}\n"
-        "• <b>Custom CXP Wagers:</b> Choose your own <b>Bet Per Spin</b> (from <code>10</code> up to <code>100,000 CXP</code>) — each pull deducts your wager &amp; consumes spin(s)!\n"
-        "• <b>Multi-Spin Gears:</b> Rip <code>1×</code> to <code>25×</code> pulls with custom neon icons, synth audio &amp; <b>22× 777 Jackpots</b>\n"
-        "• <b>Bonus Features:</b> Hit ⚡ <b>Spin Capsules</b> for Free Spins, 🐷 <b>Piggy Vaults</b> for bet-scaled 3-Hammer Vault Raids, &amp; fill the <b>Hype Frenzy Bar</b>\n"
-        "• <b>Upgrades &amp; Refills:</b> Level up your Spin Generator, Spin Bank, Reel Juice, Luck &amp; grab Thirsty Spin Packs!"
+        "• <b>250 CXP Fixed Wagers:</b> Every spin wagers <b>250 CXP</b> alongside spin consumption — cycle <code>1×</code> to <code>10×</code> Multi-Spin gears or hold SPIN for Auto Mode!\n"
+        "• <b>Jackpots &amp; Bonus Features:</b> Hit <b>16× 777 Jackpots</b>, ⚡ <b>Spin Capsules</b> for Free Spins, 🐷 <b>Piggy Vaults</b> for 3-Hammer Vault Raids, &amp; fill the <b>Hype Crate Bar</b>\n"
+        "• <b>Upgrades &amp; Daily Spins:</b> Level up your Spin Generator, Spin Bank, Reel Juice, Luck &amp; claim daily Free Spins right on the cabinet!"
     )
 
     if update.effective_chat.type == "private":

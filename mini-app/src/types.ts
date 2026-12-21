@@ -910,6 +910,8 @@ export interface SlotPlayerState {
   hype: SlotHypeState
   pending_raid: SlotPendingRaidView | null
   daily_drop_available: boolean
+  daily_drop_spins?: number
+  daily_drop_reset_sec?: number
   equipped_skin: string
   unlocked_skins: string[]
   claimed_milestones: string[]

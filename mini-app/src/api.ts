@@ -460,7 +460,7 @@ export const clickerApi = {
 export const slotsApi = {
   state: () => requestJson<SlotBootstrapPayload>('/api/slots/state'),
 
-  spin: (multiplier: number, betPerSpin: number) =>
+  spin: (multiplier: number, betPerSpin = 250) =>
     requestJson<{
       ok: boolean
       spin: SlotSpinOutcome
