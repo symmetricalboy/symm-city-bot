@@ -4,59 +4,59 @@ interface DistrictStructureArtProps {
   type: string
   accent: string
   level?: number
-  boost?: number
   hp?: number
+  powered?: boolean
   size?: number
 }
 
 /**
- * 16 Complex Animated Geometric SVG Structures for Districts.
- * Each structure has unique multi-layered sacred/architectural geometry,
- * counter-rotating/pulsing/floating layers, level-scaled outer halos,
- * Overclock (`boost > 0`) harmonic rings, and Raid Damage (`hp < 100`) warning arcs.
+ * 32 Complex Animated Geometric SVG Structures for Districts v2 (Metropolis Edition).
+ * Covers all 8 SimCity urban zones + two 2x2 Centerpiece Wonders (`harmonic_cathedral` & `orbital_skyhook`).
  */
 export function DistrictStructureArt({
   type,
   accent,
   level = 1,
-  boost = 0,
   hp = 100,
+  powered = true,
   size,
 }: DistrictStructureArtProps) {
   const uid = useId().replace(/:/g, '')
   const gradId = `dsg-${uid}`
   const isDamaged = hp < 100
-  const highTier = level >= 5
-  const apexTier = level >= 9
+  const highTier = level >= 3
+  const apexTier = level >= 5
 
   const style: React.CSSProperties = {
-    filter: `drop-shadow(0 0 ${Math.min(11, 3 + level * 0.7 + boost * 2)}px ${accent})`,
+    filter: powered
+      ? `drop-shadow(0 0 ${Math.min(11, 3 + level * 1.1)}px ${accent})`
+      : 'grayscale(0.55) opacity(0.58)',
     ...(size ? { width: size, height: size } : {}),
   }
 
   return (
     <svg
       viewBox="0 0 64 64"
-      className={`build-tile-svg dist-struct-svg ${isDamaged ? 'is-damaged-svg' : ''}`}
+      className={`build-tile-svg dist-struct-svg ${isDamaged ? 'is-damaged-svg' : ''} ${!powered ? 'is-unpowered-svg' : ''}`}
       style={style}
       aria-hidden="true"
     >
       <defs>
         <radialGradient id={gradId} cx="50%" cy="50%" r="55%">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.9" />
-          <stop offset="45%" stopColor={accent} stopOpacity="0.55" />
-          <stop offset="100%" stopColor={accent} stopOpacity="0.05" />
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.92" />
+          <stop offset="48%" stopColor={accent} stopOpacity="0.58" />
+          <stop offset="100%" stopColor={accent} stopOpacity="0.06" />
         </radialGradient>
       </defs>
 
-      {/* Level 5+ & Level 9+ Evolved Architectural Framing */}
+      {/* Level 3+ & Level 5 Max Evolved Architectural Framing */}
       {highTier && (
         <polygon
           points="32,3 57,17.5 57,46.5 32,61 7,46.5 7,17.5"
           fill="none"
           stroke={accent}
-          strokeWidth="0.9"
-          strokeOpacity="0.34"
+          strokeWidth="0.95"
+          strokeOpacity="0.38"
           strokeDasharray="3 3"
           className="dist-anim-spin-slow"
         />
@@ -67,23 +67,10 @@ export function DistrictStructureArt({
           cy="32"
           r="29"
           fill="none"
-          stroke="#ffffff"
-          strokeWidth="0.8"
-          strokeOpacity="0.4"
-        />
-      )}
-
-      {/* Govern Overclock Harmonic Aura (Boost 1..3) */}
-      {boost > 0 && (
-        <circle
-          cx="32"
-          cy="32"
-          r="27"
-          fill="none"
           stroke="#fde047"
-          strokeWidth={0.9 + boost * 0.35}
-          strokeDasharray="5 3"
-          strokeOpacity="0.8"
+          strokeWidth="0.95"
+          strokeOpacity="0.55"
+          strokeDasharray="6 3"
           className="dist-anim-spin-ccw"
         />
       )}
@@ -97,7 +84,7 @@ export function DistrictStructureArt({
             d="M10 16 L17 22 L13 27 M54 44 L47 40 L50 35"
             fill="none"
             stroke="#fb7185"
-            strokeWidth="2"
+            strokeWidth="2.1"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -109,7 +96,187 @@ export function DistrictStructureArt({
 
 function renderGeometricStructure(type: string, accent: string, gradId: string) {
   switch (type) {
-    /* 1. SOLAR PRISM ARRAY — Nested counter-rotating heliostat diamonds & 8 sun-vectors */
+    /* ==================== 1. HOUSING / RESIDENTIAL (4) ==================== */
+    case 'capsule_pods':
+      return (
+        <>
+          <polygon
+            points="32,9 43,15.5 43,28.5 32,35 21,28.5 21,15.5"
+            fill={accent}
+            fillOpacity="0.22"
+            stroke={accent}
+            strokeWidth="1.8"
+          />
+          <polygon
+            points="21,29 32,35.5 32,48.5 21,55 10,48.5 10,35.5"
+            fill={accent}
+            fillOpacity="0.18"
+            stroke={accent}
+            strokeWidth="1.8"
+          />
+          <polygon
+            points="43,29 54,35.5 54,48.5 43,55 32,48.5 32,35.5"
+            fill={accent}
+            fillOpacity="0.18"
+            stroke={accent}
+            strokeWidth="1.8"
+          />
+          <circle cx="32" cy="22" r="4.2" fill={`url(#${gradId})`} stroke="#ffffff" strokeWidth="1.2" className="dist-anim-pulse" />
+          <circle cx="21" cy="42" r="3.6" fill="#ffffff" fillOpacity="0.88" />
+          <circle cx="43" cy="42" r="3.6" fill="#ffffff" fillOpacity="0.88" className="dist-anim-pulse" />
+        </>
+      )
+
+    case 'hab_tower':
+      return (
+        <>
+          <polygon
+            points="24,10 40,10 44,22 49,22 49,54 15,54 15,22 20,22"
+            fill={accent}
+            fillOpacity="0.18"
+            stroke={accent}
+            strokeWidth="1.9"
+            strokeLinejoin="round"
+          />
+          <line x1="32" y1="4" x2="32" y2="10" stroke="#ffffff" strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="32" cy="4" r="2" fill="#ffffff" className="dist-anim-pulse" />
+          <rect x="27" y="14" width="10" height="3.5" rx="1" fill="#ffffff" className="dist-anim-pulse" />
+          <rect x="21" y="25" width="8" height="4" rx="1" fill={accent} />
+          <rect x="35" y="25" width="8" height="4" rx="1" fill="#ffffff" fillOpacity="0.85" />
+          <rect x="21" y="34" width="8" height="4" rx="1" fill="#ffffff" fillOpacity="0.85" className="dist-anim-pulse" />
+          <rect x="35" y="34" width="8" height="4" rx="1" fill={accent} />
+          <rect x="21" y="43" width="22" height="4.5" rx="1" fill={`url(#${gradId})`} stroke={accent} strokeWidth="1.1" />
+        </>
+      )
+
+    case 'sky_villa':
+      return (
+        <>
+          <g className="dist-anim-spin-slow">
+            <circle cx="32" cy="32" r="23" fill="none" stroke={accent} strokeOpacity="0.4" strokeWidth="1.2" strokeDasharray="4 4" />
+          </g>
+          <line x1="32" y1="12" x2="32" y2="55" stroke={accent} strokeWidth="2.2" />
+          <g className="dist-anim-float">
+            <polygon points="32,9 48,17 32,25 16,17" fill={`url(#${gradId})`} stroke="#ffffff" strokeWidth="1.5" />
+            <polygon points="32,23 52,32 32,41 12,32" fill={accent} fillOpacity="0.24" stroke={accent} strokeWidth="1.8" />
+            <polygon points="32,38 46,45 32,52 18,45" fill={accent} fillOpacity="0.3" stroke="#ffffff" strokeOpacity="0.8" strokeWidth="1.4" />
+          </g>
+          <circle cx="32" cy="17" r="2.8" fill="#ffffff" className="dist-anim-pulse" />
+        </>
+      )
+
+    case 'arcology_spire':
+      return (
+        <>
+          <polygon
+            points="32,5 43,24 52,55 12,55 21,24"
+            fill={accent}
+            fillOpacity="0.2"
+            stroke={accent}
+            strokeWidth="1.9"
+            strokeLinejoin="round"
+          />
+          <polygon
+            points="32,12 40,55 24,55"
+            fill={`url(#${gradId})`}
+            stroke="#ffffff"
+            strokeOpacity="0.75"
+            strokeWidth="1.3"
+          />
+          <g className="dist-anim-spin-cw">
+            <ellipse cx="32" cy="29" rx="18" ry="5.5" fill="none" stroke="#ffffff" strokeWidth="1.5" />
+          </g>
+          <line x1="20" y1="41" x2="44" y2="41" stroke="#ffffff" strokeWidth="1.8" className="dist-anim-pulse" />
+          <line x1="17" y1="48" x2="47" y2="48" stroke={accent} strokeWidth="1.8" />
+          <circle cx="32" cy="9" r="2.5" fill="#ffffff" className="dist-anim-pulse" />
+        </>
+      )
+
+    /* ==================== 2. FOOD & PARKS (4) ==================== */
+    case 'hydro_farm':
+      return (
+        <>
+          <polygon
+            points="32,7 54,28 48,54 16,54 10,28"
+            fill={accent}
+            fillOpacity="0.16"
+            stroke={accent}
+            strokeWidth="1.85"
+            strokeLinejoin="round"
+          />
+          <line x1="32" y1="14" x2="32" y2="50" stroke="#ffffff" strokeWidth="1.8" strokeLinecap="round" />
+          <g className="dist-anim-float">
+            <path d="M32 25C24 25 19 20 19 15c6 0 13 4 13 10Z" fill={`url(#${gradId})`} stroke="#ffffff" strokeWidth="1.2" />
+            <path d="M32 25c8 0 13-5 13-10-6 0-13 4-13 10Z" fill={`url(#${gradId})`} stroke="#ffffff" strokeWidth="1.2" />
+            <path d="M32 39c-9 0-15-5-15-11 7 0 15 4 15 11Z" fill={accent} fillOpacity="0.45" stroke={accent} strokeWidth="1.4" />
+            <path d="M32 39c9 0 15-5 15-11-7 0-15 4-15 11Z" fill={accent} fillOpacity="0.45" stroke={accent} strokeWidth="1.4" />
+          </g>
+          <line x1="20" y1="48" x2="44" y2="48" stroke={accent} strokeWidth="2" strokeLinecap="round" />
+        </>
+      )
+
+    case 'holo_park':
+      return (
+        <>
+          <g className="dist-anim-spin-slow">
+            <circle cx="32" cy="32" r="23" fill="none" stroke={accent} strokeWidth="1.4" strokeDasharray="5 3" />
+            <polygon
+              points="32,10 47,17 54,32 47,47 32,54 17,47 10,32 17,17"
+              fill={accent}
+              fillOpacity="0.14"
+              stroke={accent}
+              strokeWidth="1.6"
+            />
+          </g>
+          <g className="dist-anim-spin-ccw">
+            <polygon points="32,15 45,32 32,49 19,32" fill="none" stroke="#ffffff" strokeOpacity="0.75" strokeWidth="1.4" />
+            <polygon points="15,32 32,19 49,32 32,45" fill="none" stroke={accent} strokeWidth="1.4" />
+          </g>
+          <circle cx="32" cy="32" r="6.5" fill={`url(#${gradId})`} stroke="#ffffff" strokeWidth="1.4" className="dist-anim-pulse" />
+        </>
+      )
+
+    case 'algae_vat':
+      return (
+        <>
+          <rect x="11" y="15" width="11" height="36" rx="5.5" fill={accent} fillOpacity="0.2" stroke={accent} strokeWidth="1.8" />
+          <rect x="26.5" y="10" width="11" height="44" rx="5.5" fill={`url(#${gradId})`} stroke="#ffffff" strokeWidth="1.7" />
+          <rect x="42" y="15" width="11" height="36" rx="5.5" fill={accent} fillOpacity="0.2" stroke={accent} strokeWidth="1.8" />
+          <line x1="16.5" y1="24" x2="47.5" y2="24" stroke={accent} strokeWidth="1.5" />
+          <line x1="16.5" y1="42" x2="47.5" y2="42" stroke={accent} strokeWidth="1.5" />
+          <g className="dist-anim-float">
+            <circle cx="16.5" cy="33" r="2.4" fill="#ffffff" />
+            <circle cx="32" cy="27" r="3" fill="#ffffff" className="dist-anim-pulse" />
+            <circle cx="47.5" cy="35" r="2.4" fill="#ffffff" />
+          </g>
+        </>
+      )
+
+    case 'eden_dome':
+      return (
+        <>
+          <path
+            d="M9 46 A23 23 0 0 1 55 46 Z"
+            fill={`url(#${gradId})`}
+            stroke={accent}
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M32 23 V46 M18 30 L32 46 L46 30 M13 39 H51"
+            stroke="#ffffff"
+            strokeOpacity="0.65"
+            strokeWidth="1.25"
+          />
+          <rect x="7" y="46" width="50" height="7" rx="3" fill={accent} fillOpacity="0.28" stroke={accent} strokeWidth="1.7" />
+          <g className="dist-anim-spin-slow">
+            <circle cx="32" cy="34" r="25" fill="none" stroke={accent} strokeOpacity="0.45" strokeWidth="1.2" strokeDasharray="4 4" />
+          </g>
+          <circle cx="32" cy="22" r="3" fill="#ffffff" className="dist-anim-pulse" />
+        </>
+      )
+
+    /* ==================== 3. POWER & UTILITIES (4) ==================== */
     case 'solar_array':
       return (
         <>
@@ -147,7 +314,21 @@ function renderGeometricStructure(type: string, accent: string, gradId: string) 
         </>
       )
 
-    /* 2. TOKAMAK FUSION CORE — 3-axis gyroscope rings + magnetic containment hex */
+    case 'wind_spire':
+      return (
+        <>
+          <line x1="32" y1="24" x2="32" y2="55" stroke={accent} strokeWidth="2.6" strokeLinecap="round" />
+          <polygon points="22,55 42,55 37,49 27,49" fill={accent} fillOpacity="0.35" stroke={accent} strokeWidth="1.6" />
+          <g style={{ transformOrigin: '32px 25px' }} className="dist-anim-spin-cw">
+            <polygon points="32,25 29,7 35,9" fill="#ffffff" stroke={accent} strokeWidth="1.2" />
+            <polygon points="32,25 49,33 44,38" fill="#ffffff" stroke={accent} strokeWidth="1.2" />
+            <polygon points="32,25 15,33 20,38" fill="#ffffff" stroke={accent} strokeWidth="1.2" />
+            <circle cx="32" cy="25" r="9.5" fill="none" stroke={accent} strokeOpacity="0.55" strokeWidth="1.2" strokeDasharray="4 3" />
+          </g>
+          <circle cx="32" cy="25" r="3.6" fill={`url(#${gradId})`} stroke="#ffffff" strokeWidth="1.4" />
+        </>
+      )
+
     case 'fusion_core':
       return (
         <>
@@ -180,7 +361,6 @@ function renderGeometricStructure(type: string, accent: string, gradId: string) 
         </>
       )
 
-    /* 3. ZERO-POINT CONDENSER — Crystalline spire + 3 levitating phase halos + apex hexagram */
     case 'zero_point_spire':
       return (
         <>
@@ -203,7 +383,197 @@ function renderGeometricStructure(type: string, accent: string, gradId: string) 
         </>
       )
 
-    /* 4. ALLOY SMELTER — Octagonal crucible + dual counter-rotating forge gears + molten core */
+    /* ==================== 4. TRANSIT & CIVIC SERVICES (4) ==================== */
+    case 'transit_hub':
+      return (
+        <>
+          <rect x="6" y="28" width="52" height="8" rx="3" fill={accent} fillOpacity="0.2" stroke={accent} strokeWidth="1.6" />
+          <rect x="28" y="6" width="8" height="52" rx="3" fill={accent} fillOpacity="0.2" stroke={accent} strokeWidth="1.6" />
+          <polygon
+            points="32,16 48,32 32,48 16,32"
+            fill={`url(#${gradId})`}
+            stroke="#ffffff"
+            strokeWidth="1.8"
+          />
+          <g className="dist-anim-spin-cw">
+            <circle cx="32" cy="32" r="9" fill="none" stroke="#ffffff" strokeWidth="1.5" strokeDasharray="4 3" />
+          </g>
+          <circle cx="13" cy="32" r="2.3" fill="#ffffff" className="dist-anim-pulse" />
+          <circle cx="51" cy="32" r="2.3" fill="#ffffff" className="dist-anim-pulse" />
+          <circle cx="32" cy="32" r="3.4" fill="#ffffff" />
+        </>
+      )
+
+    case 'med_clinic':
+      return (
+        <>
+          <polygon
+            points="21,9 43,9 55,21 55,43 43,55 21,55 9,43 9,21"
+            fill={accent}
+            fillOpacity="0.16"
+            stroke={accent}
+            strokeWidth="1.9"
+          />
+          <g className="dist-anim-spin-slow">
+            <circle cx="32" cy="32" r="18" fill="none" stroke="#ffffff" strokeOpacity="0.65" strokeWidth="1.3" strokeDasharray="5 3" />
+          </g>
+          <path
+            d="M28 19 H36 V28 H45 V36 H36 V45 H28 V36 H19 V28 H28 Z"
+            fill={`url(#${gradId})`}
+            stroke="#ffffff"
+            strokeWidth="1.7"
+            strokeLinejoin="round"
+            className="dist-anim-pulse"
+          />
+        </>
+      )
+
+    case 'holo_theater':
+      return (
+        <>
+          <path
+            d="M10 47 C15 35, 49 35, 54 47 L49 54 H15 Z"
+            fill={accent}
+            fillOpacity="0.25"
+            stroke={accent}
+            strokeWidth="1.85"
+            strokeLinejoin="round"
+          />
+          <path d="M16 41 C22 33, 42 33, 48 41" fill="none" stroke="#ffffff" strokeOpacity="0.7" strokeWidth="1.4" />
+          <g className="dist-anim-float">
+            <polygon
+              points="32,8 36.5,18.5 47,23 36.5,27.5 32,38 27.5,27.5 17,23 27.5,18.5"
+              fill={`url(#${gradId})`}
+              stroke="#ffffff"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+          </g>
+          <circle cx="32" cy="23" r="3" fill="#ffffff" className="dist-anim-pulse" />
+        </>
+      )
+
+    case 'civic_precinct':
+      return (
+        <>
+          <path
+            d="M32 7 L51 15 V32 C51 44 43 52 32 57 C21 52 13 44 13 32 V15 Z"
+            fill={accent}
+            fillOpacity="0.2"
+            stroke={accent}
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          <g className="dist-anim-spin-cw">
+            <circle cx="32" cy="31" r="12" fill="none" stroke="#ffffff" strokeOpacity="0.75" strokeWidth="1.4" strokeDasharray="6 4" />
+          </g>
+          <polygon
+            points="32,19 35.5,27.5 44,28.5 37.5,34 39.5,42.5 32,38 24.5,42.5 26.5,34 20,28.5 28.5,27.5"
+            fill={`url(#${gradId})`}
+            stroke="#ffffff"
+            strokeWidth="1.3"
+          />
+        </>
+      )
+
+    /* ==================== 5. COMMERCIAL ZONE (4) ==================== */
+    case 'cyber_bazaar':
+      return (
+        <>
+          <polygon
+            points="10,28 32,17 54,28 48,33 16,33"
+            fill={accent}
+            fillOpacity="0.26"
+            stroke={accent}
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+          />
+          <rect x="15" y="33" width="34" height="19" rx="2" fill={accent} fillOpacity="0.14" stroke={accent} strokeWidth="1.8" />
+          <line x1="26" y1="33" x2="26" y2="52" stroke={accent} strokeWidth="1.5" />
+          <line x1="38" y1="33" x2="38" y2="52" stroke={accent} strokeWidth="1.5" />
+          <g className="dist-anim-float">
+            <polygon
+              points="32,6 39,13 32,20 25,13"
+              fill={`url(#${gradId})`}
+              stroke="#ffffff"
+              strokeWidth="1.5"
+            />
+          </g>
+          <circle cx="32" cy="42.5" r="3.5" fill="#ffffff" className="dist-anim-pulse" />
+        </>
+      )
+
+    case 'neon_mall':
+      return (
+        <>
+          <polygon
+            points="16,18 48,18 54,53 10,53"
+            fill={accent}
+            fillOpacity="0.18"
+            stroke={accent}
+            strokeWidth="1.9"
+            strokeLinejoin="round"
+          />
+          <polygon
+            points="32,18 46,35 32,53 18,35"
+            fill={`url(#${gradId})`}
+            stroke="#ffffff"
+            strokeWidth="1.5"
+          />
+          <line x1="13" y1="35" x2="51" y2="35" stroke={accent} strokeWidth="1.5" />
+          <g className="dist-anim-spin-slow">
+            <rect x="27" y="7" width="10" height="10" transform="rotate(45 32 12)" fill="#ffffff" fillOpacity="0.88" stroke={accent} strokeWidth="1.3" />
+          </g>
+        </>
+      )
+
+    case 'trade_port':
+      return (
+        <>
+          <polygon
+            points="10,40 54,40 48,53 16,53"
+            fill={accent}
+            fillOpacity="0.26"
+            stroke={accent}
+            strokeWidth="1.9"
+            strokeLinejoin="round"
+          />
+          <path d="M18 40 V14 H44 L38 22 H18" fill="none" stroke="#ffffff" strokeWidth="2" strokeLinejoin="round" />
+          <line x1="36" y1="22" x2="36" y2="31" stroke={accent} strokeWidth="1.6" />
+          <g className="dist-anim-float">
+            <rect x="28" y="29" width="16" height="8" rx="1.5" fill={`url(#${gradId})`} stroke="#ffffff" strokeWidth="1.5" />
+          </g>
+          <circle cx="24" cy="46.5" r="2.2" fill="#ffffff" className="dist-anim-pulse" />
+          <circle cx="40" cy="46.5" r="2.2" fill="#ffffff" className="dist-anim-pulse" />
+        </>
+      )
+
+    case 'central_bank':
+      return (
+        <>
+          <polygon
+            points="32,8 53,20 53,48 32,56 11,48 11,20"
+            fill={accent}
+            fillOpacity="0.2"
+            stroke={accent}
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          <line x1="17" y1="24" x2="17" y2="46" stroke="#ffffff" strokeOpacity="0.65" strokeWidth="2" />
+          <line x1="47" y1="24" x2="47" y2="46" stroke="#ffffff" strokeOpacity="0.65" strokeWidth="2" />
+          <g className="dist-anim-spin-slow">
+            <polygon
+              points="32,18 44,25 44,39 32,46 20,39 20,25"
+              fill={`url(#${gradId})`}
+              stroke="#ffffff"
+              strokeWidth="1.7"
+            />
+          </g>
+          <polygon points="32,25 38,32 32,39 26,32" fill="#ffffff" className="dist-anim-pulse" />
+        </>
+      )
+
+    /* ==================== 6. INDUSTRY & FUEL (4) ==================== */
     case 'alloy_foundry':
       return (
         <>
@@ -233,7 +603,7 @@ function renderGeometricStructure(type: string, accent: string, gradId: string) 
         </>
       )
 
-    /* 5. PLASMA REFINERY — Triple hexagonal distillation cells + spinning rotor + rising core */
+    case 'fuel_refinery':
     case 'plasma_refinery':
       return (
         <>
@@ -250,7 +620,6 @@ function renderGeometricStructure(type: string, accent: string, gradId: string) 
         </>
       )
 
-    /* 6. NANO-FABRICATOR — Isometric Metatron hexagon cube + sweeping laser fabrication beam */
     case 'nano_fab':
       return (
         <>
@@ -288,113 +657,29 @@ function renderGeometricStructure(type: string, accent: string, gradId: string) 
         </>
       )
 
-    /* 7. ORBITAL SKYHOOK — Dual tether spire + diamond base + ascending orbital climber + top ring */
-    case 'orbital_lift':
+    case 'orbital_foundry':
       return (
         <>
+          <rect x="14" y="10" width="10" height="22" rx="2" fill={accent} fillOpacity="0.25" stroke={accent} strokeWidth="1.7" />
+          <rect x="40" y="10" width="10" height="22" rx="2" fill={accent} fillOpacity="0.25" stroke={accent} strokeWidth="1.7" />
           <polygon
-            points="32,36 52,47 32,58 12,47"
+            points="9,28 55,28 50,54 14,54"
             fill={accent}
-            fillOpacity="0.24"
+            fillOpacity="0.22"
             stroke={accent}
-            strokeWidth="1.8"
-          />
-          <ellipse cx="32" cy="10" rx="13" ry="4" fill="none" stroke={accent} strokeWidth="1.7" className="dist-anim-pulse" />
-          <line x1="29" y1="10" x2="29" y2="50" stroke={accent} strokeWidth="1.7" />
-          <line x1="35" y1="10" x2="35" y2="50" stroke={accent} strokeWidth="1.7" />
-          <g className="dist-anim-float">
-            <polygon
-              points="23,24 32,19 41,24 32,29"
-              fill="#ffffff"
-              stroke={accent}
-              strokeWidth="1.4"
-            />
-          </g>
-          <circle cx="32" cy="10" r="2.6" fill="#ffffff" />
-        </>
-      )
-
-    /* 8. NEON HAB-TOWER — Stepped geometric arcology pyramid-spire + glowing window matrix */
-    case 'hab_tower':
-      return (
-        <>
-          <polygon
-            points="24,10 40,10 44,22 49,22 49,54 15,54 15,22 20,22"
-            fill={accent}
-            fillOpacity="0.18"
-            stroke={accent}
-            strokeWidth="1.9"
+            strokeWidth="2"
             strokeLinejoin="round"
           />
-          <line x1="32" y1="4" x2="32" y2="10" stroke="#ffffff" strokeWidth="1.8" strokeLinecap="round" />
-          <circle cx="32" cy="4" r="2" fill="#ffffff" className="dist-anim-pulse" />
-          {/* Geometric window matrix */}
-          <rect x="27" y="14" width="10" height="3.5" rx="1" fill="#ffffff" className="dist-anim-pulse" />
-          <rect x="21" y="25" width="8" height="4" rx="1" fill={accent} />
-          <rect x="35" y="25" width="8" height="4" rx="1" fill="#ffffff" fillOpacity="0.85" />
-          <rect x="21" y="34" width="8" height="4" rx="1" fill="#ffffff" fillOpacity="0.85" className="dist-anim-pulse" />
-          <rect x="35" y="34" width="8" height="4" rx="1" fill={accent} />
-          <rect x="21" y="43" width="22" height="4.5" rx="1" fill={`url(#${gradId})`} stroke={accent} strokeWidth="1.1" />
+          <g className="dist-anim-spin-cw">
+            <circle cx="32" cy="40" r="10" fill={`url(#${gradId})`} stroke="#ffffff" strokeWidth="1.6" strokeDasharray="5 3" />
+          </g>
+          <circle cx="19" cy="10" r="2.6" fill="#ffffff" className="dist-anim-pulse" />
+          <circle cx="45" cy="10" r="2.6" fill="#ffffff" className="dist-anim-pulse" />
+          <circle cx="32" cy="40" r="4" fill="#ffffff" />
         </>
       )
 
-    /* 9. CYBER BAZAAR — Hexagonal tiered market pavilion + floating rotating holographic gem */
-    case 'cyber_bazaar':
-      return (
-        <>
-          <polygon
-            points="10,28 32,17 54,28 48,33 16,33"
-            fill={accent}
-            fillOpacity="0.26"
-            stroke={accent}
-            strokeWidth="1.8"
-            strokeLinejoin="round"
-          />
-          <rect x="15" y="33" width="34" height="19" rx="2" fill={accent} fillOpacity="0.14" stroke={accent} strokeWidth="1.8" />
-          <line x1="26" y1="33" x2="26" y2="52" stroke={accent} strokeWidth="1.5" />
-          <line x1="38" y1="33" x2="38" y2="52" stroke={accent} strokeWidth="1.5" />
-          <g className="dist-anim-float">
-            <polygon
-              points="32,6 39,13 32,20 25,13"
-              fill={`url(#${gradId})`}
-              stroke="#ffffff"
-              strokeWidth="1.5"
-            />
-          </g>
-          <circle cx="32" cy="42.5" r="3.5" fill="#ffffff" className="dist-anim-pulse" />
-        </>
-      )
-
-    /* 10. SYMMETRY OBELISK — 4-quadrant sacred octagram star + dual mirror axes */
-    case 'symmetry_monument':
-      return (
-        <>
-          <line x1="32" y1="4" x2="32" y2="60" stroke={accent} strokeOpacity="0.6" strokeWidth="1.2" />
-          <line x1="4" y1="32" x2="60" y2="32" stroke={accent} strokeOpacity="0.6" strokeWidth="1.2" />
-          <g className="dist-anim-spin-slow">
-            <rect x="15" y="15" width="34" height="34" fill={accent} fillOpacity="0.13" stroke={accent} strokeWidth="1.7" />
-          </g>
-          <g className="dist-anim-spin-ccw">
-            <polygon
-              points="32,8 56,32 32,56 8,32"
-              fill={accent}
-              fillOpacity="0.16"
-              stroke="#ffffff"
-              strokeOpacity="0.8"
-              strokeWidth="1.5"
-            />
-          </g>
-          <polygon
-            points="32,19 45,32 32,45 19,32"
-            fill={`url(#${gradId})`}
-            stroke={accent}
-            strokeWidth="1.8"
-          />
-          <circle cx="32" cy="32" r="4" fill="#ffffff" className="dist-anim-pulse" />
-        </>
-      )
-
-    /* 11. RESEARCH LAB — Geodesic dome + 3 intersecting atomic orbital ellipses */
+    /* ==================== 7. SCIENCE & R&D (2) ==================== */
     case 'research_nexus':
       return (
         <>
@@ -414,7 +699,6 @@ function renderGeometricStructure(type: string, accent: string, gradId: string) 
         </>
       )
 
-    /* 12. AI DATA MONOLITH — Tapered hexagonal monolith + 4 pulsing neural data strata + top halo */
     case 'data_spire':
       return (
         <>
@@ -437,38 +721,37 @@ function renderGeometricStructure(type: string, accent: string, gradId: string) 
         </>
       )
 
-    /* 13. HARMONIC CITADEL — 8D E8 sacred mandala + dual counter-rotating star polygons + tesseract */
-    case 'quantum_archive':
+    /* ==================== 8. DEFENSE & 2x2 WONDERS (6) ==================== */
+    case 'blast_wall':
       return (
         <>
-          <g className="dist-anim-spin-slow">
-            <polygon
-              points="32,6 45,9.5 54.5,19 58,32 54.5,45 45,54.5 32,58 19,54.5 9.5,45 6,32 9.5,19 19,9.5"
-              fill={accent}
-              fillOpacity="0.14"
-              stroke={accent}
-              strokeWidth="1.7"
-            />
-          </g>
-          <g className="dist-anim-spin-ccw">
-            <polygon points="32,11 50,42 14,42" fill="none" stroke="#ffffff" strokeOpacity="0.75" strokeWidth="1.4" />
-            <polygon points="32,53 50,22 14,22" fill="none" stroke={accent} strokeWidth="1.5" />
-          </g>
           <rect
-            x="23"
-            y="23"
-            width="18"
-            height="18"
-            transform="rotate(45 32 32)"
-            fill={`url(#${gradId})`}
-            stroke="#ffffff"
-            strokeWidth="1.6"
+            x="9"
+            y="14"
+            width="46"
+            height="36"
+            rx="5"
+            fill={accent}
+            fillOpacity="0.24"
+            stroke={accent}
+            strokeWidth="2.2"
           />
-          <circle cx="32" cy="32" r="4.5" fill="#ffffff" className="dist-anim-pulse" />
+          <path
+            d="M15 32 L23 22 L32 32 L41 22 L49 32 M15 41 L23 31 L32 41 L41 31 L49 41"
+            fill="none"
+            stroke="#ffffff"
+            strokeOpacity="0.82"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <circle cx="15" cy="19" r="1.8" fill="#ffffff" />
+          <circle cx="49" cy="19" r="1.8" fill="#ffffff" />
+          <circle cx="15" cy="45" r="1.8" fill="#ffffff" />
+          <circle cx="49" cy="45" r="1.8" fill="#ffffff" />
         </>
       )
 
-    /* 14. AEGIS PLASMA TURRET — Armored hex bastion + rotating twin-cannon turret & radar sweep */
     case 'aegis_turret':
       return (
         <>
@@ -482,41 +765,91 @@ function renderGeometricStructure(type: string, accent: string, gradId: string) 
           />
           <circle cx="32" cy="32" r="12" fill="none" stroke={accent} strokeWidth="1.5" />
           <g className="dist-anim-spin-slow">
-            <line x1="29" y1="13" x2="29" y2="27" stroke="#ffffff" strokeWidth="2.4" strokeLinecap="round" />
-            <line x1="35" y1="13" x2="35" y2="27" stroke="#ffffff" strokeWidth="2.4" strokeLinecap="round" />
+            <line x1="29" y1="12" x2="29" y2="27" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" />
+            <line x1="35" y1="12" x2="35" y2="27" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" />
             <circle cx="32" cy="32" r="6.5" fill={`url(#${gradId})`} stroke="#ffffff" strokeWidth="1.5" />
           </g>
           <circle cx="32" cy="32" r="2.8" fill="#ffffff" className="dist-anim-pulse" />
         </>
       )
 
-    /* 15. DRONE HANGAR — Octagonal launch bay + chevron blast doors + hovering delta formation */
-    case 'drone_hangar':
+    case 'emp_flak':
       return (
         <>
-          <polygon
-            points="20,9 44,9 55,20 55,44 44,55 20,55 9,44 9,20"
-            fill={accent}
-            fillOpacity="0.16"
-            stroke={accent}
-            strokeWidth="1.9"
-          />
-          <path d="M15 24H49M15 40H49" stroke={accent} strokeOpacity="0.5" strokeWidth="1.3" />
-          <g className="dist-anim-float">
-            <polygon
-              points="32,16 44,38 32,32 20,38"
-              fill={`url(#${gradId})`}
-              stroke="#ffffff"
-              strokeWidth="1.7"
-              strokeLinejoin="round"
-            />
-            <polygon points="19,43 24,50 19,48 14,50" fill={accent} />
-            <polygon points="45,43 50,50 45,48 40,50" fill={accent} />
+          <g className="dist-anim-spin-ccw">
+            <circle cx="32" cy="24" r="19" fill="none" stroke={accent} strokeOpacity="0.55" strokeWidth="1.4" strokeDasharray="3 4" />
           </g>
+          <polygon points="22,54 42,54 36,24 28,24" fill={accent} fillOpacity="0.24" stroke={accent} strokeWidth="1.8" />
+          <ellipse cx="32" cy="39" rx="12" ry="3.5" fill="none" stroke="#ffffff" strokeWidth="1.5" />
+          <ellipse cx="32" cy="30" rx="15" ry="4.2" fill="none" stroke={accent} strokeWidth="1.6" />
+          <circle cx="32" cy="18" r="6.5" fill={`url(#${gradId})`} stroke="#ffffff" strokeWidth="1.7" className="dist-anim-pulse" />
+          <path d="M18 14 L24 18 L20 22 M46 14 L40 18 L44 22" fill="none" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" />
         </>
       )
 
-    /* 16. SHIELD & REPAIR DOME — Honeycomb geodesic barrier + rotating nano-cross emitter */
+    case 'harmonic_cathedral':
+      return (
+        <>
+          <g className="dist-anim-spin-slow">
+            <polygon
+              points="32,4 46,7.8 56.2,18 60,32 56.2,46 46,56.2 32,60 18,56.2 7.8,46 4,32 7.8,18 18,7.8"
+              fill={accent}
+              fillOpacity="0.16"
+              stroke={accent}
+              strokeWidth="1.8"
+            />
+          </g>
+          <circle cx="14" cy="14" r="3" fill="#ffffff" fillOpacity="0.85" />
+          <circle cx="50" cy="14" r="3" fill="#ffffff" fillOpacity="0.85" />
+          <circle cx="14" cy="50" r="3" fill="#ffffff" fillOpacity="0.85" />
+          <circle cx="50" cy="50" r="3" fill="#ffffff" fillOpacity="0.85" />
+          <g className="dist-anim-spin-ccw">
+            <polygon points="32,9 52,43 12,43" fill="none" stroke="#ffffff" strokeOpacity="0.85" strokeWidth="1.6" />
+            <polygon points="32,55 52,21 12,21" fill="none" stroke={accent} strokeWidth="1.7" />
+          </g>
+          <rect
+            x="22"
+            y="22"
+            width="20"
+            height="20"
+            transform="rotate(45 32 32)"
+            fill={`url(#${gradId})`}
+            stroke="#ffffff"
+            strokeWidth="1.8"
+          />
+          <circle cx="32" cy="32" r="5.2" fill="#ffffff" className="dist-anim-pulse" />
+        </>
+      )
+
+    case 'orbital_skyhook':
+    case 'orbital_lift':
+      return (
+        <>
+          <polygon
+            points="32,34 56,46 32,59 8,46"
+            fill={accent}
+            fillOpacity="0.24"
+            stroke={accent}
+            strokeWidth="2"
+          />
+          <g className="dist-anim-spin-cw">
+            <circle cx="32" cy="12" r="9.5" fill="none" stroke="#ffffff" strokeOpacity="0.75" strokeWidth="1.4" strokeDasharray="5 3" />
+          </g>
+          <ellipse cx="32" cy="12" rx="16" ry="4.8" fill="none" stroke={accent} strokeWidth="1.8" className="dist-anim-pulse" />
+          <line x1="28.5" y1="12" x2="28.5" y2="50" stroke="#ffffff" strokeWidth="1.8" />
+          <line x1="35.5" y1="12" x2="35.5" y2="50" stroke="#ffffff" strokeWidth="1.8" />
+          <g className="dist-anim-float">
+            <polygon
+              points="20,26 32,20 44,26 32,32"
+              fill={`url(#${gradId})`}
+              stroke="#ffffff"
+              strokeWidth="1.6"
+            />
+          </g>
+          <circle cx="32" cy="12" r="3.4" fill="#ffffff" />
+        </>
+      )
+
     case 'repair_bay':
     default:
       return (
@@ -526,26 +859,26 @@ function renderGeometricStructure(type: string, accent: string, gradId: string) 
             cy="32"
             r="23"
             fill={accent}
-            fillOpacity="0.15"
+            fillOpacity="0.16"
             stroke={accent}
             strokeWidth="2"
           />
           <g className="dist-anim-spin-slow">
             <polygon
-              points="32,11 50,21.5 50,42.5 32,53 14,42.5 14,21.5"
+              points="32,10 51,21 51,43 32,54 13,43 13,21"
               fill="none"
               stroke="#ffffff"
-              strokeOpacity="0.65"
-              strokeWidth="1.3"
+              strokeOpacity="0.72"
+              strokeWidth="1.4"
               strokeDasharray="5 3"
             />
           </g>
-          <circle cx="32" cy="32" r="12" fill={`url(#${gradId})`} className="dist-anim-pulse" />
           <path
-            d="M32 24v16M24 32h16"
+            d="M32 18 L43 23 V32 C43 39 38.5 44 32 47 C25.5 44 21 39 21 32 V23 Z"
+            fill={`url(#${gradId})`}
             stroke="#ffffff"
-            strokeWidth="3"
-            strokeLinecap="round"
+            strokeWidth="1.7"
+            className="dist-anim-pulse"
           />
         </>
       )

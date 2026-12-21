@@ -1800,93 +1800,153 @@ export interface AppBackgroundDef {
   accent: string
 }
 
+export type BuildCategoryKey =
+  | 'residential'
+  | 'food'
+  | 'power'
+  | 'civic'
+  | 'commercial'
+  | 'industry'
+  | 'science'
+  | 'defense'
+
+export type BuildBudgetDeptKey =
+  | 'utilities'
+  | 'welfare'
+  | 'research'
+  | 'defense'
+
+export type BuildAttackEdge = 'north' | 'south' | 'west' | 'east'
+
 export interface BuildBuildingDef {
   key: string
   name: string
-  category: 'power' | 'industry' | 'civic' | 'science' | 'rts'
+  category: BuildCategoryKey
+  size: 1 | 2
   starter: boolean
   research_tier: number
   research_data_cost: number
-  research_alloy_cost: number
   requires_research: string | null
-  base_cxp_cost: number
-  base_alloy_cost: number
-  energy_delta: number
+  alloy_cost: number
+  power_delta: number
+  food_delta: number
+  base_pop: number
+  max_citizen_tier: number
+  cxp_per_hr: number
   alloy_per_hr: number
   data_per_hr: number
-  plasma_per_hr: number
-  cxp_per_hr: number
-  pop_delta: number
-  defense: number
-  drone_cap: number
-  symmetry_boost: number
-  repair_discount?: number
-  damage_shield?: number
-  synergy_with: string[]
+  fuel_per_hr: number
+  pollution: number
+  clean_air_radius: number
+  provides_transit: boolean
+  provides_service: boolean
+  provides_culture: boolean
+  vault_bonus: number
+  max_hp: number
+  turret_dps: number
+  turret_range: number
+  turret_slow: number
+  shield_dome: boolean
   accent: string
+  rule_tag: string
   tagline: string
 }
 
-export interface BuildGovernProjectDef {
+export interface BuildMetropolisDistrictMeta {
+  slot: number
+  row: number
+  col: number
   key: string
   name: string
-  max_level: number
-  base_alloy_cost: number
-  base_data_cost: number
-  base_plasma_cost: number
+  terrain: string
+  starter: boolean
+  unlock_alloy_cost: number
+  min_pop_to_unlock: number
+  bonuses: Record<string, number>
+  trait_label: string
   accent: string
-  effect_label: string
-  tagline: string
-  current_level: number
-  next_alloy_cost: number
-  next_data_cost: number
-  next_plasma_cost: number
+  is_perimeter: boolean
 }
 
-export interface BuildRaidDoctrineDef {
-  key: 'siphon' | 'emp_blitz' | 'siege_breaker'
+export interface BuildDistrictCharterDef {
+  key: string
   name: string
-  plasma_per_drone: number
-  base_plasma: number
+  effect_label: string
+  accent: string
+}
+
+export interface BuildOrdinanceDef {
+  key: string
+  name: string
+  effect_label: string
+  tagline: string
+  mods: Record<string, number | boolean>
+  accent: string
+}
+
+export interface BuildBudgetDeptDef {
+  key: BuildBudgetDeptKey
+  name: string
+  per_chip_label: string
+  accent: string
+}
+
+export interface BuildCityCondition {
+  key: string
+  name: string
+  desc: string
+  mods: Record<string, number>
+  tip: string
+  accent: string
+  remaining_seconds: number
+}
+
+export interface BuildPetitionChoice {
+  id: string
+  label: string
+  summary: string
+  reward: Record<string, number | string>
+}
+
+export interface BuildPetitionItem {
+  instance_id: string
+  key: string
+  title: string
+  prompt: string
+  accent: string
+  choices: BuildPetitionChoice[]
+}
+
+export interface BuildRndGrantDef {
+  key: string
+  name: string
   data_cost: number
-  atk_mult: number
-  emp_mult: number
-  cxp_loot_mult: number
-  alloy_loot_mult: number
-  data_loot_mult: number
-  casualty_mult: number
-  structure_damage_mult: number
-  accent: string
-  tagline: string
-  launch_plasma_cost: number
-  launch_data_cost: number
-}
-
-export interface BuildDroneUnitDef {
-  key: 'scout' | 'emp' | 'siege'
-  name: string
-  cxp_cost: number
-  alloy_cost: number
-  plasma_cost: number
-  attack: number
-  emp_power: number
-  siege_damage?: number
-  loot_bonus: number
-  accent: string
-  tagline: string
-}
-
-export interface BuildTechUpgradeDef {
-  key: string
-  name: string
-  max_level: number
-  base_cxp_cost: number
-  base_alloy_cost: number
   effect_label: string
   accent: string
-  current_level: number
-  next_cxp_cost: number
-  next_alloy_cost: number
+}
+
+export interface BuildRaidSquadDef {
+  key: string
+  name: string
+  fuel_cost: number
+  hp: number
+  speed: number
+  bldg_damage: number
+  emp_radius: number
+  splash?: boolean
+  loot_mult: number
+  icon: string
+  accent: string
+  role: string
+  tagline: string
+}
+
+export interface BuildRaidOrbitalDef {
+  key: string
+  name: string
+  fuel_cost: number
+  accent: string
+  tagline: string
 }
 
 export interface BuildBiomeDef {
@@ -1914,21 +1974,44 @@ export interface BuildTile {
   r: number
   c: number
   type: string
+  size: number
   level: number
   hp: number
-  boost: number
+  max_hp_value: number
+  powered: boolean
+  citizen_tier: number
+  population: number
+  is_polluted: boolean
+  has_transit: boolean
+  has_service: boolean
+  has_culture: boolean
   is_symmetric: boolean
   is_quad_symmetric: boolean
-  sym_axes: number
-  synergy_hits: number
   cxp_per_hr: number
   alloy_per_hr: number
   data_per_hr: number
-  plasma_per_hr: number
-  defense: number
+  fuel_per_hr: number
+  turret_dps: number
   repair_cost_alloy: number
-  next_boost_data_cost: number
-  next_boost_plasma_cost: number
+  upgrade_cost_alloy: number
+}
+
+export interface BuildDistrictState extends BuildMetropolisDistrictMeta {
+  unlocked: boolean
+  charter: string
+  tiles: BuildTile[]
+  building_count: number
+  damaged_count: number
+  repair_alloy_cost: number
+  symmetry_pct: number
+  quad_symmetry_pct: number
+  population: number
+  cxp_per_hr: number
+  alloy_per_hr: number
+  data_per_hr: number
+  fuel_per_hr: number
+  defense_rating: number
+  turret_mult: number
 }
 
 export interface BuildCityState {
@@ -1936,15 +2019,14 @@ export interface BuildCityState {
   city_name: string
   alloy: number
   data_pts: number
-  plasma: number
+  fuel: number
   vault_cxp: number
   equipped_biome: string
   unlocked_biomes: string[]
   equipped_core: string
   unlocked_cores: string[]
   unlocked_blueprints: string[]
-  projects: Record<string, number>
-  surge_seconds_remaining: number
+  petitions: BuildPetitionItem[]
   shield_seconds_remaining: number
   raid_cooldown_seconds: number
   raid_wins: number
@@ -1952,40 +2034,43 @@ export interface BuildCityState {
   defenses_won: number
   total_cxp_harvested: number
   total_cxp_looted: number
-  upgrades: Record<string, number>
-  tiles: BuildTile[]
-  symmetry_pairs: number[][][]
-  symmetry_pct: number
-  quad_symmetry_pct: number
-  symmetry_bonus_pct: number
-  quad_symmetry_bonus_pct: number
-  energy_prod: number
-  energy_used: number
-  energy_net: number
-  efficiency_pct: number
+  districts: BuildDistrictState[]
+  unlocked_districts_count: number
+  capitol_bastion_active: boolean
+  intact_perimeter_count: number
+  ordinance: string
+  budget: Record<BuildBudgetDeptKey, number>
+  budget_total_chips: number
+  budget_used_chips: number
+  condition: BuildCityCondition
+  active_buffs: Record<string, number>
+  power_supply: number
+  power_demand: number
+  power_net: number
+  power_ratio_pct: number
+  food_supply: number
+  food_demand: number
+  food_net: number
+  food_tax_mult_pct: number
   population: number
   cxp_per_hr: number
   alloy_per_hr: number
   data_per_hr: number
-  plasma_per_hr: number
+  fuel_per_hr: number
   vault_cap_cxp: number
   alloy_cap: number
   data_cap: number
-  plasma_cap: number
-  defense_power: number
-  attack_power: number
-  emp_power: number
-  drones: Record<'scout' | 'emp' | 'siege', number>
-  total_drones: number
-  drone_cap: number
-  prosperity_score: number
-  district_level: number
+  fuel_cap: number
+  symmetry_pct: number
+  quad_symmetry_pct: number
   building_count: number
   damaged_count: number
   total_repair_alloy: number
   repair_discount_pct: number
-  damage_shield_pct: number
-  vault_shield_pct: number
+  defense_power: number
+  prosperity_score: number
+  district_level: number
+  vault_shield_frac: number
 }
 
 export interface BuildRaidTarget {
@@ -1994,14 +2079,13 @@ export interface BuildRaidTarget {
   username?: string | null
   city_name: string
   district_level: number
+  unlocked_districts_count: number
   prosperity_score: number
   defense_power: number
   symmetry_pct: number
-  quad_symmetry_pct?: number
-  damaged_count?: number
   est_vault_cxp: number
   est_alloy: number
-  est_data?: number
+  est_data: number
   equipped_biome: string
   shield_seconds_remaining: number
 }
@@ -2022,10 +2106,45 @@ export interface BuildDamagedStructure {
   hp_lost: number
 }
 
+export interface BuildRaidFrameDrone {
+  id: number
+  key: string
+  icon: string
+  accent: string
+  r: number
+  c: number
+  hp: number
+  max_hp: number
+  alive: boolean
+}
+
+export interface BuildRaidFrameLaser {
+  from_r: number
+  from_c: number
+  to_r: number
+  to_c: number
+  color: string
+}
+
+export interface BuildRaidFrameBurst {
+  r: number
+  c: number
+  kind: string
+  label: string
+}
+
+export interface BuildRaidFrame {
+  tick: number
+  drones: BuildRaidFrameDrone[]
+  lasers: BuildRaidFrameLaser[]
+  bursts: BuildRaidFrameBurst[]
+  shields_up: boolean
+  tile_hps: Record<string, number>
+}
+
 export interface BuildRaidResult {
-  doctrine_key?: string
-  doctrine_name?: string
   attacker_won: boolean
+  attack_edge?: BuildAttackEdge
   attacker_power: number
   defender_power: number
   cxp_looted: number
@@ -2033,34 +2152,28 @@ export interface BuildRaidResult {
   alloy_looted: number
   data_looted?: number
   salvage_alloy: number
-  drones_lost: Record<'scout' | 'emp' | 'siege', number>
+  tiles_breached?: number
+  drones_downed?: number
   damaged_structures?: BuildDamagedStructure[]
+  frames?: BuildRaidFrame[]
   waves: BuildRaidWave[]
 }
 
-export interface BuildRaidLog extends BuildRaidResult {
+export interface BuildRaidLog {
   id: number
   attacker_id: number
   defender_id: number
   attacker_name: string
   defender_name: string
+  attacker_power: number
+  defender_power: number
+  attacker_won: boolean
+  cxp_looted: number
+  victory_bonus_cxp: number
+  alloy_looted: number
+  salvage_alloy: number
+  waves: BuildRaidWave[]
   created_at: string
-}
-
-export interface BuildLeaderboardRow {
-  user_id: number
-  display_name: string
-  username?: string | null
-  city_name: string
-  prosperity_score: number
-  district_level: number
-  symmetry_pct: number
-  raid_wins: number
-  defenses_won: number
-  total_cxp_harvested: number
-  equipped_biome: string
-  equipped_core: string
-  building_count: number
 }
 
 export interface BuildStatePayload {
@@ -2074,21 +2187,20 @@ export interface BuildStatePayload {
     grid_rows: number
     grid_cols: number
     max_building_level: number
-    max_tile_boost_level: number
-    categories: Array<{ key: string; label: string; accent: string }>
+    metropolis_districts: BuildMetropolisDistrictMeta[]
+    district_charters: BuildDistrictCharterDef[]
+    categories: Array<{ key: BuildCategoryKey; label: string; accent: string }>
     buildings: BuildBuildingDef[]
-    govern_projects: BuildGovernProjectDef[]
-    raid_doctrines: BuildRaidDoctrineDef[]
-    drones: BuildDroneUnitDef[]
-    tech_upgrades: BuildTechUpgradeDef[]
+    ordinances: BuildOrdinanceDef[]
+    budget_departments: BuildBudgetDeptDef[]
+    rnd_grants: BuildRndGrantDef[]
+    raid_squads: BuildRaidSquadDef[]
+    raid_orbitals: BuildRaidOrbitalDef[]
     biomes: BuildBiomeDef[]
     core_skins: BuildCoreSkinDef[]
-    peace_shield_cost_cxp: number
-    peace_shield_hours: number
   }
   raid_targets: BuildRaidTarget[]
   raid_logs: BuildRaidLog[]
-  leaderboard: BuildLeaderboardRow[]
 }
 
 export interface DonationHistoryItem {

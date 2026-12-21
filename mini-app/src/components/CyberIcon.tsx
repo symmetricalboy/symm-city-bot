@@ -88,11 +88,17 @@ export type CyberIconName =
   | 'res-data'
   | 'res-plasma'
   | 'res-energy'
+  | 'res-food'
+  | 'res-fuel'
   | 'res-pop'
   | 'stat-symmetry'
   | 'stat-prosperity'
   | 'stat-integrity'
   | 'stat-research'
+  | 'stat-transit'
+  | 'stat-clean-air'
+  | 'stat-culture'
+  | 'map-grid'
   | 'drone-scout'
   | 'drone-emp'
   | 'drone-siege'
@@ -543,6 +549,23 @@ function renderVectorGlyph(
           <polygon points="13,5 7.5,12.5 11.8,12.5 10.8,19 16.5,11.5 12.2,11.5" stroke={c1} strokeWidth="1.65" fill="currentColor" fillOpacity="0.28" strokeLinejoin="round" />
         </>
       )
+    case 'res-food':
+      return (
+        <>
+          <path d="M12 20.5V6.5" stroke={c1} strokeWidth="1.85" strokeLinecap="round" />
+          <path d="M12 15.5C8 15.5 5.5 13 5.5 9.5 9 9.5 12 12 12 15.5Z" stroke={grad} strokeWidth="1.75" fill="currentColor" fillOpacity="0.22" strokeLinejoin="round" />
+          <path d="M12 13.5c4 0 6.5-2.5 6.5-6-3.5 0-6.5 2.5-6.5 6Z" stroke={grad} strokeWidth="1.75" fill="currentColor" fillOpacity="0.22" strokeLinejoin="round" />
+          <polygon points="12,3 14.4,6.2 12,8.4 9.6,6.2" stroke={c1} strokeWidth="1.5" fill="currentColor" fillOpacity="0.28" strokeLinejoin="round" />
+        </>
+      )
+    case 'res-fuel':
+      return (
+        <>
+          <polygon points="8,3.5 16,3.5 20,8.5 20,17.5 16,20.5 8,20.5 4,17.5 4,8.5" stroke={grad} strokeWidth="1.85" fill="currentColor" fillOpacity="0.15" strokeLinejoin="round" />
+          <path d="M9 3.5V2h6v1.5" stroke={c1} strokeWidth="1.6" strokeLinecap="round" />
+          <path d="M12.3 7.5c.4 2.2-1.6 3.3-1.6 5.2a2.1 2.1 0 0 0 4 0.7c.9 1 1.1 2.7.1 4.1a4.2 4.2 0 0 1-6.9-3.1c0-2.4 1.8-4.2 4.4-6.9Z" stroke={c1} strokeWidth="1.55" fill="currentColor" fillOpacity="0.3" strokeLinejoin="round" />
+        </>
+      )
     case 'res-pop':
       return (
         <>
@@ -580,6 +603,36 @@ function renderVectorGlyph(
           <ellipse cx="12" cy="12" rx="9.2" ry="4.2" transform="rotate(30 12 12)" stroke={grad} strokeWidth="1.7" />
           <ellipse cx="12" cy="12" rx="9.2" ry="4.2" transform="rotate(-30 12 12)" stroke={c1} strokeWidth="1.7" />
           <circle cx="12" cy="12" r="2.3" fill={c1} />
+        </>
+      )
+    case 'stat-transit':
+      return (
+        <>
+          <path d="M12 2.5v19M2.5 12h19" stroke={grad} strokeWidth="1.9" strokeLinecap="round" />
+          <polygon points="12,7 17,12 12,17 7,12" stroke={c1} strokeWidth="1.8" fill="currentColor" fillOpacity="0.24" strokeLinejoin="round" />
+          <circle cx="12" cy="12" r="1.8" fill={c1} />
+        </>
+      )
+    case 'stat-clean-air':
+      return (
+        <>
+          <path d="M3.5 9.5h11a2.5 2.5 0 1 0-2.4-3.2M3.5 13.5h14a2.5 2.5 0 1 1-2.4 3.2M5.5 17.5h7" stroke={grad} strokeWidth="1.85" strokeLinecap="round" />
+        </>
+      )
+    case 'stat-culture':
+      return (
+        <>
+          <path d="M4 18.5c2.2-2.2 5-3.3 8-3.3s5.8 1.1 8 3.3" stroke={grad} strokeWidth="1.9" strokeLinecap="round" />
+          <path d="M6.5 20.5h11" stroke={c1} strokeWidth="1.7" strokeLinecap="round" />
+          <path d="M12 3.2l1.8 4.2 4.2 1.8-4.2 1.8L12 15.2l-1.8-4.2-4.2-1.8 4.2-1.8L12 3.2Z" stroke={c1} strokeWidth="1.75" fill="currentColor" fillOpacity="0.24" strokeLinejoin="round" />
+        </>
+      )
+    case 'map-grid':
+      return (
+        <>
+          <rect x="3" y="3" width="18" height="18" rx="3" stroke={grad} strokeWidth="1.85" fill="currentColor" fillOpacity="0.1" />
+          <path d="M9 3v18M15 3v18M3 9h18M3 15h18" stroke={c1} strokeWidth="1.35" strokeOpacity="0.7" />
+          <rect x="9.5" y="9.5" width="5" height="5" rx="0.8" fill={c1} fillOpacity="0.45" stroke={c1} strokeWidth="1.2" />
         </>
       )
     case 'drone-scout':

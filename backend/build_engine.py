@@ -1,731 +1,1449 @@
 """
-Districts (formerly Build) — Simulation Engine for symm.city's RTS, Governance & City-Builder.
+Districts v2 (Metropolis Edition) — SimCity Multi-District & Reverse-TD Simulation Engine.
 
 Handles:
-  - Starter 6×6 district initialization
-  - Building construction, level-up, repair, & per-tile Overclock cost scaling
-  - Civic Governance Project cost scaling & Blueprint Research validation
-  - Adjacency Synergies + Single-Axis & Dual-Axis (4-Way Quad) Symmetry Resonance
-  - Structural Integrity (HP) efficiency & repair calculation
-  - Lazy passive accrual for Alloy, Data, Plasma, & Vault CXP
-  - Strategic 3-Wave RTS Drone Raid simulation with Strike Doctrines, Fuel/Data costs, & Building Damage
+  - 9-District Metropolis initialization (Slot 4 Central Capitol starter layout)
+  - 1x1 & 2x2 structure footprint validation, Alloy-only construction/upgrade/repair costs
+  - SimCity spatial rules per District:
+      • Industrial Pollution vs. Park Clean-Air scrubbing radii
+      • Mag-Lev Row & Column Transit corridors
+      • Civic Service & Culture 3x3 coverage
+      • Anno/SimCity Citizen Evolution (Tier 1 Settlers -> Tier 2 Technicians -> Tier 3 Architects)
+      • Single-Axis & 4-Way Dual-Axis Quad Symmetry
+  - Metropolis-wide Power & Food Supply vs. Demand pooling, Tug-of-War Budget, Ordinances, & City Weather
+  - Mayor's Desk Petition queue generation
+  - Tick-by-tick spatial Reverse Tower-Defense ("Tower Offense") Raid simulation with replay frames
 """
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import math
 import random
 from typing import Any
 
 from build_catalog import (
     BUILDING_BY_KEY,
-    DOCTRINE_BY_KEY,
-    DRONE_BY_KEY,
+    CAPITOL_SLOT,
+    CHARTER_BY_KEY,
+    CITY_CONDITIONS,
+    DISTRICT_SLOT_BY_ID,
     GRID_COLS,
     GRID_ROWS,
+    MAX_ACTIVE_PETITIONS,
     MAX_BUILDING_LEVEL,
-    MAX_TILE_BOOST_LEVEL,
-    PROJECT_BY_KEY,
+    MAYOR_PETITIONS_POOL,
+    METROPOLIS_DISTRICTS,
+    ORBITAL_BY_KEY,
+    ORDINANCE_BY_KEY,
+    PETITION_REFRESH_MINUTES,
+    RAID_SQUAD_BY_KEY,
     STARTER_BUILDING_KEYS,
-    TECH_BY_KEY,
 )
 
 
-def default_starter_grid() -> list[dict[str, Any]]:
+def default_capitol_tiles() -> list[dict[str, Any]]:
     """
-    Start every new Mayor with a balanced symmetrical core flanking the center axis
-    including Power, Commerce, and a Research Lab pair or Solar + Bazaar starter.
+    Symmetrical starter neighborhood in Central Capitol (Slot 4):
+      - Row 1: Two Hydroponic Farms (Food)
+      - Row 2: Two Solar Prism Arrays (Power)
+      - Row 3: Two Neon Hab-Towers flanked by Two Night Bazaars (Housing + Commerce)
+      - Row 5: Two Alloy Smelters on outer corners away from housing (Alloy without polluting Habs!)
     """
     return [
-        {"r": 2, "c": 2, "type": "solar_array", "level": 1, "hp": 100, "boost": 0},
-        {"r": 2, "c": 3, "type": "solar_array", "level": 1, "hp": 100, "boost": 0},
-        {"r": 3, "c": 2, "type": "cyber_bazaar", "level": 1, "hp": 100, "boost": 0},
-        {"r": 3, "c": 3, "type": "cyber_bazaar", "level": 1, "hp": 100, "boost": 0},
+        {"r": 1, "c": 2, "type": "hydro_farm", "level": 1, "hp": 100, "powered": True},
+        {"r": 1, "c": 3, "type": "hydro_farm", "level": 1, "hp": 100, "powered": True},
+        {"r": 2, "c": 2, "type": "solar_array", "level": 1, "hp": 100, "powered": True},
+        {"r": 2, "c": 3, "type": "solar_array", "level": 1, "hp": 100, "powered": True},
+        {"r": 3, "c": 1, "type": "cyber_bazaar", "level": 1, "hp": 100, "powered": True},
+        {"r": 3, "c": 2, "type": "hab_tower", "level": 1, "hp": 100, "powered": True},
+        {"r": 3, "c": 3, "type": "hab_tower", "level": 1, "hp": 100, "powered": True},
+        {"r": 3, "c": 4, "type": "cyber_bazaar", "level": 1, "hp": 100, "powered": True},
+        {"r": 5, "c": 0, "type": "alloy_foundry", "level": 1, "hp": 100, "powered": True},
+        {"r": 5, "c": 5, "type": "alloy_foundry", "level": 1, "hp": 100, "powered": True},
     ]
 
 
-def default_drones() -> dict[str, int]:
-    return {"scout": 2, "emp": 0, "siege": 0}
+def default_metropolis() -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for d in METROPOLIS_DISTRICTS:
+        s = int(d["slot"])
+        is_cap = s == CAPITOL_SLOT
+        out[str(s)] = {
+            "slot": s,
+            "unlocked": is_cap,
+            "charter": "general",
+            "tiles": default_capitol_tiles() if is_cap else [],
+        }
+    return out
 
 
-def default_upgrades() -> dict[str, int]:
-    return {k: 0 for k in TECH_BY_KEY}
+def normalize_metropolis(raw: Any) -> dict[str, dict[str, Any]]:
+    base = default_metropolis()
+    if not isinstance(raw, dict):
+        return base
+    for s_int in range(9):
+        sk = str(s_int)
+        src = raw.get(sk)
+        if not isinstance(src, dict):
+            continue
+        unlocked = True if s_int == CAPITOL_SLOT else bool(src.get("unlocked", False))
+        charter = str(src.get("charter") or "general")
+        if charter not in CHARTER_BY_KEY:
+            charter = "general"
+        raw_tiles = src.get("tiles") if isinstance(src.get("tiles"), list) else []
+        clean_tiles: list[dict[str, Any]] = []
+        occupied: set[tuple[int, int]] = set()
+        for t in raw_tiles:
+            if not isinstance(t, dict):
+                continue
+            btype = str(t.get("type") or "")
+            bdef = BUILDING_BY_KEY.get(btype)
+            if not bdef:
+                continue
+            sz = int(bdef.get("size", 1))
+            r = int(t.get("r", -1))
+            c = int(t.get("c", -1))
+            if r < 0 or c < 0 or r + sz > GRID_ROWS or c + sz > GRID_COLS:
+                continue
+            cells = [(r + dr, c + dc) for dr in range(sz) for dc in range(sz)]
+            if any(cell in occupied for cell in cells):
+                continue
+            for cell in cells:
+                occupied.add(cell)
+            clean_tiles.append(
+                {
+                    "r": r,
+                    "c": c,
+                    "type": btype,
+                    "level": max(1, min(MAX_BUILDING_LEVEL, int(t.get("level", 1)))),
+                    "hp": max(15, min(100, int(t.get("hp", 100)))),
+                    "powered": bool(t.get("powered", True)),
+                }
+            )
+        base[sk] = {
+            "slot": s_int,
+            "unlocked": unlocked,
+            "charter": charter,
+            "tiles": clean_tiles,
+        }
+    return base
 
 
-def default_projects() -> dict[str, int]:
-    return {k: 0 for k in PROJECT_BY_KEY}
+def default_budget() -> dict[str, int]:
+    return {"utilities": 2, "welfare": 2, "research": 1, "defense": 1}
+
+
+def max_budget_chips_for_metropolis(unlocked_districts_count: int) -> int:
+    """Base 6 Budget Chips, +1 chip for every 2 extra Districts unlocked (up to 10)."""
+    extra = max(0, unlocked_districts_count - 1) // 2
+    return min(10, 6 + extra)
+
+
+def normalize_budget(raw: Any, total_chips: int) -> dict[str, int]:
+    keys = ("utilities", "welfare", "research", "defense")
+    if not isinstance(raw, dict):
+        b = default_budget()
+    else:
+        b = {k: max(0, min(5, int(raw.get(k, 0)))) for k in keys}
+    # Clamp if over total_chips
+    while sum(b.values()) > total_chips:
+        tallest = max(keys, key=lambda k: b[k])
+        if b[tallest] <= 0:
+            break
+        b[tallest] -= 1
+    return b
 
 
 def resolve_unlocked_blueprints(
     researched_list: list[str] | None,
-    grid: list[dict[str, Any]] | None = None,
+    metropolis: dict[str, dict[str, Any]] | None = None,
 ) -> list[str]:
-    """
-    Return all unlocked building keys:
-    - All 8 starter blueprints
-    - Explicitly researched blueprints
-    - Any non-starter building already standing on the player's grid (veteran backwards-compat)
-    """
     unlocked = set(STARTER_BUILDING_KEYS)
     for k in researched_list or []:
         if k in BUILDING_BY_KEY:
             unlocked.add(k)
-    for t in grid or []:
-        btype = str(t.get("type", ""))
-        if btype in BUILDING_BY_KEY:
-            unlocked.add(btype)
+    if isinstance(metropolis, dict):
+        for d in metropolis.values():
+            for t in d.get("tiles") or []:
+                bt = str(t.get("type") or "")
+                if bt in BUILDING_BY_KEY:
+                    unlocked.add(bt)
     return sorted(unlocked)
 
 
-def building_upgrade_cost(btype: str, target_level: int) -> tuple[int, int]:
-    """Return (cxp_cost, alloy_cost) to build (level=1) or upgrade to target_level."""
+def building_alloy_cost(btype: str, target_level: int) -> int:
+    """Strict 1-Resource Rule: Structures cost ONLY Alloy to construct or upgrade!"""
     bdef = BUILDING_BY_KEY[btype]
+    base = int(bdef["alloy_cost"])
     if target_level <= 1:
-        return int(bdef["base_cxp_cost"]), int(bdef["base_alloy_cost"])
-    scale = 1.30 ** (target_level - 1)
-    cxp = int(round(bdef["base_cxp_cost"] * scale / 10.0) * 10)
-    alloy = int(round(bdef["base_alloy_cost"] * scale / 5.0) * 5)
-    return max(50, cxp), max(20, alloy)
+        return base
+    scale = 1.45 ** (target_level - 1)
+    return max(20, int(round((base * scale) / 5.0) * 5))
 
 
-def tile_boost_cost(btype: str, next_boost: int) -> tuple[int, int]:
-    """Return (data_cost, plasma_cost) to allocate an Overclock tier (1..3) to a structure."""
-    bdef = BUILDING_BY_KEY[btype]
-    tier_factor = max(1, next_boost)
-    base_weight = max(1.0, (bdef["base_cxp_cost"] / 220.0) ** 0.55)
-    data_cost = int(round((28 * tier_factor * base_weight) / 5.0) * 5)
-    plasma_cost = int(round((24 * tier_factor * base_weight) / 5.0) * 5)
-    return max(20, data_cost), max(15, plasma_cost)
-
-
-def tile_repair_cost(
+def tile_repair_alloy_cost(
     btype: str,
     level: int,
-    current_hp: int,
+    hp_pct: int,
     repair_discount: float = 0.0,
 ) -> int:
-    """Return Alloy cost to restore a damaged tile back to 100% HP."""
-    missing = max(0, 100 - max(0, min(100, int(current_hp))))
+    missing = max(0, 100 - max(0, min(100, int(hp_pct))))
     if missing <= 0:
         return 0
-    _, lvl_alloy = building_upgrade_cost(btype, max(1, level))
-    raw_cost = max(8.0, lvl_alloy * 0.32 * (missing / 100.0))
-    disc = min(0.60, max(0.0, float(repair_discount)))
-    return max(5, int(round(raw_cost * (1.0 - disc))))
+    lvl_cost = building_alloy_cost(btype, max(1, level))
+    raw = max(6.0, lvl_cost * 0.30 * (missing / 100.0))
+    return max(4, int(round(raw * (1.0 - min(0.65, max(0.0, repair_discount))))))
 
 
-def project_allocation_cost(project_key: str, next_level: int) -> dict[str, int]:
-    """Return {'alloy': x, 'data': y, 'plasma': z} to advance a Govern Civic Project."""
-    pdef = PROJECT_BY_KEY[project_key]
-    scale = 1.36 ** max(0, next_level - 1)
-    alloy = int(round(pdef["base_alloy_cost"] * scale / 5.0) * 5) if pdef["base_alloy_cost"] > 0 else 0
-    data = int(round(pdef["base_data_cost"] * scale / 5.0) * 5) if pdef["base_data_cost"] > 0 else 0
-    plasma = int(round(pdef["base_plasma_cost"] * scale / 5.0) * 5) if pdef["base_plasma_cost"] > 0 else 0
-    return {"alloy": alloy, "data": data, "plasma": plasma}
+def get_current_city_condition(now: datetime | None = None) -> dict[str, Any]:
+    """Deterministic 4-hour rotating Metropolis weather/economic condition."""
+    now_dt = now or datetime.now(timezone.utc)
+    epoch_hours = int(now_dt.timestamp() // 3600)
+    cycle_idx = (epoch_hours // 4) % len(CITY_CONDITIONS)
+    cond = CITY_CONDITIONS[cycle_idx]
+    next_boundary_ts = ((epoch_hours // 4) + 1) * 4 * 3600
+    rem_sec = max(60, int(next_boundary_ts - now_dt.timestamp()))
+    return {
+        **cond,
+        "remaining_seconds": rem_sec,
+    }
 
 
-def tech_upgrade_cost(tech_key: str, next_level: int) -> tuple[int, int]:
-    tdef = TECH_BY_KEY[tech_key]
-    scale = 1.42 ** max(0, next_level - 1)
-    cxp = int(round(tdef["base_cxp_cost"] * scale / 10.0) * 10)
-    alloy = int(round(tdef["base_alloy_cost"] * scale / 5.0) * 5)
-    return max(100, cxp), max(40, alloy)
+def refresh_mayor_petitions(
+    existing: Any,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Ensure the Mayor's Desk Inbox generates fresh SimCity petitions over time."""
+    now_dt = now or datetime.now(timezone.utc)
+    now_ts = int(now_dt.timestamp())
+
+    items: list[dict[str, Any]] = []
+    last_gen_ts = 0
+    if isinstance(existing, dict):
+        raw_list = existing.get("items") if isinstance(existing.get("items"), list) else []
+        last_gen_ts = int(existing.get("last_gen_ts") or 0)
+    elif isinstance(existing, list):
+        raw_list = existing
+    else:
+        raw_list = []
+
+    valid_keys = {p["key"] for p in MAYOR_PETITIONS_POOL}
+    for it in raw_list:
+        if isinstance(it, dict) and it.get("key") in valid_keys:
+            items.append(it)
+
+    if last_gen_ts == 0 and not items:
+        # Brand-new Mayor starts with 2 immediate petitions ready on their desk!
+        picks = random.sample(MAYOR_PETITIONS_POOL, 2)
+        for p in picks:
+            items.append({"id": f"{p['key']}_{now_ts}", "key": p["key"], "created_ts": now_ts})
+        last_gen_ts = now_ts
+    else:
+        interval_sec = PETITION_REFRESH_MINUTES * 60
+        if len(items) < MAX_ACTIVE_PETITIONS and (now_ts - last_gen_ts) >= interval_sec:
+            active_keys = {it["key"] for it in items}
+            avail = [p for p in MAYOR_PETITIONS_POOL if p["key"] not in active_keys]
+            if avail:
+                chosen = random.choice(avail)
+                items.append(
+                    {
+                        "id": f"{chosen['key']}_{now_ts}",
+                        "key": chosen["key"],
+                        "created_ts": now_ts,
+                    }
+                )
+            last_gen_ts = now_ts
+
+    return items[:MAX_ACTIVE_PETITIONS]
 
 
-def compute_peace_shield_cost(vault_cap_cxp: int) -> int:
-    """Scale 12h Peace Shield cost dynamically with the district's Vault CXP capacity (400..3,500 CXP)."""
-    return min(3500, 400 + int(round(max(0, int(vault_cap_cxp)) * 0.06 / 10.0) * 10))
+def prune_active_buffs(raw_buffs: Any, now: datetime | None = None) -> dict[str, int]:
+    """Return map of active buff_key -> remaining_seconds."""
+    now_dt = now or datetime.now(timezone.utc)
+    now_ts = int(now_dt.timestamp())
+    out: dict[str, int] = {}
+    if not isinstance(raw_buffs, dict):
+        return out
+    for k, exp_ts in raw_buffs.items():
+        try:
+            rem = int(exp_ts) - now_ts
+            if rem > 0:
+                out[str(k)] = rem
+        except Exception:
+            continue
+    return out
 
 
-def compute_raid_launch_cost(
-    drones: dict[str, int],
-    doctrine_key: str = "siphon",
-) -> dict[str, int]:
-    """Return {'plasma': p, 'data': d} required to launch a raid with the current fleet & doctrine."""
-    doc = DOCTRINE_BY_KEY.get(doctrine_key) or DOCTRINE_BY_KEY["siphon"]
-    total_drones = sum(max(0, int(drones.get(k, 0))) for k in DRONE_BY_KEY)
-    plasma_cost = int(doc["base_plasma"] + doc["plasma_per_drone"] * max(1, total_drones))
-    data_cost = int(doc["data_cost"])
-    return {"plasma": plasma_cost, "data": data_cost}
+def footprint_cells_for_tile(t: dict[str, Any]) -> list[tuple[int, int]]:
+    bdef = BUILDING_BY_KEY.get(str(t.get("type") or ""))
+    sz = int(bdef.get("size", 1)) if bdef else 1
+    r, c = int(t["r"]), int(t["c"])
+    return [(r + dr, c + dc) for dr in range(sz) for dc in range(sz)]
 
 
-def compute_city_metrics(
-    grid: list[dict[str, Any]],
-    upgrades: dict[str, int],
-    drones: dict[str, int],
-    projects: dict[str, int] | None = None,
-    surge_active: bool = False,
+def check_can_place_structure(
+    tiles: list[dict[str, Any]],
+    r: int,
+    c: int,
+    building_key: str,
+    ignore_anchor: tuple[int, int] | None = None,
+) -> tuple[bool, str]:
+    bdef = BUILDING_BY_KEY.get(building_key)
+    if not bdef:
+        return False, "Unknown structure blueprint."
+    sz = int(bdef.get("size", 1))
+    if r < 0 or c < 0 or r + sz > GRID_ROWS or c + sz > GRID_COLS:
+        return False, "2×2 Wonder needs a 2×2 area within the 6×6 grid (rows 1–5, cols 1–5)."
+    occupied: set[tuple[int, int]] = set()
+    for t in tiles:
+        if ignore_anchor and (int(t["r"]), int(t["c"])) == ignore_anchor:
+            continue
+        for cell in footprint_cells_for_tile(t):
+            occupied.add(cell)
+    target_cells = [(r + dr, c + dc) for dr in range(sz) for dc in range(sz)]
+    if any(cell in occupied for cell in target_cells):
+        return False, "One or more tiles in that footprint are already occupied."
+    return True, ""
+
+
+def compute_metropolis_metrics(
+    metropolis: dict[str, dict[str, Any]],
+    ordinance_key: str = "balanced",
+    raw_budget: Any = None,
+    raw_buffs: Any = None,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     """
-    Evaluate all live stats for a 6×6 district:
-    - Energy produced/used & Grid Overclock efficiency
-    - Adjacency synergies (+ orthogonal neighbor matches)
-    - Single-Axis (Vertical OR Horizontal) & Dual-Axis (4-Way Quad) Symmetry Resonance
-    - Structural Integrity (HP) and Per-Tile Overclock (`boost` 0..3)
-    - Passive CXP/hr, Alloy/hr, Data/hr, Plasma/hr, Storage Caps, Defense, Attack, Prosperity
+    Evaluate all 9 Districts + Metropolis-wide SimCity balances:
+      - Pass 1: Local District spatial maps (Clean Air vs Pollution, Transit rows/cols,
+        Service/Culture 3x3, Single-Axis & Dual-Axis Quad Symmetry, Citizen Tier 1->2->3,
+        and raw Power & Food Supply/Demand).
+      - Pass 2: Global Power & Food fulfillment ratios, Budget Chips, Ordinance, City Condition,
+        and active R&D/Mayor buffs -> final hourly CXP, Alloy, Data, Fuel, Caps, & Prosperity.
     """
-    tile_map: dict[tuple[int, int], dict[str, Any]] = {}
-    for item in grid or []:
-        r = int(item.get("r", -1))
-        c = int(item.get("c", -1))
-        btype = str(item.get("type", ""))
-        lvl = max(1, min(MAX_BUILDING_LEVEL, int(item.get("level", 1))))
-        hp = max(10, min(100, int(item.get("hp", 100))))
-        boost = max(0, min(MAX_TILE_BOOST_LEVEL, int(item.get("boost", 0))))
-        if 0 <= r < GRID_ROWS and 0 <= c < GRID_COLS and btype in BUILDING_BY_KEY:
-            tile_map[(r, c)] = {
-                "r": r,
-                "c": c,
-                "type": btype,
-                "level": lvl,
-                "hp": hp,
-                "boost": boost,
-            }
+    now_dt = now or datetime.now(timezone.utc)
+    metro = normalize_metropolis(metropolis)
+    unlocked_slots = [s for s in range(9) if metro[str(s)]["unlocked"]]
+    total_chips = max_budget_chips_for_metropolis(len(unlocked_slots))
+    budget = normalize_budget(raw_budget, total_chips)
+    ord_def = ORDINANCE_BY_KEY.get(ordinance_key) or ORDINANCE_BY_KEY["balanced"]
+    ord_mods = ord_def["mods"]
+    condition = get_current_city_condition(now_dt)
+    cond_mods = condition["mods"]
+    active_buffs = prune_active_buffs(raw_buffs, now_dt)
 
-    up = {k: max(0, int((upgrades or {}).get(k, 0))) for k in TECH_BY_KEY}
-    proj = {k: max(0, int((projects or {}).get(k, 0))) for k in PROJECT_BY_KEY}
+    # Global multipliers from Budget, Ordinance, Condition, & Temporary Buffs
+    overdrive_mult = 1.25 if "overdrive_grid" in active_buffs else 1.0
+    expo_cxp_mult = 1.25 if "expo_boom" in active_buffs else 1.0
+    drill_turret_mult = 1.35 if "turret_drill" in active_buffs else 1.0
 
-    # Global monument boost, repair discount, & raid structural damage shield
-    monument_sym_boost = 0.0
-    repair_discount = 0.0
-    global_damage_shield = 0.04 * up["aegis_grid"] + 0.05 * proj["aegis_mandate"]
-
-    for t in tile_map.values():
-        bdef = BUILDING_BY_KEY[t["type"]]
-        if bdef["symmetry_boost"] > 0:
-            monument_sym_boost += bdef["symmetry_boost"] * (1.0 + 0.22 * (t["level"] - 1))
-        if bdef.get("repair_discount", 0) > 0:
-            repair_discount += float(bdef["repair_discount"])
-        if bdef.get("damage_shield", 0) > 0:
-            global_damage_shield += float(bdef["damage_shield"])
-
-    repair_discount = min(0.60, repair_discount)
-    global_damage_shield = min(0.68, global_damage_shield)
-
-    energy_prod = 12  # Base Nexus Core power
-    energy_used = 0
-    total_pop = 12 + proj["urban_charter"] * 30
-    drone_cap = 8 + up["drone_ai"] * 2
-
-    sym_any_count = 0
-    sym_quad_count = 0
-    total_tiles = len(tile_map)
-    sym_pairs: list[list[list[int]]] = []
-
-    for (r, c), t in tile_map.items():
-        mc = (GRID_COLS - 1) - c
-        mr = (GRID_ROWS - 1) - r
-        mirror_x = tile_map.get((r, mc))
-        mirror_y = tile_map.get((mr, c))
-        mirror_diag = tile_map.get((mr, mc))
-
-        is_sym_x = bool(mirror_x and mirror_x["type"] == t["type"])
-        is_sym_y = bool(mirror_y and mirror_y["type"] == t["type"])
-        is_quad = bool(
-            is_sym_x
-            and is_sym_y
-            and mirror_diag
-            and mirror_diag["type"] == t["type"]
-        )
-
-        axes = 2 if is_quad else (1 if (is_sym_x or is_sym_y) else 0)
-        t["sym_x"] = is_sym_x
-        t["sym_y"] = is_sym_y
-        t["is_quad_symmetric"] = is_quad
-        t["sym_axes"] = axes
-        t["is_symmetric"] = axes > 0
-
-        if axes > 0:
-            sym_any_count += 1
-        if is_quad:
-            sym_quad_count += 1
-        if is_sym_x and c < mc:
-            sym_pairs.append([[r, c], [r, mc]])
-
-    symmetry_pct = int(round((sym_any_count / total_tiles) * 100)) if total_tiles > 0 else 0
-    quad_symmetry_pct = int(round((sym_quad_count / total_tiles) * 100)) if total_tiles > 0 else 0
-
-    # Single-Axis vs Dual-Axis (Quad) Symmetry multipliers
-    capped_monument = min(0.24, monument_sym_boost)
-    sym_single_bonus = (
-        0.15
-        + up["symmetry_amp"] * 0.025
-        + proj["axis_directive"] * 0.03
-        + capped_monument
+    global_power_supply_mult = (
+        (1.0 + 0.08 * budget["utilities"])
+        * float(cond_mods.get("power_mult", 1.0))
     )
-    sym_quad_bonus = (
-        0.42
-        + up["symmetry_amp"] * 0.05
-        + proj["axis_directive"] * 0.06
-        + capped_monument * 1.75
+    global_food_supply_mult = (
+        (1.0 + 0.10 * budget["welfare"])
+        * float(ord_mods.get("food_mult", 1.0))
+    )
+    global_food_demand_mult = float(cond_mods.get("food_demand_mult", 1.0))
+
+    global_cxp_mult = (
+        (1.0 + 0.10 * budget["welfare"])
+        * float(ord_mods.get("cxp_mult", 1.0))
+        * float(cond_mods.get("cxp_mult", 1.0))
+        * overdrive_mult
+        * expo_cxp_mult
+    )
+    global_alloy_mult = (
+        (1.0 + 0.12 * budget["utilities"])
+        * float(ord_mods.get("alloy_mult", 1.0))
+        * float(cond_mods.get("alloy_mult", 1.0))
+        * overdrive_mult
+    )
+    global_fuel_mult = (
+        (1.0 + 0.12 * budget["utilities"])
+        * float(ord_mods.get("fuel_mult", 1.0))
+        * float(cond_mods.get("fuel_mult", 1.0))
+        * overdrive_mult
+    )
+    global_data_mult = (
+        (1.0 + 0.16 * budget["research"])
+        * float(cond_mods.get("data_mult", 1.0))
+    )
+    global_turret_mult = (
+        (1.0 + 0.12 * budget["defense"])
+        * float(ord_mods.get("turret_mult", 1.0))
+        * float(cond_mods.get("turret_mult", 1.0))
+        * drill_turret_mult
     )
 
-    # Base Nexus Core passive trickles so new mayors never stall
-    raw_cxp_hr = 32.0
-    raw_alloy_hr = 20.0
-    raw_data_hr = 10.0
-    raw_plasma_hr = 8.0
-    raw_defense = 25.0
+    # Global repair discount
+    repair_discount = 0.10 * budget["defense"]
+    for sk in unlocked_slots:
+        for t in metro[str(sk)]["tiles"]:
+            bt = t["type"]
+            if bt == "nano_fab":
+                repair_discount += 0.12
+            elif bt == "med_clinic":
+                repair_discount += 0.10
+    repair_discount = min(0.65, repair_discount)
 
-    damaged_count = 0
-    total_repair_alloy = 0
-    enriched_tiles: list[dict[str, Any]] = []
+    # Base Capitol Core passive supplies
+    total_power_supply = 12
+    total_power_demand = 0
+    total_food_supply = 10
+    total_food_demand = 0
 
-    for (r, c), t in sorted(tile_map.items()):
-        bdef = BUILDING_BY_KEY[t["type"]]
-        lvl = t["level"]
-        hp = t["hp"]
-        boost = t["boost"]
+    district_drafts: dict[int, dict[str, Any]] = {}
 
-        if hp < 100:
-            damaged_count += 1
-            total_repair_alloy += tile_repair_cost(t["type"], lvl, hp, repair_discount)
-
-        # Damaged structures operate at 50%..100% capacity until repaired
-        integrity_mult = 0.50 + 0.50 * (hp / 100.0)
-        # Per-structure Overclock allocated in Govern (+25% / +50% / +75%)
-        boost_mult = 1.0 + 0.25 * boost
-
-        cxp_lvl_mult = 1.0 + 0.14 * (lvl - 1)
-        res_lvl_mult = 1.0 + 0.34 * (lvl - 1)
-
-        ed = int(round(bdef["energy_delta"] * (1.0 + 0.30 * (lvl - 1))))
-        if ed >= 0:
-            energy_prod += int(round(ed * integrity_mult * (1.0 + 0.12 * boost)))
-        else:
-            energy_used += abs(ed)
-
-        total_pop += int(round(bdef["pop_delta"] * res_lvl_mult * integrity_mult))
-        drone_cap += int(bdef["drone_cap"] * (1 + (lvl - 1) // 2))
-
-        # Orthogonal adjacency synergy check
-        synergy_hits = 0
-        for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-            nb = tile_map.get((r + dr, c + dc))
-            if nb and nb["type"] in bdef["synergy_with"]:
-                synergy_hits += 1
-
-        active_sym_bonus = (
-            sym_quad_bonus
-            if t["is_quad_symmetric"]
-            else (sym_single_bonus if t["is_symmetric"] else 0.0)
-        )
-        def_sym_bonus = 0.35 if t["is_quad_symmetric"] else (0.18 if t["is_symmetric"] else 0.0)
-
-        cxp_tile_mult = (1.0 + min(0.24, 0.06 * synergy_hits) + active_sym_bonus) * integrity_mult * boost_mult
-        res_tile_mult = (1.0 + 0.14 * synergy_hits + active_sym_bonus) * integrity_mult * boost_mult
-
-        tile_cxp = bdef["cxp_per_hr"] * cxp_lvl_mult * cxp_tile_mult
-        tile_alloy = bdef["alloy_per_hr"] * res_lvl_mult * res_tile_mult
-        tile_data = float(bdef.get("data_per_hr", 0)) * res_lvl_mult * res_tile_mult
-        tile_plasma = float(bdef.get("plasma_per_hr", 0)) * res_lvl_mult * res_tile_mult
-        tile_def = bdef["defense"] * res_lvl_mult * (1.0 + def_sym_bonus) * integrity_mult * boost_mult
-
-        raw_cxp_hr += tile_cxp
-        raw_alloy_hr += tile_alloy
-        raw_data_hr += tile_data
-        raw_plasma_hr += tile_plasma
-        raw_defense += tile_def
-
-        next_boost_data, next_boost_plasma = (
-            tile_boost_cost(t["type"], boost + 1)
-            if boost < MAX_TILE_BOOST_LEVEL
-            else (0, 0)
-        )
-
-        enriched_tiles.append(
-            {
-                "r": r,
-                "c": c,
-                "type": t["type"],
-                "level": lvl,
-                "hp": hp,
-                "boost": boost,
-                "is_symmetric": t["is_symmetric"],
-                "is_quad_symmetric": t["is_quad_symmetric"],
-                "sym_axes": t["sym_axes"],
-                "synergy_hits": synergy_hits,
-                "cxp_per_hr": round(tile_cxp, 1),
-                "alloy_per_hr": round(tile_alloy, 1),
-                "data_per_hr": round(tile_data, 1),
-                "plasma_per_hr": round(tile_plasma, 1),
-                "defense": int(round(tile_def)),
-                "repair_cost_alloy": tile_repair_cost(t["type"], lvl, hp, repair_discount),
-                "next_boost_data_cost": next_boost_data,
-                "next_boost_plasma_cost": next_boost_plasma,
+    for slot_id in range(9):
+        d_meta = DISTRICT_SLOT_BY_ID[slot_id]
+        d_state = metro[str(slot_id)]
+        if not d_state["unlocked"]:
+            district_drafts[slot_id] = {
+                "slot": slot_id,
+                "unlocked": False,
+                "charter": d_state["charter"],
+                "tiles": [],
+                "building_count": 0,
+                "damaged_count": 0,
+                "symmetry_pct": 0,
+                "quad_symmetry_pct": 0,
+                "population": 0,
+                "defense_rating": 0,
+                "turret_mult": 1.0,
             }
-        )
+            continue
 
-    # Energy Efficiency & Grid Overclock
-    energy_net = energy_prod - energy_used
-    if energy_net >= 25:
-        efficiency = 1.10
-    elif energy_net >= 0:
-        efficiency = 1.0 + (energy_net / 25.0) * 0.08
+        charter_key = d_state["charter"]
+        tiles = d_state["tiles"]
+        d_bonuses = d_meta["bonuses"]
+
+        # Map every cell (r, c) -> anchor tile for spatial & symmetry checks
+        cell_to_tile: dict[tuple[int, int], dict[str, Any]] = {}
+        for t in tiles:
+            for cell in footprint_cells_for_tile(t):
+                cell_to_tile[cell] = t
+
+        # 1. Clean Air scrubbers, Pollution sources, Transit rows/cols, Service & Culture zones
+        clean_cells: set[tuple[int, int]] = set()
+        polluted_cells: set[tuple[int, int]] = set()
+        transit_rows: set[int] = set()
+        transit_cols: set[int] = set()
+        full_district_transit = False
+        service_cells: set[tuple[int, int]] = set()
+        culture_cells: set[tuple[int, int]] = set()
+        has_cathedral = False
+        has_zero_point = False
+
+        for t in tiles:
+            if not t["powered"]:
+                continue
+            bdef = BUILDING_BY_KEY[t["type"]]
+            cells = footprint_cells_for_tile(t)
+            if t["type"] == "harmonic_cathedral":
+                has_cathedral = True
+            elif t["type"] == "zero_point_spire":
+                has_zero_point = True
+            elif t["type"] == "orbital_skyhook":
+                full_district_transit = True
+
+            rad = int(bdef.get("clean_air_radius", 0))
+            if rad > 0:
+                for cr, cc in cells:
+                    for rr in range(max(0, cr - rad), min(GRID_ROWS, cr + rad + 1)):
+                        for rc in range(max(0, cc - rad), min(GRID_COLS, cc + rad + 1)):
+                            clean_cells.add((rr, rc))
+
+            if bdef.get("provides_transit"):
+                for cr, cc in cells:
+                    transit_rows.add(cr)
+                    transit_cols.add(cc)
+
+            if bdef.get("provides_service"):
+                s_rad = 6 if t["type"] == "harmonic_cathedral" else 1
+                for cr, cc in cells:
+                    for rr in range(max(0, cr - s_rad), min(GRID_ROWS, cr + s_rad + 1)):
+                        for rc in range(max(0, cc - s_rad), min(GRID_COLS, cc + s_rad + 1)):
+                            service_cells.add((rr, rc))
+
+            if bdef.get("provides_culture"):
+                c_rad = 6 if t["type"] == "harmonic_cathedral" else 1
+                for cr, cc in cells:
+                    for rr in range(max(0, cr - c_rad), min(GRID_ROWS, cr + c_rad + 1)):
+                        for rc in range(max(0, cc - c_rad), min(GRID_COLS, cc + c_rad + 1)):
+                            culture_cells.add((rr, rc))
+
+        if not ord_mods.get("no_pollution"):
+            for t in tiles:
+                if not t["powered"]:
+                    continue
+                bdef = BUILDING_BY_KEY[t["type"]]
+                pol = int(bdef.get("pollution", 0))
+                if pol > 0:
+                    p_rad = 1 if pol == 1 else 2
+                    for cr, cc in footprint_cells_for_tile(t):
+                        for dr in range(-p_rad, p_rad + 1):
+                            for dc in range(-p_rad, p_rad + 1):
+                                if abs(dr) + abs(dc) <= p_rad:
+                                    nr, nc = cr + dr, cc + dc
+                                    if 0 <= nr < GRID_ROWS and 0 <= nc < GRID_COLS:
+                                        if (nr, nc) not in clean_cells:
+                                            polluted_cells.add((nr, nc))
+
+        # 2. Symmetry check per tile (all cells of footprint must mirror same structure type)
+        sym_any_cnt = 0
+        sym_quad_cnt = 0
+        for t in tiles:
+            cells = footprint_cells_for_tile(t)
+            btype = t["type"]
+            sym_x = all(
+                cell_to_tile.get((cr, (GRID_COLS - 1) - cc), {}).get("type") == btype
+                for cr, cc in cells
+            )
+            sym_y = all(
+                cell_to_tile.get(((GRID_ROWS - 1) - cr, cc), {}).get("type") == btype
+                for cr, cc in cells
+            )
+            sym_diag = all(
+                cell_to_tile.get(((GRID_ROWS - 1) - cr, (GRID_COLS - 1) - cc), {}).get("type") == btype
+                for cr, cc in cells
+            )
+            is_quad = bool(sym_x and sym_y and sym_diag)
+            is_sym = bool(sym_x or sym_y)
+            t["_sym"] = is_sym
+            t["_quad"] = is_quad
+            if is_sym:
+                sym_any_cnt += 1
+            if is_quad:
+                sym_quad_cnt += 1
+
+        sym_pct = int(round((sym_any_cnt / len(tiles)) * 100)) if tiles else 0
+        quad_pct = int(round((sym_quad_cnt / len(tiles)) * 100)) if tiles else 0
+
+        # Symmetry yield multiplier
+        sym_amp = (
+            float(d_bonuses.get("sym_mult", 1.0))
+            * (1.35 if has_cathedral else 1.0)
+            * (1.15 if has_zero_point else 1.0)
+        )
+        single_sym_bonus = 0.25 * sym_amp
+        quad_sym_bonus = 0.60 * sym_amp
+
+        # 3. First evaluate Citizen Tiers & Power/Food contributions
+        for t in tiles:
+            bdef = BUILDING_BY_KEY[t["type"]]
+            lvl = t["level"]
+            hp = t["hp"]
+            integrity = 0.50 + 0.50 * (hp / 100.0)
+            lvl_scale = 1.0 + 0.35 * (lvl - 1)
+            cells = footprint_cells_for_tile(t)
+
+            has_transit = full_district_transit or any(
+                (cr in transit_rows or cc in transit_cols) for cr, cc in cells
+            )
+            is_polluted = any(cell in polluted_cells for cell in cells)
+            has_service = any(cell in service_cells for cell in cells)
+            has_culture = any(cell in culture_cells for cell in cells)
+
+            t["_has_transit"] = has_transit
+            t["_is_polluted"] = is_polluted
+            t["_has_service"] = has_service
+            t["_has_culture"] = has_culture
+
+            # Citizen Tier (for residential structures)
+            ctier = 0
+            if int(bdef.get("base_pop", 0)) > 0 and int(bdef.get("max_citizen_tier", 0)) > 0:
+                ctier = 1
+                if (
+                    t["powered"]
+                    and charter_key != "heavy_industrial"
+                    and int(bdef["max_citizen_tier"]) >= 2
+                    and not is_polluted
+                    and has_transit
+                ):
+                    ctier = 2
+                    if (
+                        int(bdef["max_citizen_tier"]) >= 3
+                        and has_service
+                        and has_culture
+                        and t["_sym"]
+                    ):
+                        ctier = 3
+            t["_citizen_tier"] = ctier
+
+            if not t["powered"]:
+                continue
+
+            # Power delta
+            pd = int(bdef["power_delta"])
+            if pd > 0:
+                extra_wind = 0
+                if t["type"] == "wind_spire":
+                    for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                        nb = cell_to_tile.get((t["r"] + dr, t["c"] + dc))
+                        if nb is None or nb["type"] == "holo_park":
+                            extra_wind += 3
+                p_out = (pd + extra_wind) * lvl_scale * integrity * float(d_bonuses.get("power_mult", 1.0)) * global_power_supply_mult
+                total_power_supply += int(round(p_out))
+            elif pd < 0:
+                p_req = abs(pd) * (1.0 + 0.25 * (lvl - 1)) * (1.10 if charter_key == "research_campus" else 1.0)
+                total_power_demand += int(round(p_req))
+
+            # Food delta
+            fd = int(bdef["food_delta"])
+            if fd > 0:
+                farm_adj = 1.0
+                if t["type"] == "hydro_farm":
+                    for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                        nb = cell_to_tile.get((t["r"] + dr, t["c"] + dc))
+                        if nb and nb is not t and nb["type"] in ("hydro_farm", "holo_park", "eden_dome"):
+                            farm_adj = 1.20
+                            break
+                f_out = (
+                    fd
+                    * lvl_scale
+                    * integrity
+                    * farm_adj
+                    * float(d_bonuses.get("food_mult", 1.0))
+                    * (1.20 if charter_key == "residential_sanctuary" else 1.0)
+                    * global_food_supply_mult
+                )
+                total_food_supply += int(round(f_out))
+            elif fd < 0:
+                f_req = abs(fd) * (1.0 + 0.25 * (lvl - 1)) * global_food_demand_mult
+                total_food_demand += int(round(f_req))
+
+        district_drafts[slot_id] = {
+            "slot": slot_id,
+            "unlocked": True,
+            "charter": charter_key,
+            "tiles_raw": tiles,
+            "cell_to_tile": cell_to_tile,
+            "sym_pct": sym_pct,
+            "quad_pct": quad_pct,
+            "single_sym_bonus": single_sym_bonus,
+            "quad_sym_bonus": quad_sym_bonus,
+            "d_bonuses": d_bonuses,
+        }
+
+    # Global Power & Food Fulfillment Ratios
+    power_ratio = (
+        1.0
+        if total_power_supply >= total_power_demand
+        else max(0.35, total_power_supply / max(1, total_power_demand))
+    )
+    if total_food_supply >= total_food_demand * 1.15 and total_food_demand > 0:
+        food_tax_mult = 1.12  # Well-Fed Boom!
+    elif total_food_supply >= total_food_demand:
+        food_tax_mult = 1.0
     else:
-        ratio = energy_prod / max(1, energy_used)
-        efficiency = max(0.45, ratio)
+        food_tax_mult = max(0.40, total_food_supply / max(1, total_food_demand))
 
-    # Govern Surge (+15% all yields while active)
-    surge_mult = 1.15 if surge_active else 1.0
+    # Pass 2: Finalize per-tile & per-district hourly outputs
+    metro_cxp_hr = 18.0  # Base Capitol trickle
+    metro_alloy_hr = 24.0
+    metro_data_hr = 12.0
+    metro_fuel_hr = 10.0
+    metro_pop = 10
+    metro_vault_bonus = 0
+    metro_buildings = 0
+    metro_damaged = 0
+    metro_repair_alloy = 0
+    metro_defense_rating = 0
+    intact_perimeter_count = 0
 
-    # Population commerce multiplier (up to +18%)
-    pop_mult = 1.0 + min(0.18, total_pop / 1200.0)
+    districts_serialized: list[dict[str, Any]] = []
 
-    # Global Tech + Govern Project multipliers
-    overdrive_mult = 1.0 + 0.05 * proj["grid_overdrive"]
-    cxp_per_hr = (
-        raw_cxp_hr
-        * efficiency
-        * surge_mult
-        * pop_mult
-        * overdrive_mult
-        * (1.0 + 0.04 * up["harvest_yield"])
-    )
-    alloy_per_hr = (
-        raw_alloy_hr
-        * efficiency
-        * surge_mult
-        * overdrive_mult
-        * (1.0 + 0.15 * up["alloy_refining"])
-    )
-    data_per_hr = (
-        raw_data_hr
-        * efficiency
-        * surge_mult
-        * (1.0 + 0.04 * up["harvest_yield"] + 0.06 * proj["urban_charter"])
-    )
-    plasma_per_hr = (
-        raw_plasma_hr
-        * efficiency
-        * surge_mult
-        * (1.0 + 0.15 * up["alloy_refining"])
-    )
-    defense_power = int(
-        round(
-            raw_defense
-            * (1.0 + 0.14 * up["aegis_grid"] + 0.08 * proj["aegis_mandate"])
+    for slot_id in range(9):
+        d_meta = DISTRICT_SLOT_BY_ID[slot_id]
+        draft = district_drafts[slot_id]
+        if not draft["unlocked"]:
+            districts_serialized.append(
+                {
+                    **d_meta,
+                    "unlocked": False,
+                    "charter": draft["charter"],
+                    "tiles": [],
+                    "building_count": 0,
+                    "damaged_count": 0,
+                    "repair_alloy_cost": 0,
+                    "symmetry_pct": 0,
+                    "quad_symmetry_pct": 0,
+                    "population": 0,
+                    "cxp_per_hr": 0,
+                    "alloy_per_hr": 0,
+                    "data_per_hr": 0,
+                    "fuel_per_hr": 0,
+                    "defense_rating": 0,
+                    "turret_mult": 1.0,
+                }
+            )
+            continue
+
+        charter_key = draft["charter"]
+        d_bonuses = draft["d_bonuses"]
+        cell_to_tile = draft["cell_to_tile"]
+
+        charter_all_mult = 1.05 if charter_key == "general" else 1.0
+        d_cxp_mult = (
+            charter_all_mult
+            * float(d_bonuses.get("cxp_mult", 1.0))
+            * (1.25 if charter_key == "commerce_freezone" else (0.85 if charter_key == "fortified_garrison" else 1.0))
         )
-    )
+        d_ind_mult = (
+            charter_all_mult
+            * (1.25 if charter_key == "heavy_industrial" else (0.75 if charter_key == "residential_sanctuary" else 1.0))
+        )
+        d_data_mult = (
+            charter_all_mult
+            * float(d_bonuses.get("data_mult", 1.0))
+            * (1.30 if charter_key == "research_campus" else 1.0)
+        )
+        d_turret_mult = (
+            global_turret_mult
+            * float(d_bonuses.get("turret_mult", 1.0))
+            * (1.30 if charter_key == "fortified_garrison" else 1.0)
+            * power_ratio
+        )
 
-    # Storage Caps
-    vault_hours = 12 + up["vault_capacity"] * 3
+        d_cxp = 0.0
+        d_alloy = 0.0
+        d_data = 0.0
+        d_fuel = 0.0
+        d_pop = 0
+        d_damaged = 0
+        d_repair_cost = 0
+        d_def_rating = 20
+        metro_vault_bonus += int(d_bonuses.get("vault_bonus", 0))
+
+        enriched_tiles: list[dict[str, Any]] = []
+        for t in draft["tiles_raw"]:
+            bdef = BUILDING_BY_KEY[t["type"]]
+            lvl = t["level"]
+            hp = t["hp"]
+            powered = t["powered"]
+            metro_buildings += 1
+
+            rep_cost = tile_repair_alloy_cost(t["type"], lvl, hp, repair_discount)
+            if hp < 100:
+                d_damaged += 1
+                d_repair_cost += rep_cost
+
+            integrity = 0.50 + 0.50 * (hp / 100.0)
+            lvl_scale = 1.0 + 0.35 * (lvl - 1)
+            eff_power = (1.0 if int(bdef["power_delta"]) >= 0 else power_ratio) if powered else 0.0
+
+            sym_bonus = (
+                draft["quad_sym_bonus"]
+                if t["_quad"]
+                else (draft["single_sym_bonus"] if t["_sym"] else 0.0)
+            )
+            transit_bonus = 0.12 if t["_has_transit"] else 0.0
+
+            # Neighbor adjacency rules (SimCity spatial synergies!)
+            adj_neighbors: set[int] = set()
+            adj_types: list[str] = []
+            for cr, cc in footprint_cells_for_tile(t):
+                for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                    nb = cell_to_tile.get((cr + dr, cc + dc))
+                    if nb and nb is not t and id(nb) not in adj_neighbors:
+                        adj_neighbors.add(id(nb))
+                        adj_types.append(nb["type"])
+
+            adj_bonus = 0.0
+            if t["type"] == "cyber_bazaar":
+                # +25% CXP per adjacent Residential structure
+                hab_cnt = sum(1 for bt in adj_types if BUILDING_BY_KEY[bt]["category"] == "residential")
+                adj_bonus += min(1.0, 0.25 * hab_cnt)
+            elif t["type"] == "neon_mall" and t["_has_transit"]:
+                adj_bonus += 0.30
+            elif t["type"] == "trade_port":
+                ind_cnt = sum(1 for bt in adj_types if BUILDING_BY_KEY[bt]["category"] == "industry")
+                adj_bonus += min(0.80, 0.20 * ind_cnt)
+            elif t["type"] == "research_nexus":
+                # +20% Data per adjacent Tier 2/3 Residential
+                hi_hab = sum(
+                    1
+                    for cr, cc in footprint_cells_for_tile(t)
+                    for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1))
+                    if (nb := cell_to_tile.get((cr + dr, cc + dc)))
+                    and nb is not t
+                    and nb.get("_citizen_tier", 0) >= 2
+                )
+                adj_bonus += min(0.80, 0.20 * hi_hab)
+            elif bdef["category"] in ("industry", "defense") and "fusion_core" in adj_types:
+                adj_bonus += 0.20
+            elif bdef["category"] == "residential" and "holo_park" in adj_types:
+                adj_bonus += 0.15
+
+            # Citizen Tier multipliers
+            ctier = t["_citizen_tier"]
+            pop_tier_mult = 2.2 if ctier == 3 else (1.5 if ctier == 2 else 1.0)
+            tax_tier_mult = 5.5 if ctier == 3 else (2.4 if ctier == 2 else 1.0)
+            if t["_is_polluted"] and bdef["category"] == "residential":
+                tax_tier_mult *= 0.65
+
+            tile_pop = (
+                int(
+                    round(
+                        int(bdef.get("base_pop", 0))
+                        * lvl_scale
+                        * pop_tier_mult
+                        * integrity
+                        * (1.20 if charter_key == "residential_sanctuary" else 1.0)
+                    )
+                )
+                if powered
+                else 0
+            )
+            d_pop += tile_pop
+
+            spatial_mult = (1.0 + sym_bonus + transit_bonus + adj_bonus) * integrity * eff_power
+
+            t_cxp = (
+                float(bdef["cxp_per_hr"])
+                * lvl_scale
+                * tax_tier_mult
+                * spatial_mult
+                * d_cxp_mult
+                * global_cxp_mult
+                * food_tax_mult
+            )
+            t_alloy = (
+                float(bdef["alloy_per_hr"])
+                * lvl_scale
+                * spatial_mult
+                * d_ind_mult
+                * float(d_bonuses.get("alloy_mult", 1.0))
+                * global_alloy_mult
+            )
+            t_data = (
+                float(bdef["data_per_hr"])
+                * lvl_scale
+                * spatial_mult
+                * d_data_mult
+                * global_data_mult
+            )
+            t_fuel = (
+                float(bdef["fuel_per_hr"])
+                * lvl_scale
+                * spatial_mult
+                * d_ind_mult
+                * float(d_bonuses.get("fuel_mult", 1.0))
+                * global_fuel_mult
+            )
+
+            d_cxp += t_cxp
+            d_alloy += t_alloy
+            d_data += t_data
+            d_fuel += t_fuel
+            metro_vault_bonus += int(bdef.get("vault_bonus", 0)) * lvl
+
+            max_hp_scaled = int(
+                round(
+                    int(bdef["max_hp"])
+                    * (1.0 + 0.22 * (lvl - 1))
+                    * (1.0 + 0.08 * budget["defense"])
+                    * (1.25 if charter_key == "fortified_garrison" else 1.0)
+                )
+            )
+            t_dps = int(round(int(bdef["turret_dps"]) * (1.0 + 0.25 * (lvl - 1)) * d_turret_mult)) if powered else 0
+            d_def_rating += int(round(max_hp_scaled * 0.12 + t_dps * 2.4 + (45 if bdef.get("shield_dome") else 0)))
+
+            enriched_tiles.append(
+                {
+                    "r": t["r"],
+                    "c": t["c"],
+                    "type": t["type"],
+                    "size": int(bdef.get("size", 1)),
+                    "level": lvl,
+                    "hp": hp,
+                    "max_hp_value": max_hp_scaled,
+                    "powered": powered,
+                    "citizen_tier": ctier,
+                    "population": tile_pop,
+                    "is_polluted": t["_is_polluted"],
+                    "has_transit": t["_has_transit"],
+                    "has_service": t["_has_service"],
+                    "has_culture": t["_has_culture"],
+                    "is_symmetric": t["_sym"],
+                    "is_quad_symmetric": t["_quad"],
+                    "cxp_per_hr": round(t_cxp, 1),
+                    "alloy_per_hr": round(t_alloy, 1),
+                    "data_per_hr": round(t_data, 1),
+                    "fuel_per_hr": round(t_fuel, 1),
+                    "turret_dps": t_dps,
+                    "repair_cost_alloy": rep_cost,
+                    "upgrade_cost_alloy": (
+                        building_alloy_cost(t["type"], lvl + 1)
+                        if lvl < MAX_BUILDING_LEVEL
+                        else 0
+                    ),
+                }
+            )
+
+        if d_meta["is_perimeter"] and len(enriched_tiles) >= 3 and d_damaged == 0:
+            intact_perimeter_count += 1
+
+        metro_cxp_hr += d_cxp
+        metro_alloy_hr += d_alloy
+        metro_data_hr += d_data
+        metro_fuel_hr += d_fuel
+        metro_pop += d_pop
+        metro_damaged += d_damaged
+        metro_repair_alloy += d_repair_cost
+        metro_defense_rating += d_def_rating
+
+        districts_serialized.append(
+            {
+                **d_meta,
+                "unlocked": True,
+                "charter": charter_key,
+                "tiles": enriched_tiles,
+                "building_count": len(enriched_tiles),
+                "damaged_count": d_damaged,
+                "repair_alloy_cost": d_repair_cost,
+                "symmetry_pct": draft["sym_pct"],
+                "quad_symmetry_pct": draft["quad_pct"],
+                "population": d_pop,
+                "cxp_per_hr": round(d_cxp, 1),
+                "alloy_per_hr": round(d_alloy, 1),
+                "data_per_hr": round(d_data, 1),
+                "fuel_per_hr": round(d_fuel, 1),
+                "defense_rating": d_def_rating,
+                "turret_mult": round(d_turret_mult, 3),
+            }
+        )
+
+    # Central Capitol Bastion Bonus: +35% Turret DPS if at least 2 Perimeter Districts stand undamaged!
+    capitol_bastion_active = intact_perimeter_count >= 2
+    if capitol_bastion_active:
+        cap_d = districts_serialized[CAPITOL_SLOT]
+        cap_d["turret_mult"] = round(float(cap_d["turret_mult"]) * 1.35, 3)
+        cap_d["defense_rating"] = int(round(cap_d["defense_rating"] * 1.25))
+
+    # Storage Capacities
     vault_cap_cxp = int(
         round(
-            max(600, cxp_per_hr * vault_hours + up["vault_capacity"] * 500)
-            * (1.0 + 0.08 * proj["urban_charter"])
+            max(800, metro_cxp_hr * 16 + metro_vault_bonus)
+            * (1.0 + 0.08 * budget["research"])
         )
     )
-    alloy_cap = int(round(max(1200, alloy_per_hr * 18 + up["alloy_refining"] * 450)))
-    data_cap = int(round(max(600, data_per_hr * 20 + up["harvest_yield"] * 180 + proj["urban_charter"] * 150)))
-    plasma_cap = int(round(max(500, plasma_per_hr * 20 + up["alloy_refining"] * 180)))
+    alloy_cap = int(round(max(1600, metro_alloy_hr * 20 + len(unlocked_slots) * 500)))
+    data_cap = int(round(max(800, metro_data_hr * 20 + len(unlocked_slots) * 200)))
+    fuel_cap = int(round(max(500, metro_fuel_hr * 18 + len(unlocked_slots) * 150)))
 
-    # Attack power from trained drones
-    clean_drones = {
-        k: max(0, int((drones or {}).get(k, 0)))
-        for k in DRONE_BY_KEY
-    }
-    total_drones = sum(clean_drones.values())
-    raw_attack = sum(clean_drones[k] * DRONE_BY_KEY[k]["attack"] for k in DRONE_BY_KEY)
-    raw_emp = sum(clean_drones[k] * DRONE_BY_KEY[k]["emp_power"] for k in DRONE_BY_KEY)
-    attack_power = int(round(raw_attack * (1.0 + 0.12 * up["drone_ai"])))
+    avg_sym = (
+        int(
+            round(
+                sum(d["symmetry_pct"] for d in districts_serialized if d["unlocked"])
+                / max(1, len(unlocked_slots))
+            )
+        )
+    )
+    avg_quad = (
+        int(
+            round(
+                sum(d["quad_symmetry_pct"] for d in districts_serialized if d["unlocked"])
+                / max(1, len(unlocked_slots))
+            )
+        )
+    )
 
-    # Prosperity Score (drives Leaderboard & District Level)
-    total_levels = sum(t["level"] + t["boost"] for t in enriched_tiles)
-    tech_levels = sum(up.values()) + sum(proj.values())
     prosperity_score = int(
         round(
-            total_levels * 45
-            + cxp_per_hr * 3.5
-            + data_per_hr * 1.4
-            + plasma_per_hr * 1.2
-            + defense_power * 1.4
-            + symmetry_pct * 3.0
-            + quad_symmetry_pct * 3.5
-            + tech_levels * 35
-            + total_pop * 1.2
+            metro_buildings * 40
+            + len(unlocked_slots) * 250
+            + metro_pop * 2.2
+            + metro_cxp_hr * 4.0
+            + avg_sym * 3.0
+            + avg_quad * 3.0
         )
     )
-
-    district_level = max(1, 1 + int(math.floor(math.sqrt(max(0, prosperity_score) / 60.0))))
+    metropolis_level = max(1, 1 + int(math.floor(math.sqrt(max(0, prosperity_score) / 70.0))))
 
     return {
-        "tiles": enriched_tiles,
-        "symmetry_pairs": sym_pairs,
-        "symmetry_pct": symmetry_pct,
-        "quad_symmetry_pct": quad_symmetry_pct,
-        "symmetry_bonus_pct": int(round(sym_single_bonus * 100)),
-        "quad_symmetry_bonus_pct": int(round(sym_quad_bonus * 100)),
-        "energy_prod": energy_prod,
-        "energy_used": energy_used,
-        "energy_net": energy_net,
-        "efficiency_pct": int(round(efficiency * 100)),
-        "population": total_pop,
-        "cxp_per_hr": round(cxp_per_hr, 1),
-        "alloy_per_hr": round(alloy_per_hr, 1),
-        "data_per_hr": round(data_per_hr, 1),
-        "plasma_per_hr": round(plasma_per_hr, 1),
+        "districts": districts_serialized,
+        "unlocked_districts_count": len(unlocked_slots),
+        "capitol_bastion_active": capitol_bastion_active,
+        "intact_perimeter_count": intact_perimeter_count,
+        "ordinance": ord_def["key"],
+        "budget": budget,
+        "budget_total_chips": total_chips,
+        "budget_used_chips": sum(budget.values()),
+        "condition": condition,
+        "active_buffs": active_buffs,
+        "power_supply": total_power_supply,
+        "power_demand": total_power_demand,
+        "power_net": total_power_supply - total_power_demand,
+        "power_ratio_pct": int(round(power_ratio * 100)),
+        "food_supply": total_food_supply,
+        "food_demand": total_food_demand,
+        "food_net": total_food_supply - total_food_demand,
+        "food_tax_mult_pct": int(round(food_tax_mult * 100)),
+        "population": metro_pop,
+        "cxp_per_hr": round(metro_cxp_hr, 1),
+        "alloy_per_hr": round(metro_alloy_hr, 1),
+        "data_per_hr": round(metro_data_hr, 1),
+        "fuel_per_hr": round(metro_fuel_hr, 1),
         "vault_cap_cxp": vault_cap_cxp,
         "alloy_cap": alloy_cap,
         "data_cap": data_cap,
-        "plasma_cap": plasma_cap,
-        "defense_power": defense_power,
-        "attack_power": attack_power,
-        "emp_power": raw_emp,
-        "drones": clean_drones,
-        "total_drones": total_drones,
-        "drone_cap": drone_cap,
-        "prosperity_score": prosperity_score,
-        "district_level": district_level,
-        "building_count": total_tiles,
-        "damaged_count": damaged_count,
-        "total_repair_alloy": total_repair_alloy,
+        "fuel_cap": fuel_cap,
+        "symmetry_pct": avg_sym,
+        "quad_symmetry_pct": avg_quad,
+        "building_count": metro_buildings,
+        "damaged_count": metro_damaged,
+        "total_repair_alloy": metro_repair_alloy,
         "repair_discount_pct": int(round(repair_discount * 100)),
-        "damage_shield_pct": int(round(global_damage_shield * 100)),
-        "vault_shield_pct": min(55, up["aegis_grid"] * 5),
+        "defense_power": metro_defense_rating,
+        "prosperity_score": prosperity_score,
+        "district_level": metropolis_level,
+        "vault_shield_frac": min(0.55, float(ord_mods.get("vault_shield_bonus", 0.0))),
     }
 
 
-def accrue_passive_resources(
+def accrue_metropolis_resources(
     alloy: float,
     data_pts: float,
-    plasma: float,
+    fuel: float,
     vault_cxp: float,
     last_tick_at: datetime | None,
     metrics: dict[str, Any],
     now: datetime | None = None,
 ) -> tuple[float, float, float, float, float]:
-    """
-    Lazily accrue passive Alloy, Data, Plasma, & Vault CXP since `last_tick_at`.
-    Returns (new_alloy, new_data, new_plasma, new_vault_cxp, elapsed_seconds).
-    """
     now_dt = now or datetime.now(timezone.utc)
     if last_tick_at is None:
-        return float(alloy), float(data_pts), float(plasma), float(vault_cxp), 0.0
+        return float(alloy), float(data_pts), float(fuel), float(vault_cxp), 0.0
     if last_tick_at.tzinfo is None:
         last_tick_at = last_tick_at.replace(tzinfo=timezone.utc)
     elapsed_sec = max(0.0, (now_dt - last_tick_at).total_seconds())
     if elapsed_sec <= 1.0:
-        return float(alloy), float(data_pts), float(plasma), float(vault_cxp), elapsed_sec
+        return float(alloy), float(data_pts), float(fuel), float(vault_cxp), elapsed_sec
 
     hours = elapsed_sec / 3600.0
     new_alloy = min(float(metrics["alloy_cap"]), float(alloy) + metrics["alloy_per_hr"] * hours)
     new_data = min(float(metrics["data_cap"]), float(data_pts) + metrics["data_per_hr"] * hours)
-    new_plasma = min(float(metrics["plasma_cap"]), float(plasma) + metrics["plasma_per_hr"] * hours)
+    new_fuel = min(float(metrics["fuel_cap"]), float(fuel) + metrics["fuel_per_hr"] * hours)
     new_vault = min(float(metrics["vault_cap_cxp"]), float(vault_cxp) + metrics["cxp_per_hr"] * hours)
-    return new_alloy, new_data, new_plasma, new_vault, elapsed_sec
+    return new_alloy, new_data, new_fuel, new_vault, elapsed_sec
 
 
-def simulate_drone_raid(
-    attacker_drones: dict[str, int],
-    attacker_upgrades: dict[str, int],
-    defender_metrics: dict[str, Any],
+# ---------------------------------------------------------------------------
+# INTERACTIVE REVERSE TOWER-DEFENSE ("TOWER OFFENSE") RAID ENGINE
+# ---------------------------------------------------------------------------
+def _step_coord(edge: str, lane: int, depth: int) -> tuple[int, int]:
+    lane_c = max(0, min(5, int(lane)))
+    d = max(0, min(5, int(depth)))
+    if edge == "north":
+        return d, lane_c
+    if edge == "south":
+        return 5 - d, lane_c
+    if edge == "west":
+        return lane_c, d
+    # east
+    return lane_c, 5 - d
+
+
+def simulate_reverse_td_raid(
+    *,
+    defender_raw_tiles: list[dict[str, Any]],
+    defender_enriched_district: dict[str, Any],
     defender_vault_cxp: float,
     defender_alloy: float,
-    defender_data: float = 0.0,
-    defender_grid: list[dict[str, Any]] | None = None,
-    doctrine_key: str = "siphon",
+    defender_data: float,
+    vault_shield_frac: float,
+    attack_edge: str,
+    squads: list[dict[str, Any]],
+    orbital: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
-    3-Wave Strategic RTS Drone Raid Simulation with Strike Doctrines & Structural Building Damage:
-      Wave 1: EMP Perimeter Jamming (amplified by EMP Telemetry Blitz doctrine).
-      Wave 2: Swarm Breach vs. remaining Defense Power.
-      Wave 3: Resource Extraction (Vault CXP, Alloy, Data) + Structural Collateral Damage to enemy tiles!
+    Simulate a 14-tick spatial Reverse Tower-Defense assault on a 6×6 District!
+    Returns looted CXP/Alloy/Data, salvage Alloy, damaged structures, updated raw tiles,
+    and a tick-by-tick `frames` list for live visual animation on the frontend 6×6 grid.
     """
-    doc = DOCTRINE_BY_KEY.get(doctrine_key) or DOCTRINE_BY_KEY["siphon"]
+    edge = attack_edge if attack_edge in ("north", "south", "west", "east") else "north"
+    turret_mult = float(defender_enriched_district.get("turret_mult", 1.0))
 
-    scouts = max(0, int(attacker_drones.get("scout", 0)))
-    emps = max(0, int(attacker_drones.get("emp", 0)))
-    sieges = max(0, int(attacker_drones.get("siege", 0)))
+    # Build mutable combat state for each structure on the 6×6 grid
+    structs: list[dict[str, Any]] = []
+    cell_to_struct: dict[tuple[int, int], dict[str, Any]] = {}
 
-    ai_lvl = max(0, int((attacker_upgrades or {}).get("drone_ai", 0)))
-    atk_mult = (1.0 + 0.12 * ai_lvl) * float(doc["atk_mult"])
+    for idx, rt in enumerate(defender_raw_tiles):
+        bdef = BUILDING_BY_KEY.get(rt["type"])
+        if not bdef:
+            continue
+        lvl = int(rt.get("level", 1))
+        hp_pct = max(15, min(100, int(rt.get("hp", 100))))
+        max_hp = int(round(int(bdef["max_hp"]) * (1.0 + 0.22 * (lvl - 1))))
+        cur_hp = max(15, int(round(max_hp * (hp_pct / 100.0))))
+        min_floor_hp = max(10, int(round(max_hp * 0.15)))
+        st = {
+            "idx": idx,
+            "r": int(rt["r"]),
+            "c": int(rt["c"]),
+            "type": rt["type"],
+            "name": bdef["name"],
+            "category": bdef["category"],
+            "size": int(bdef.get("size", 1)),
+            "level": lvl,
+            "powered": bool(rt.get("powered", True)),
+            "max_hp": max_hp,
+            "hp_val": cur_hp,
+            "start_hp_pct": hp_pct,
+            "floor_hp": min_floor_hp,
+            "disabled": hp_pct <= 20,
+            "stun_ticks": 0,
+            "ransacked": False,
+            "bdef": bdef,
+            "raw_ref": dict(rt),
+        }
+        structs.append(st)
+        for cell in footprint_cells_for_tile(rt):
+            cell_to_struct[cell] = st
 
-    base_atk = (
-        scouts * DRONE_BY_KEY["scout"]["attack"]
-        + emps * DRONE_BY_KEY["emp"]["attack"]
-        + sieges * DRONE_BY_KEY["siege"]["attack"]
-    )
-    attacker_power = int(round(base_atk * atk_mult))
+    # Identify Precinct protection cells (3x3 around standing Security Precincts)
+    def is_cell_precinct_guarded(r: int, c: int) -> bool:
+        for st in structs:
+            if st["type"] == "civic_precinct" and not st["disabled"] and st["powered"]:
+                if abs(st["r"] - r) <= 1 and abs(st["c"] - c) <= 1:
+                    return True
+        return False
 
-    raw_def = max(20, int(defender_metrics["defense_power"]))
-    emp_total = (
-        scouts * DRONE_BY_KEY["scout"]["emp_power"]
-        + emps * DRONE_BY_KEY["emp"]["emp_power"]
-        + sieges * DRONE_BY_KEY["siege"]["emp_power"]
-    ) * float(doc["emp_mult"])
-    emp_reduction = min(0.46, emp_total / max(60.0, raw_def * 1.35))
-    effective_def = max(15, int(round(raw_def * (1.0 - emp_reduction))))
+    def has_standing_power_plant() -> bool:
+        has_any_plant = False
+        for st in structs:
+            if int(st["bdef"]["power_delta"]) > 0 and st["powered"]:
+                has_any_plant = True
+                if not st["disabled"]:
+                    return True
+        # If district has zero power plants at all, rely on Capitol grid unless broken
+        return not has_any_plant
 
-    atk_roll = attacker_power * random.uniform(0.93, 1.08)
-    def_roll = effective_def * random.uniform(0.93, 1.07)
-    attacker_won = atk_roll >= def_roll
+    def is_struct_dome_shielded(target_st: dict[str, Any]) -> bool:
+        if not has_standing_power_plant():
+            return False
+        for st in structs:
+            if st["bdef"].get("shield_dome") and not st["disabled"] and st["powered"]:
+                if abs(st["r"] - target_st["r"]) <= 1 and abs(st["c"] - target_st["c"]) <= 1:
+                    return True
+        return False
 
-    waves: list[dict[str, Any]] = [
+    # Build attacker drone units (up to 4 squads)
+    units: list[dict[str, Any]] = []
+    lane_spawn_counts: dict[int, int] = {}
+    for u_id, sq in enumerate(squads[:4]):
+        sdef = RAID_SQUAD_BY_KEY.get(str(sq.get("squad_key") or ""))
+        if not sdef:
+            continue
+        lane = max(0, min(5, int(sq.get("lane", 2))))
+        delay = lane_spawn_counts.get(lane, 0)
+        lane_spawn_counts[lane] = delay + 1
+        units.append(
+            {
+                "id": u_id,
+                "key": sdef["key"],
+                "name": sdef["name"],
+                "icon": sdef["icon"],
+                "accent": sdef["accent"],
+                "lane": lane,
+                "spawn_tick": delay,
+                "depth": -1,
+                "hp": int(sdef["hp"]),
+                "max_hp": int(sdef["hp"]),
+                "speed": int(sdef["speed"]),
+                "bldg_damage": int(sdef["bldg_damage"]),
+                "emp_radius": int(sdef.get("emp_radius", 0)),
+                "emp_used": False,
+                "splash": bool(sdef.get("splash", False)),
+                "loot_mult": float(sdef["loot_mult"]),
+                "slow_ticks": 0,
+                "alive": True,
+                "exited": False,
+            }
+        )
+
+    # Available loot pools in this District
+    avail_cxp = max(0.0, float(defender_vault_cxp) * (1.0 - min(0.65, vault_shield_frac)))
+    avail_alloy = max(0.0, float(defender_alloy) * 0.40)
+    avail_data = max(0.0, float(defender_data) * 0.35)
+
+    looted_cxp = 0.0
+    looted_alloy = 0.0
+    looted_data = 0.0
+    tiles_breached = 0
+    drones_downed = 0
+
+    frames: list[dict[str, Any]] = []
+    prev_shields_up = has_standing_power_plant()
+
+    def apply_damage_to_struct(st: dict[str, Any], raw_dmg: float, loot_mult: float, bursts: list[dict[str, Any]]) -> None:
+        nonlocal looted_cxp, looted_alloy, looted_data, tiles_breached
+        if st["disabled"]:
+            return
+        shielded = is_struct_dome_shielded(st)
+        dmg = int(round(raw_dmg * (0.48 if shielded else 1.0)))
+        st["hp_val"] = max(st["floor_hp"], st["hp_val"] - max(6, dmg))
+
+        # Siphon loot on hit!
+        cat = st["category"]
+        precinct_mult = 0.65 if is_cell_precinct_guarded(st["r"], st["c"]) else 1.0
+        if not st["ransacked"] and loot_mult > 0:
+            if cat in ("commercial", "residential", "civic") or st["size"] == 2:
+                chunk = min(
+                    avail_cxp - looted_cxp,
+                    (18.0 + float(st["bdef"]["cxp_per_hr"]) * 3.2) * loot_mult * precinct_mult,
+                )
+                if chunk >= 1.0:
+                    looted_cxp += chunk
+                    bursts.append({"r": st["r"], "c": st["c"], "kind": "loot_cxp", "label": f"+{int(round(chunk))} CXP"})
+            if cat in ("industry", "power", "defense") or st["size"] == 2:
+                a_chunk = min(
+                    avail_alloy - looted_alloy,
+                    (14.0 + float(st["bdef"]["alloy_per_hr"]) * 0.55) * loot_mult,
+                )
+                if a_chunk >= 1.0:
+                    looted_alloy += a_chunk
+                    bursts.append({"r": st["r"], "c": st["c"], "kind": "loot_alloy", "label": f"+{int(round(a_chunk))} Alloy"})
+            if cat == "science" or st["size"] == 2:
+                d_chunk = min(
+                    avail_data - looted_data,
+                    (10.0 + float(st["bdef"]["data_per_hr"]) * 0.55) * loot_mult,
+                )
+                if d_chunk >= 1.0:
+                    looted_data += d_chunk
+                    bursts.append({"r": st["r"], "c": st["c"], "kind": "loot_data", "label": f"+{int(round(d_chunk))} Data"})
+            st["ransacked"] = True
+
+        if st["hp_val"] <= int(round(st["max_hp"] * 0.22)):
+            st["disabled"] = True
+            tiles_breached += 1
+            bursts.append({"r": st["r"], "c": st["c"], "kind": "breach", "label": "BREACHED!"})
+
+    # Run 14 spatial ticks
+    for tick in range(14):
+        lasers: list[dict[str, Any]] = []
+        bursts: list[dict[str, Any]] = []
+
+        # 1. Tick 2 Orbital Support Strike
+        if tick == 2 and isinstance(orbital, dict):
+            okey = str(orbital.get("power_key") or "")
+            orow = max(0, min(5, int(orbital.get("r", 2))))
+            ocol = max(0, min(5, int(orbital.get("c", 2))))
+            if okey == "orbital_emp":
+                bursts.append({"r": orow, "c": ocol, "kind": "emp", "label": "ORBITAL EMP!"})
+                for st in structs:
+                    if abs(st["r"] - orow) <= 1 and abs(st["c"] - ocol) <= 1:
+                        st["stun_ticks"] = max(st["stun_ticks"], 4)
+            elif okey == "orbital_lance":
+                bursts.append({"r": orow, "c": ocol, "kind": "lance", "label": "LANCE HIT!"})
+                tgt = cell_to_struct.get((orow, ocol))
+                if tgt:
+                    apply_damage_to_struct(tgt, 125.0, 0.8, bursts)
+
+        # 2. Drone movement & attacks
+        for u in units:
+            if not u["alive"] or u["exited"] or tick < u["spawn_tick"]:
+                continue
+
+            steps = 1 if u["slow_ticks"] > 0 else u["speed"]
+            if u["slow_ticks"] > 0:
+                u["slow_ticks"] -= 1
+
+            for _ in range(steps):
+                next_d = u["depth"] + 1
+                if next_d >= 6:
+                    u["exited"] = True
+                    break
+                nr, nc = _step_coord(edge, u["lane"], next_d)
+                st = cell_to_struct.get((nr, nc))
+
+                if st and not st["disabled"]:
+                    # EMP Striker triggers 3x3 stun on first building contact
+                    if u["emp_radius"] > 0 and not u["emp_used"]:
+                        u["emp_used"] = True
+                        bursts.append({"r": nr, "c": nc, "kind": "emp", "label": "EMP!"})
+                        for other in structs:
+                            if abs(other["r"] - nr) <= 1 and abs(other["c"] - nc) <= 1:
+                                other["stun_ticks"] = max(other["stun_ticks"], 3)
+
+                    apply_damage_to_struct(st, u["bldg_damage"], u["loot_mult"], bursts)
+
+                    # Breach Bomber splash hits adjacent lane cell
+                    if u["splash"]:
+                        for s_lane in (u["lane"] - 1, u["lane"] + 1):
+                            if 0 <= s_lane <= 5:
+                                sr, sc = _step_coord(edge, s_lane, next_d)
+                                sp_st = cell_to_struct.get((sr, sc))
+                                if sp_st and sp_st is not st and not sp_st["disabled"]:
+                                    apply_damage_to_struct(sp_st, u["bldg_damage"] * 0.55, u["loot_mult"] * 0.5, bursts)
+
+                    # Hard fortifications block lane advance until disabled; soft civilian tiles allow advance after hit
+                    is_hard_blocker = st["category"] == "defense" or st["size"] == 2 or st["type"] == "fusion_core"
+                    if is_hard_blocker and not st["disabled"]:
+                        u["depth"] = max(0, next_d - 1) if u["depth"] >= 0 else 0
+                    else:
+                        u["depth"] = next_d
+                    break
+                else:
+                    u["depth"] = next_d
+
+        # Check if Power collapse just dropped Shield Domes!
+        cur_shields_up = has_standing_power_plant()
+        if prev_shields_up and not cur_shields_up:
+            for st in structs:
+                if st["bdef"].get("shield_dome") and not st["disabled"]:
+                    bursts.append({"r": st["r"], "c": st["c"], "kind": "shield_down", "label": "SHIELDS DOWN!"})
+        prev_shields_up = cur_shields_up
+
+        # 3. Defender Turrets Fire
+        active_drones = [
+            u for u in units if u["alive"] and not u["exited"] and tick >= u["spawn_tick"] and u["depth"] >= 0
+        ]
+        for st in structs:
+            if st["disabled"] or not st["powered"]:
+                continue
+            if st["stun_ticks"] > 0:
+                st["stun_ticks"] -= 1
+                continue
+            base_dps = int(st["bdef"].get("turret_dps", 0))
+            if base_dps <= 0:
+                continue
+            rng = int(st["bdef"].get("turret_range", 1))
+            dps = int(round(base_dps * (1.0 + 0.25 * (st["level"] - 1)) * turret_mult))
+
+            # Find closest living drone within Chebyshev range
+            in_range: list[tuple[int, dict[str, Any], int, int]] = []
+            for u in active_drones:
+                if not u["alive"]:
+                    continue
+                ur, uc = _step_coord(edge, u["lane"], u["depth"])
+                dist = max(abs(ur - st["r"]), abs(uc - st["c"]))
+                if dist <= rng:
+                    in_range.append((dist, u, ur, uc))
+
+            if in_range:
+                in_range.sort(key=lambda x: (x[0], x[1]["hp"]))
+                _, tgt_u, tur, tuc = in_range[0]
+                tgt_u["hp"] = max(0, tgt_u["hp"] - dps)
+                if float(st["bdef"].get("turret_slow", 0)) > 0:
+                    tgt_u["slow_ticks"] = max(tgt_u["slow_ticks"], 2)
+                lasers.append(
+                    {
+                        "from_r": st["r"],
+                        "from_c": st["c"],
+                        "to_r": tur,
+                        "to_c": tuc,
+                        "color": st["bdef"]["accent"],
+                    }
+                )
+                if tgt_u["hp"] <= 0:
+                    tgt_u["alive"] = False
+                    drones_downed += 1
+                    bursts.append({"r": tur, "c": tuc, "kind": "drone_down", "label": "DOWNED!"})
+
+        # Snapshot frame for frontend live playback
+        frame_drones = []
+        for u in units:
+            if tick < u["spawn_tick"] or u["exited"] or u["depth"] < 0:
+                continue
+            ur, uc = _step_coord(edge, u["lane"], u["depth"])
+            frame_drones.append(
+                {
+                    "id": u["id"],
+                    "key": u["key"],
+                    "icon": u["icon"],
+                    "accent": u["accent"],
+                    "r": ur,
+                    "c": uc,
+                    "hp": u["hp"],
+                    "max_hp": u["max_hp"],
+                    "alive": u["alive"],
+                }
+            )
+
+        tile_hps = {
+            f"{st['r']},{st['c']}": max(15, min(100, int(round((st["hp_val"] / st["max_hp"]) * 100))))
+            for st in structs
+        }
+        frames.append(
+            {
+                "tick": tick,
+                "drones": frame_drones,
+                "lasers": lasers,
+                "bursts": bursts,
+                "shields_up": cur_shields_up,
+                "tile_hps": tile_hps,
+            }
+        )
+
+        # Early exit once all spawned drones have either died or exited
+        if all((not u["alive"] or u["exited"]) for u in units if tick >= u["spawn_tick"]) and tick >= 3:
+            if all(tick >= u["spawn_tick"] for u in units):
+                break
+
+    # Finalize updated defender tiles & damaged list
+    updated_tiles: list[dict[str, Any]] = []
+    damaged_structures: list[dict[str, Any]] = []
+    for st in structs:
+        end_pct = max(15, min(100, int(round((st["hp_val"] / st["max_hp"]) * 100))))
+        nt = dict(st["raw_ref"])
+        nt["hp"] = end_pct
+        updated_tiles.append(nt)
+        if end_pct < st["start_hp_pct"]:
+            damaged_structures.append(
+                {
+                    "r": st["r"],
+                    "c": st["c"],
+                    "type": st["type"],
+                    "name": st["name"],
+                    "hp_before": st["start_hp_pct"],
+                    "hp_after": end_pct,
+                    "hp_lost": st["start_hp_pct"] - end_pct,
+                }
+            )
+
+    surviving_drones = sum(1 for u in units if u["alive"])
+    attacker_won = tiles_breached > 0 or looted_cxp >= 15 or surviving_drones > 0 and (looted_alloy >= 15 or looted_data >= 10)
+    final_cxp = int(round(looted_cxp))
+    final_alloy = int(round(looted_alloy))
+    final_data = int(round(looted_data))
+    victory_bonus_cxp = (55 + tiles_breached * 25) if attacker_won else 0
+    salvage_alloy = drones_downed * 28
+
+    summary_waves = [
         {
             "wave": 1,
-            "title": f"Wave 1 • {doc['name']} Recon & Jamming",
-            "detail": (
-                f"EMP jamming suppressed {int(round(emp_reduction * 100))}% of turret targeting "
-                f"(Defense {raw_def} → {effective_def} PWR)."
-                if emp_reduction >= 0.03
-                else f"Minimal EMP disruption; defender grid holds at {raw_def} PWR."
-            ),
+            "title": f"{edge.upper()} Perimeter Assault",
+            "detail": f"Deployed {len(units)} drone squad(s); breached {tiles_breached} structure(s) ({surviving_drones}/{len(units)} squads survived).",
         },
         {
             "wave": 2,
-            "title": "Wave 2 • Drone Swarm Breach",
+            "title": "Heist Extraction",
             "detail": (
-                f"Strike fleet ({attacker_power} PWR) breached the district perimeter!"
+                f"Siphoned +{final_cxp:,} Vault CXP (+{victory_bonus_cxp:,} Breach Bounty), +{final_alloy:,} Alloy, & +{final_data:,} Data!"
                 if attacker_won
-                else f"Aegis defense bastion ({effective_def} PWR) repelled the strike fleet ({attacker_power} PWR)!"
+                else f"Assault repelled! Defender salvaged +{salvage_alloy:,} Alloy from {drones_downed} downed squad(s)."
             ),
         },
     ]
 
-    # Drone casualties (modified by doctrine casualty_mult)
-    raw_loss_ratio = (
-        min(0.45, max(0.10, (def_roll / max(1.0, atk_roll)) * 0.34))
-        if attacker_won
-        else min(0.75, max(0.35, (def_roll / max(1.0, atk_roll)) * 0.55))
-    )
-    loss_ratio = min(0.80, max(0.06, raw_loss_ratio * float(doc["casualty_mult"])))
-
-    lost_scout = min(scouts, int(round(scouts * loss_ratio)))
-    lost_emp = min(emps, int(round(emps * loss_ratio)))
-    lost_siege = min(sieges, int(round(sieges * loss_ratio)))
-    if not attacker_won and (lost_scout + lost_emp + lost_siege) == 0:
-        if scouts > 0:
-            lost_scout = 1
-        elif emps > 0:
-            lost_emp = 1
-        elif sieges > 0:
-            lost_siege = 1
-
-    cxp_looted = 0
-    alloy_looted = 0
-    data_looted = 0
-    salvage_alloy = 0
-    victory_bonus_cxp = 0
-
-    # Structural damage calculation on defender grid
-    updated_def_grid = [dict(t) for t in (defender_grid or [])]
-    damaged_structures: list[dict[str, Any]] = []
-
-    can_inflict_damage = updated_def_grid and (
-        attacker_won or (doctrine_key == "siege_breaker" and atk_roll >= def_roll * 0.72)
-    )
-    if can_inflict_damage:
-        # Build quick coord map to check adjacent Aegis Turrets
-        coord_map = {(int(t["r"]), int(t["c"])): t for t in updated_def_grid}
-        raw_siege = (
-            scouts * DRONE_BY_KEY["scout"]["siege_damage"]
-            + emps * DRONE_BY_KEY["emp"]["siege_damage"]
-            + sieges * DRONE_BY_KEY["siege"]["siege_damage"]
-        ) * float(doc["structure_damage_mult"])
-        if not attacker_won:
-            raw_siege *= 0.45
-
-        hit_count = min(
-            len(updated_def_grid),
-            max(1, min(4, 1 + (1 if sieges >= 1 else 0) + (1 if doctrine_key == "siege_breaker" else 0) + (1 if raw_siege >= 60 else 0))),
-        )
-        candidates = [t for t in updated_def_grid if int(t.get("hp", 100)) > 20]
-        if not candidates:
-            candidates = updated_def_grid
-        chosen_targets = random.sample(candidates, min(hit_count, len(candidates)))
-
-        global_shield = defender_metrics.get("damage_shield_pct", 0) / 100.0
-        for tgt in chosen_targets:
-            tr, tc = int(tgt["r"]), int(tgt["c"])
-            # Orthogonally adjacent Aegis Turret grants -35% local damage mitigation
-            adj_turret = any(
-                coord_map.get((tr + dr, tc + dc), {}).get("type") == "aegis_turret"
-                for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1))
-            )
-            mitigation = min(0.75, global_shield + (0.35 if adj_turret else 0.0))
-            base_drop = min(52, max(14, int(round((14 + raw_siege * 0.28) * random.uniform(0.85, 1.15)))))
-            hp_loss = max(6, int(round(base_drop * (1.0 - mitigation))))
-            old_hp = max(10, min(100, int(tgt.get("hp", 100))))
-            new_hp = max(15, old_hp - hp_loss)
-            tgt["hp"] = new_hp
-            bname = BUILDING_BY_KEY.get(str(tgt["type"]), {}).get("name", str(tgt["type"]))
-            damaged_structures.append(
-                {
-                    "r": tr,
-                    "c": tc,
-                    "type": str(tgt["type"]),
-                    "name": bname,
-                    "hp_before": old_hp,
-                    "hp_after": new_hp,
-                    "hp_lost": old_hp - new_hp,
-                }
-            )
-
-    if attacker_won:
-        vault_shield = defender_metrics.get("vault_shield_pct", 0) / 100.0
-        loot_bonus = min(
-            0.25,
-            scouts * DRONE_BY_KEY["scout"]["loot_bonus"]
-            + emps * DRONE_BY_KEY["emp"]["loot_bonus"]
-            + sieges * DRONE_BY_KEY["siege"]["loot_bonus"],
-        )
-        steal_frac = min(0.55, max(0.16, (0.28 + loot_bonus) * (1.0 - vault_shield)))
-        cxp_looted = int(round(max(0.0, defender_vault_cxp) * min(0.60, steal_frac * float(doc["cxp_loot_mult"]))))
-        alloy_looted = int(round(max(0.0, defender_alloy) * min(0.42, steal_frac * 0.68 * float(doc["alloy_loot_mult"]))))
-        data_looted = int(round(max(0.0, defender_data) * min(0.38, steal_frac * 0.55 * float(doc["data_loot_mult"]))))
-        victory_bonus_cxp = 75 + min(185, int(defender_metrics["district_level"] * 15))
-
-        dmg_note = (
-            f" Damaged {len(damaged_structures)} enemy structure(s)!"
-            if damaged_structures
-            else ""
-        )
-        waves.append(
-            {
-                "wave": 3,
-                "title": "Wave 3 • Extraction & Bombardment",
-                "detail": (
-                    f"Looted +{cxp_looted:,} Vault CXP (+{victory_bonus_cxp:,} Bounty), "
-                    f"+{alloy_looted:,} Alloy, and +{data_looted:,} Data!{dmg_note}"
-                ),
-            }
-        )
-    else:
-        salvage_alloy = 35 + (lost_scout * 10 + lost_emp * 20 + lost_siege * 35)
-        dmg_note = (
-            f" Siege fire still scorched {len(damaged_structures)} outer structure(s)."
-            if damaged_structures
-            else ""
-        )
-        waves.append(
-            {
-                "wave": 3,
-                "title": "Wave 3 • Defense Salvage",
-                "detail": (
-                    f"Defender salvaged +{salvage_alloy:,} Alloy from {lost_scout + lost_emp + lost_siege} downed drone(s).{dmg_note}"
-                ),
-            }
-        )
-
     return {
-        "doctrine_key": doc["key"],
-        "doctrine_name": doc["name"],
         "attacker_won": attacker_won,
-        "attacker_power": attacker_power,
-        "defender_power": effective_def,
-        "cxp_looted": cxp_looted,
+        "attack_edge": edge,
+        "attacker_power": len(units) * 35,
+        "defender_power": int(defender_enriched_district.get("defense_rating", 40)),
+        "cxp_looted": final_cxp,
         "victory_bonus_cxp": victory_bonus_cxp,
-        "alloy_looted": alloy_looted,
-        "data_looted": data_looted,
+        "alloy_looted": final_alloy,
+        "data_looted": final_data,
         "salvage_alloy": salvage_alloy,
-        "drones_lost": {
-            "scout": lost_scout,
-            "emp": lost_emp,
-            "siege": lost_siege,
-        },
+        "tiles_breached": tiles_breached,
+        "drones_downed": drones_downed,
         "damaged_structures": damaged_structures,
-        "defender_grid_after": updated_def_grid,
-        "waves": waves,
+        "defender_tiles_after": updated_tiles,
+        "frames": frames,
+        "waves": summary_waves,
     }

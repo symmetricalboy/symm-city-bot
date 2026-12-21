@@ -687,6 +687,29 @@ class Database:
                 CREATE INDEX IF NOT EXISTS idx_build_raids_participants
                     ON build_raids (created_at DESC, attacker_id, defender_id);
 
+                -- One-time reset of legacy single-grid Build v1 cities when upgrading to Districts v2 Metropolis
+                DO $$
+                BEGIN
+                    IF NOT EXISTS (
+                        SELECT 1
+                        FROM information_schema.columns
+                        WHERE table_schema = current_schema()
+                          AND table_name = 'build_cities'
+                          AND column_name = 'metropolis_v2_json'
+                    ) THEN
+                        TRUNCATE TABLE build_cities, build_raids RESTART IDENTITY;
+                    END IF;
+                END $$;
+
+                ALTER TABLE build_cities ADD COLUMN IF NOT EXISTS metropolis_v2_json JSONB;
+                ALTER TABLE build_cities ADD COLUMN IF NOT EXISTS fuel DOUBLE PRECISION NOT NULL DEFAULT 120;
+                ALTER TABLE build_cities ADD COLUMN IF NOT EXISTS ordinance VARCHAR(32) NOT NULL DEFAULT 'balanced';
+                ALTER TABLE build_cities ADD COLUMN IF NOT EXISTS budget_json JSONB NOT NULL DEFAULT '{"utilities": 2, "welfare": 2, "research": 1, "defense": 1}'::jsonb;
+                ALTER TABLE build_cities ADD COLUMN IF NOT EXISTS petitions_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+                ALTER TABLE build_cities ADD COLUMN IF NOT EXISTS buffs_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+                ALTER TABLE build_raids ADD COLUMN IF NOT EXISTS district_slot SMALLINT NOT NULL DEFAULT 4;
+                ALTER TABLE build_raids ADD COLUMN IF NOT EXISTS replay_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+
                 CREATE TABLE IF NOT EXISTS stripe_donations (
                     session_id VARCHAR(128) PRIMARY KEY,
                     user_id BIGINT NOT NULL,

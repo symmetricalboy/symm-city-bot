@@ -707,7 +707,7 @@ export function App() {
       memories: 'Memory Library | symm.city',
       profile: 'Citizen Profiles | symm.city',
       triad: 'Triad | symm.city',
-      build: 'Build | symm.city',
+      build: 'Districts | symm.city',
       quiz: 'Quiz | symm.city',
       slots: 'Slots | symm.city',
       clicker: 'Clicker | symm.city',

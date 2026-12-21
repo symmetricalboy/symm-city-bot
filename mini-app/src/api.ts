@@ -4,6 +4,8 @@ import type {
   AppBackgroundDef,
   AppThemeDef,
   BootstrapPayload,
+  BuildAttackEdge,
+  BuildBudgetDeptKey,
   BuildCityState,
   BuildRaidResult,
   BuildStatePayload,
@@ -841,30 +843,56 @@ export const buildApi = {
       body: JSON.stringify({ city_name: cityName }),
     }),
 
-  construct: (r: number, c: number, buildingKey: string) =>
+  unlockDistrict: (slot: number) =>
     requestJson<{
       ok: boolean
-      cost_cxp: number
+      slot: number
+      district_name: string
+      state: BuildStatePayload
+    }>('/api/build/unlock-district', {
+      method: 'POST',
+      body: JSON.stringify({ slot }),
+    }),
+
+  construct: (slot: number, r: number, c: number, buildingKey: string) =>
+    requestJson<{
+      ok: boolean
       cost_alloy: number
       state: BuildStatePayload
     }>('/api/build/construct', {
       method: 'POST',
-      body: JSON.stringify({ r, c, building_key: buildingKey }),
+      body: JSON.stringify({ slot, r, c, building_key: buildingKey }),
     }),
 
-  upgrade: (r: number, c: number) =>
+  upgrade: (slot: number, r: number, c: number) =>
     requestJson<{ ok: boolean; new_level: number; state: BuildStatePayload }>(
       '/api/build/upgrade',
       {
         method: 'POST',
-        body: JSON.stringify({ r, c }),
+        body: JSON.stringify({ slot, r, c }),
       },
     ),
 
-  move: (fromR: number, fromC: number, toR: number, toC: number) =>
+  togglePower: (slot: number, r: number, c: number) =>
+    requestJson<{ ok: boolean; powered: boolean; state: BuildStatePayload }>(
+      '/api/build/toggle-power',
+      {
+        method: 'POST',
+        body: JSON.stringify({ slot, r, c }),
+      },
+    ),
+
+  move: (
+    slot: number,
+    fromR: number,
+    fromC: number,
+    toR: number,
+    toC: number,
+  ) =>
     requestJson<{ ok: boolean; state: BuildStatePayload }>('/api/build/move', {
       method: 'POST',
       body: JSON.stringify({
+        slot,
         from_r: fromR,
         from_c: fromC,
         to_r: toR,
@@ -872,17 +900,22 @@ export const buildApi = {
       }),
     }),
 
-  demolish: (r: number, c: number) =>
+  demolish: (slot: number, r: number, c: number) =>
     requestJson<{
       ok: boolean
       refund_alloy: number
       state: BuildStatePayload
     }>('/api/build/demolish', {
       method: 'POST',
-      body: JSON.stringify({ r, c }),
+      body: JSON.stringify({ slot, r, c }),
     }),
 
-  repair: (opts: { r?: number; c?: number; repairAll?: boolean }) =>
+  repair: (opts: {
+    slot?: number
+    r?: number
+    c?: number
+    repairAll?: boolean
+  }) =>
     requestJson<{
       ok: boolean
       repaired_count: number
@@ -891,42 +924,11 @@ export const buildApi = {
     }>('/api/build/repair', {
       method: 'POST',
       body: JSON.stringify({
+        slot: opts.slot ?? null,
         r: opts.r ?? null,
         c: opts.c ?? null,
         repair_all: Boolean(opts.repairAll),
       }),
-    }),
-
-  research: (buildingKey: string) =>
-    requestJson<{
-      ok: boolean
-      building_key: string
-      building_name: string
-      state: BuildStatePayload
-    }>('/api/build/research', {
-      method: 'POST',
-      body: JSON.stringify({ building_key: buildingKey }),
-    }),
-
-  allocateProject: (projectKey: string) =>
-    requestJson<{
-      ok: boolean
-      project_key: string
-      new_level: number
-      state: BuildStatePayload
-    }>('/api/build/project', {
-      method: 'POST',
-      body: JSON.stringify({ project_key: projectKey }),
-    }),
-
-  boostTile: (r: number, c: number) =>
-    requestJson<{
-      ok: boolean
-      new_boost: number
-      state: BuildStatePayload
-    }>('/api/build/boost-tile', {
-      method: 'POST',
-      body: JSON.stringify({ r, c }),
     }),
 
   harvest: () =>
@@ -936,36 +938,65 @@ export const buildApi = {
       state: BuildStatePayload
     }>('/api/build/harvest', { method: 'POST' }),
 
-  train: (unitKey: 'scout' | 'emp' | 'siege', count = 1) =>
+  setOrdinance: (ordinanceKey: string) =>
     requestJson<{
       ok: boolean
-      trained: number
-      unit_key: string
+      ordinance: string
       state: BuildStatePayload
-    }>('/api/build/train', {
+    }>('/api/build/ordinance', {
       method: 'POST',
-      body: JSON.stringify({ unit_key: unitKey, count }),
+      body: JSON.stringify({ ordinance_key: ordinanceKey }),
     }),
 
-  shield: () =>
+  setBudget: (budget: Record<BuildBudgetDeptKey, number>) =>
     requestJson<{
       ok: boolean
-      shield_hours: number
+      budget: Record<BuildBudgetDeptKey, number>
       state: BuildStatePayload
-    }>('/api/build/shield', { method: 'POST' }),
-
-  raid: (
-    targetUserId: number,
-    doctrine: 'siphon' | 'emp_blitz' | 'siege_breaker' = 'siphon',
-  ) =>
-    requestJson<{
-      ok: boolean
-      defender_name: string
-      result: BuildRaidResult
-      state: BuildStatePayload
-    }>('/api/build/raid', {
+    }>('/api/build/budget', {
       method: 'POST',
-      body: JSON.stringify({ target_user_id: targetUserId, doctrine }),
+      body: JSON.stringify({ budget }),
+    }),
+
+  setCharter: (slot: number, charterKey: string) =>
+    requestJson<{
+      ok: boolean
+      slot: number
+      charter: string
+      state: BuildStatePayload
+    }>('/api/build/charter', {
+      method: 'POST',
+      body: JSON.stringify({ slot, charter_key: charterKey }),
+    }),
+
+  resolvePetition: (petitionId: string, choiceId: string) =>
+    requestJson<{
+      ok: boolean
+      summary: string
+      state: BuildStatePayload
+    }>('/api/build/petition', {
+      method: 'POST',
+      body: JSON.stringify({ petition_id: petitionId, choice_id: choiceId }),
+    }),
+
+  research: (buildingKey: string) =>
+    requestJson<{
+      ok: boolean
+      building_name: string
+      state: BuildStatePayload
+    }>('/api/build/research', {
+      method: 'POST',
+      body: JSON.stringify({ building_key: buildingKey }),
+    }),
+
+  claimRndGrant: (grantKey: string) =>
+    requestJson<{
+      ok: boolean
+      grant_name: string
+      state: BuildStatePayload
+    }>('/api/build/rnd-grant', {
+      method: 'POST',
+      body: JSON.stringify({ grant_key: grantKey }),
     }),
 
   scout: (targetUserId: number) =>
@@ -973,14 +1004,30 @@ export const buildApi = {
       `/api/build/scout/${targetUserId}`,
     ),
 
-  buyTech: (techKey: string) =>
-    requestJson<{ ok: boolean; new_level: number; state: BuildStatePayload }>(
-      '/api/build/tech',
-      {
-        method: 'POST',
-        body: JSON.stringify({ tech_key: techKey }),
-      },
-    ),
+  raid: (opts: {
+    targetUserId: number
+    slot: number
+    attackEdge: BuildAttackEdge
+    squads: Array<{ squad_key: string; lane: number }>
+    orbital?: { power_key: string; r: number; c: number } | null
+  }) =>
+    requestJson<{
+      ok: boolean
+      defender_name: string
+      district_slot: number
+      fuel_spent: number
+      result: BuildRaidResult
+      state: BuildStatePayload
+    }>('/api/build/raid', {
+      method: 'POST',
+      body: JSON.stringify({
+        target_user_id: opts.targetUserId,
+        slot: opts.slot,
+        attack_edge: opts.attackEdge,
+        squads: opts.squads,
+        orbital: opts.orbital ?? null,
+      }),
+    }),
 
   selectCosmetic: (kind: 'biome' | 'core', itemKey: string) =>
     requestJson<{ ok: boolean; purchased: boolean; state: BuildStatePayload }>(
