@@ -1000,12 +1000,13 @@ async def generate_json(
     schema: dict[str, Any],
     *,
     system_instruction: str | None = None,
+    use_web_grounding: bool = False,
     thinking_level: str = "high",
     model: str = GEMINI_CHAT_MODEL,
 ) -> Any:
     """
     Generate schema-constrained structured JSON asynchronously (`gemini-helium`
-    with automatic retry & fallback to `gemini-3.5-flash-lite`).
+    with optional Google Search + URL Context grounding and automatic retry/fallback).
     """
     norm_model = _normalize_model_id(model)
     kwargs: dict[str, Any] = {
@@ -1023,15 +1024,34 @@ async def generate_json(
     }
     if system_instruction:
         kwargs["system_instruction"] = system_instruction
+    if use_web_grounding:
+        kwargs["tools"] = [{"type": "google_search"}, {"type": "url_context"}]
 
-    _, _, parsed = await _create_chat_interaction_with_fallback(
-        kwargs,
-        start_model=norm_model,
-        base_timeout_sec=120.0,
-        require_text_only=True,
-        validator=_parse_json_response_text,
-    )
-    return parsed
+    try:
+        _, _, parsed = await _create_chat_interaction_with_fallback(
+            kwargs,
+            start_model=norm_model,
+            base_timeout_sec=150.0 if use_web_grounding else 120.0,
+            require_text_only=True,
+            validator=_parse_json_response_text,
+        )
+        return parsed
+    except Exception as first_err:
+        if use_web_grounding and "tools" in kwargs:
+            logger.warning(
+                "Grounded generate_json failed (%s); retrying structured JSON without web tools.",
+                first_err,
+            )
+            fallback_kwargs = {k: v for k, v in kwargs.items() if k != "tools"}
+            _, _, parsed = await _create_chat_interaction_with_fallback(
+                fallback_kwargs,
+                start_model=norm_model,
+                base_timeout_sec=120.0,
+                require_text_only=True,
+                validator=_parse_json_response_text,
+            )
+            return parsed
+        raise
 
 
 async def run_agentic_interaction(

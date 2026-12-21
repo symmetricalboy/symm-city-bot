@@ -6908,14 +6908,24 @@ class Database:
                 await conn.execute(
                     "UPDATE mini_app_activity_log SET memory_digested = TRUE WHERE memory_digested = FALSE"
                 )
-                dirty_res = await conn.execute(
-                    "UPDATE user_memory_profiles SET dossier_dirty = TRUE"
+                affected_uids = sorted(
+                    {
+                        int(r["subject_user_id"])
+                        for r in deleted_rows
+                        if r["subject_user_id"] and int(r["subject_user_id"]) > 0
+                    }
                 )
-                dirty_cnt = (
-                    int(dirty_res.split()[-1])
-                    if isinstance(dirty_res, str) and dirty_res.split()[-1].isdigit()
-                    else 0
-                )
+                dirty_cnt = 0
+                if affected_uids:
+                    dirty_res = await conn.execute(
+                        "UPDATE user_memory_profiles SET dossier_dirty = TRUE WHERE user_id = ANY($1::bigint[])",
+                        affected_uids,
+                    )
+                    dirty_cnt = (
+                        int(dirty_res.split()[-1])
+                        if isinstance(dirty_res, str) and dirty_res.split()[-1].isdigit()
+                        else 0
+                    )
                 return {
                     "deleted_docs": len(deleted_rows),
                     "marked_dirty_profiles": dirty_cnt,

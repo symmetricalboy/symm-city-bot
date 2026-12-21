@@ -106,7 +106,7 @@ BOT_NOISE_PREFIXES = (
     "🇸🇦 [AR]",
 )
 
-CURATION_INTERVAL_SECONDS = 6 * 3600
+CURATION_INTERVAL_SECONDS = 3 * 3600
 SYMM_OWNER_USER_ID = int(os.getenv("BOT_OWNER_ID") or 6897577770)
 
 NOISE_COMMAND_RE = re.compile(
@@ -295,6 +295,7 @@ STRICT ANTI-NOISE & ANTI-RECENCY RULES:
 - Do NOT extract facts from `[BOT]` or `[BOT_CONTEXT]` messages.
 - Score newly mentioned single-conversation topics conservatively (`4.5–6.5`). Reserve `7.0+` strictly for foundational biographical `USER_FACT`s, major `PROJECT_KNOWLEDGE`, or explicit `DIRECTIVE`s.
 - Give canonical, reusable `title`s (e.g. "SnotGoblin's Ibanez RGA42FM Guitar", "Amir's Life & Languages in Iran") so future mentions merge cleanly.
+- You have `google_search` and `url_context` grounding available: use them when a message shares a URL or mentions specific external hardware, software, music gear, games, or public projects so titles and technical details are accurate — never invent personal facts about members that they did not express.
 - Do NOT rewrite user bios here (holistic dossiers are synthesized separately from each user's full multi-year archive). Only emit `alias_updates` if a member reveals a new real name or nickname.
 - If a slice contains only small talk or routine arcade chatter, return `{"memories": [], "alias_updates": []}`.
 """
@@ -343,7 +344,7 @@ You are given the **complete stratified historical memory inventory** for one co
 Your task is to synthesize a **timeless, holistic, deeply insightful Citizen Dossier**:
 1. **Full-Depth Identity Over Recency**: Weight enduring passions, multi-year projects, creative work, career/studies, hardware/instruments, worldview, and recurring personality traits far above anything they happened to chat about in the last hour or day. Recent topics are tiny footnotes unless reinforced repeatedly across time.
 2. **ZERO Arcade / Slot-Machine Telemetry**: NEVER define a citizen's bio, personality, interests, or notable facts by their `symm.city` slot machine jackpots, CXP win streaks, Piggy Vault raids, heist shields, or Mini App achievement unlocks! (If the citizen is `symm` / `symmetricalboy` / Dylan, DO highlight him as the creator/architect of `symm.city`, `Symmetris`, `Wristy`, ATProto apps, electronic music, etc. — as a *creator and builder*, never as a slot-machine player!)
-3. **Specificity & Insight**: Isolate concrete, interesting details (e.g., specific instruments like an Ibanez RGA42FM, specific software/music history like FL Studio since 2005, specific philosophies on symmetry/AI/ATProto, languages spoken, real cities/timezones) rather than generic platitudes.
+3. **Specificity & Insight**: Isolate concrete, interesting details (e.g., specific instruments like an Ibanez RGA42FM, specific software/music history like FL Studio since 2005, specific philosophies on symmetry/AI/ATProto, languages spoken, real cities/timezones) rather than generic platitudes. You may use `google_search` / `url_context` to verify technical terms, hardware/software models, protocols, or public project URLs referenced in the citizen's memories, while ensuring every personal biographical claim comes strictly from their stored memory inventory.
 """
 
 CURATOR_AUDIT_SCHEMA: dict[str, Any] = {
@@ -854,7 +855,7 @@ class MemoryEngine:
                         await asyncio.sleep(1.5)
                         continue
 
-                    # 2. Initial v1 Memory Curation Overhaul OR Scheduled 6-Hour Curator Job
+                    # 2. Initial v1 Memory Curation Overhaul OR Scheduled 3-Hour Curator Job
                     cur_state = await db.get_memory_curation_state()
                     now_utc = datetime.now(timezone.utc)
                     last_cur = cur_state.get("last_curation_at")
@@ -869,7 +870,7 @@ class MemoryEngine:
                         await asyncio.sleep(2.0)
                         continue
                     elif since_cur >= CURATION_INTERVAL_SECONDS:
-                        logger.info("Running scheduled 6-hour Memory Curator maintenance pass...")
+                        logger.info("Running scheduled 3-hour Memory Curator maintenance pass...")
                         await self.run_memory_curation_cycle(force_full_rebuild=False)
                         await asyncio.sleep(2.0)
                         continue
@@ -1116,6 +1117,7 @@ class MemoryEngine:
                     prompt,
                     DIGESTION_RESPONSE_SCHEMA,
                     system_instruction=DIGESTION_SYSTEM_PROMPT,
+                    use_web_grounding=True,
                     thinking_level=thinking_level,
                 )
             except Exception as e:
@@ -1295,6 +1297,7 @@ class MemoryEngine:
                 dossier_prompt,
                 HOLISTIC_DOSSIER_SCHEMA,
                 system_instruction=HOLISTIC_DOSSIER_SYSTEM_PROMPT,
+                use_web_grounding=True,
                 thinking_level="high",
             )
         except Exception as exc:
@@ -1322,13 +1325,21 @@ class MemoryEngine:
         )
         return True
 
-    async def run_memory_curation_cycle(self, *, force_full_rebuild: bool = False) -> dict[str, int]:
+    async def run_memory_curation_cycle(
+        self,
+        *,
+        force_full_rebuild: bool = False,
+        audit_offset: int = 0,
+        similarity_threshold: float = 0.865,
+        skip_pairs: set[tuple[int, int]] | None = None,
+        compile_dossiers: bool = True,
+    ) -> dict[str, int]:
         """
-        Scheduled & on-demand Memory Curator:
+        Scheduled (every 3 hours) & on-demand Memory Curator:
           1. Purges automated Mini App game-telemetry / broadcast spam memories.
-          2. Audits borderline arcade/stat-mentioning memories with Gemini to prune pure telemetry
-             while preserving real project knowledge & organic multi-person community stories.
-          3. Finds `pgvector` semantic duplicate pairs (`similarity >= 0.865`) and merges them
+          2. Audits borderline arcade/stat-mentioning memories with Gemini (grounded with Search)
+             to prune pure telemetry while preserving real project knowledge & organic community stories.
+          3. Finds `pgvector` semantic duplicate pairs (`similarity >= similarity_threshold`) and merges them
              into consolidated canonical entries with combined reinforcement counts.
           4. Applies score normalization & gentle staleness decay to unreinforced one-off tangents.
           5. Re-synthesizes holistic full-history Citizen Dossiers for dirty (or all) citizens.
@@ -1354,8 +1365,9 @@ class MemoryEngine:
                           OR summary ~* '(jackpot|slot|spin|cxp|heist|steal|triad|clicker|curio|achievement|leaderboard|streak|payout|wager)'
                       )
                     ORDER BY id DESC
-                    LIMIT 60
-                    """
+                    LIMIT 60 OFFSET $1
+                    """,
+                    max(0, int(audit_offset)),
                 )
 
             if suspect_rows:
@@ -1375,6 +1387,7 @@ class MemoryEngine:
                         audit_prompt,
                         CURATOR_AUDIT_SCHEMA,
                         system_instruction="You are a strict memory quality curator removing in-app arcade/gambling stat clutter while protecting real human biography, engineering lore, and genuine social humor.",
+                        use_web_grounding=True,
                         thinking_level="high",
                     )
                     if isinstance(audit_res, dict):
@@ -1401,18 +1414,32 @@ class MemoryEngine:
                 except Exception as exc:
                     logger.warning("Curator suspect audit pass error: %s", exc)
 
-            # 3. Semantic pgvector duplicate consolidation
+            # 3. Semantic pgvector duplicate consolidation (vertex-disjoint wave evaluated concurrently)
             merged_n = 0
+            fetch_limit = 200 if skip_pairs is not None else 50
             dup_pairs = await db.find_semantic_duplicate_pairs(
-                similarity_threshold=0.865, limit=30
+                similarity_threshold=similarity_threshold, limit=fetch_limit
             )
-            consumed_ids: set[int] = set()
+            wave_pairs: list[dict[str, Any]] = []
+            wave_doc_ids: set[int] = set()
             for pair in dup_pairs:
+                if len(wave_pairs) >= 30:
+                    break
                 id_a = int(pair["id_a"])
                 id_b = int(pair["id_b"])
-                if id_a in consumed_ids or id_b in consumed_ids:
+                pair_key = (min(id_a, id_b), max(id_a, id_b))
+                if skip_pairs is not None and pair_key in skip_pairs:
                     continue
+                if id_a in wave_doc_ids or id_b in wave_doc_ids:
+                    continue
+                wave_doc_ids.update([id_a, id_b])
+                wave_pairs.append(pair)
 
+            merge_sem = asyncio.Semaphore(5)
+
+            async def _judge_pair(pair: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
+                id_a = int(pair["id_a"])
+                id_b = int(pair["id_b"])
                 merge_prompt = (
                     f"Subject: {pair.get('subject_name') or 'symm.city'} (similarity={float(pair['similarity']):.3f})\n"
                     f"Memory A [id={id_a}, cat={pair['cat_a']}, imp={pair['imp_a']}, reinf={pair['reinf_a']}]:\n"
@@ -1420,29 +1447,40 @@ class MemoryEngine:
                     f"Memory B [id={id_b}, cat={pair['cat_b']}, imp={pair['imp_b']}, reinf={pair['reinf_b']}]:\n"
                     f"  Title: {pair['title_b']}\n  Summary: {pair['summary_b']}\n  Content: {pair['content_b']}\n"
                 )
-                try:
-                    m_res = await generate_json(
-                        merge_prompt,
-                        CURATOR_MERGE_SCHEMA,
-                        system_instruction=(
-                            "Decide whether Memory A and Memory B cover substantially the same fact/topic and should "
-                            "be consolidated into one richer canonical memory preserving all specific details (models, dates, quotes). "
-                            "Set `is_pure_arcade_spam=true` ONLY if both are pure symm.city slot/game payout telemetry."
-                        ),
-                        thinking_level="high",
-                    )
-                except Exception as exc:
-                    logger.debug("Curator pair merge check failed (%d, %d): %s", id_a, id_b, exc)
-                    continue
+                async with merge_sem:
+                    try:
+                        m_res = await generate_json(
+                            merge_prompt,
+                            CURATOR_MERGE_SCHEMA,
+                            system_instruction=(
+                                "Decide whether Memory A and Memory B cover substantially the same fact/topic and should "
+                                "be consolidated into one richer canonical memory preserving all specific details (models, dates, quotes). "
+                                "Use google_search / url_context if needed to verify whether two referenced products/projects/terms are the same thing. "
+                                "Set `is_pure_arcade_spam=true` ONLY if both are pure symm.city slot/game payout telemetry."
+                            ),
+                            use_web_grounding=True,
+                            thinking_level="high",
+                        )
+                        return pair, m_res if isinstance(m_res, dict) else None
+                    except Exception as exc:
+                        logger.debug("Curator pair merge check failed (%d, %d): %s", id_a, id_b, exc)
+                        return pair, None
 
+            judged_results = await asyncio.gather(*(_judge_pair(p) for p in wave_pairs)) if wave_pairs else []
+
+            for pair, m_res in judged_results:
+                id_a = int(pair["id_a"])
+                id_b = int(pair["id_b"])
+                pair_key = (min(id_a, id_b), max(id_a, id_b))
                 if not isinstance(m_res, dict):
                     continue
                 if m_res.get("is_pure_arcade_spam"):
                     await db.delete_memory_documents_by_ids([id_a, id_b])
-                    consumed_ids.update([id_a, id_b])
                     audited_pruned += 2
                     continue
                 if not m_res.get("should_merge"):
+                    if skip_pairs is not None:
+                        skip_pairs.add(pair_key)
                     continue
 
                 m_title = (m_res.get("merged_title") or pair["title_a"]).strip()[:255]
@@ -1545,23 +1583,27 @@ class MemoryEngine:
                                 "UPDATE user_memory_profiles SET dossier_dirty = TRUE WHERE user_id = $1",
                                 subj_uid,
                             )
-                consumed_ids.update([id_a, id_b])
                 merged_n += 1
 
             # 4. Score calibration & unreinforced tangent decay
             reweighted_n = await db.apply_memory_decay_and_reweighting()
 
             # 5. Holistic full-history Dossier compilation
-            target_uids = await db.get_dirty_dossier_user_ids(
-                limit=50 if force_full_rebuild else 15,
-                force_all=force_full_rebuild,
-            )
             dossiers_built = 0
-            for t_uid in target_uids:
-                ok = await self.compile_holistic_user_dossier(t_uid)
-                if ok:
-                    dossiers_built += 1
-                await asyncio.sleep(0.8)
+            if compile_dossiers:
+                target_uids = await db.get_dirty_dossier_user_ids(
+                    limit=50 if force_full_rebuild else 15,
+                    force_all=force_full_rebuild,
+                )
+                dossier_sem = asyncio.Semaphore(4)
+
+                async def _build_one(uid_val: int) -> bool:
+                    async with dossier_sem:
+                        return await self.compile_holistic_user_dossier(uid_val)
+
+                if target_uids:
+                    built_flags = await asyncio.gather(*(_build_one(u) for u in target_uids))
+                    dossiers_built = sum(1 for ok in built_flags if ok)
 
             await db.mark_memory_curation_completed(mark_v1_done=True)
             summary_stats = {
