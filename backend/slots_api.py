@@ -344,7 +344,8 @@ UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
 }
 
 # ---------------------------------------------------------------------------
-# CABINET SKINS (5 Buyable + 2 Ultra-Rare Reel-Drop Exclusives) & MILESTONES
+# CABINET SKINS (9 Buyable + 3 Ultra-Rare Reel-Drop Exclusives),
+# REEL ICON ART THEMES (6) & SOUND EFFECT PACKS (4)
 # ---------------------------------------------------------------------------
 
 CABINET_SKINS: list[dict[str, Any]] = [
@@ -373,6 +374,18 @@ CABINET_SKINS: list[dict[str, Any]] = [
         "reel_drop_only": False,
     },
     {
+        "key": "crimson_velvet",
+        "name": "Crimson Velvet Lounge",
+        "cost": 2200,
+        "badge": "🍒",
+        "frame_grad": "linear-gradient(155deg, #fb7185 0%, #be123c 50%, #3b0712 100%)",
+        "accent_color": "#fb7185",
+        "glow_color": "rgba(251, 113, 133, 0.50)",
+        "reel_tint": "#1a060b",
+        "tagline": "Plush velvet ruby & champagne-rose VIP parlor frame.",
+        "reel_drop_only": False,
+    },
+    {
         "key": "boinker_pink",
         "name": "Boinker Bubblegum Deluxe",
         "cost": 3200,
@@ -385,6 +398,30 @@ CABINET_SKINS: list[dict[str, Any]] = [
         "reel_drop_only": False,
     },
     {
+        "key": "sunset_vapor",
+        "name": "Sunset Outrun 1986",
+        "cost": 4500,
+        "badge": "🌅",
+        "frame_grad": "linear-gradient(155deg, #fb923c 0%, #ec4899 50%, #311042 100%)",
+        "accent_color": "#fb923c",
+        "glow_color": "rgba(251, 146, 60, 0.52)",
+        "reel_tint": "#180a1f",
+        "tagline": "Tangerine sunset gradient into retro magenta twilight.",
+        "reel_drop_only": False,
+    },
+    {
+        "key": "arctic_chrome",
+        "name": "Cryo Chrome Vault",
+        "cost": 6000,
+        "badge": "❄️",
+        "frame_grad": "linear-gradient(155deg, #e0f2fe 0%, #38bdf8 48%, #0f172a 100%)",
+        "accent_color": "#7dd3fc",
+        "glow_color": "rgba(125, 211, 252, 0.52)",
+        "reel_tint": "#061320",
+        "tagline": "Sub-zero brushed titanium & frosted glacier glass.",
+        "reel_drop_only": False,
+    },
+    {
         "key": "emerald_vip",
         "name": "High-Limit Emerald",
         "cost": 7500,
@@ -394,6 +431,18 @@ CABINET_SKINS: list[dict[str, Any]] = [
         "glow_color": "rgba(52, 211, 153, 0.48)",
         "reel_tint": "#061c17",
         "tagline": "Monte Carlo high-roller felt green & brushed gold trim.",
+        "reel_drop_only": False,
+    },
+    {
+        "key": "toxic_hazard",
+        "name": "Bio-Neon Overclock",
+        "cost": 12000,
+        "badge": "☢️",
+        "frame_grad": "linear-gradient(155deg, #bef264 0%, #65a30d 48%, #111827 100%)",
+        "accent_color": "#a3e635",
+        "glow_color": "rgba(163, 230, 53, 0.52)",
+        "reel_tint": "#0a1608",
+        "tagline": "Radioactive volt-lime circuitry encased in carbon steel.",
         "reel_drop_only": False,
     },
     {
@@ -432,10 +481,118 @@ CABINET_SKINS: list[dict[str, Any]] = [
         "tagline": "REEL DROP EXCLUSIVE — Mythic white-gold & plasma cabinet forged on the reels.",
         "reel_drop_only": True,
     },
+    {
+        "key": "celestial_prism",
+        "name": "Celestial Prism // Aurora",
+        "cost": 0,
+        "badge": "🌌",
+        "frame_grad": "linear-gradient(155deg, #e879f9 0%, #38bdf8 45%, #1e1b4b 100%)",
+        "accent_color": "#e879f9",
+        "glow_color": "rgba(232, 121, 249, 0.64)",
+        "reel_tint": "#0b0820",
+        "tagline": "REEL DROP EXCLUSIVE — Starlight aurora borealis prism chassis won only from spinning.",
+        "reel_drop_only": True,
+    },
 ]
 
 SKIN_BY_KEY = {s["key"]: s for s in CABINET_SKINS}
 REEL_EXCLUSIVE_SKIN_KEYS = [s["key"] for s in CABINET_SKINS if s.get("reel_drop_only")]
+
+REEL_THEMES: list[dict[str, Any]] = [
+    {
+        "key": "arcade_gloss",
+        "name": "Arcade Gloss",
+        "cost": 0,
+        "badge": "✨",
+        "accent_color": "#38bdf8",
+        "preview_bg": "linear-gradient(145deg, #0f172a 0%, #1e293b 100%)",
+        "tagline": "Vibrant glossy 3D arcade emblems with studio specular highlights.",
+    },
+    {
+        "key": "cyber_neon",
+        "name": "Neon Wireframe",
+        "cost": 2000,
+        "badge": "⚡",
+        "accent_color": "#22d3ee",
+        "preview_bg": "linear-gradient(145deg, #040b18 0%, #0f172a 100%)",
+        "tagline": "Hollow laser-etched vector outlines glowing over dark cyber-glass.",
+    },
+    {
+        "key": "retro_pixel",
+        "name": "8-Bit Pixel",
+        "cost": 3500,
+        "badge": "👾",
+        "accent_color": "#a3e635",
+        "preview_bg": "linear-gradient(145deg, #0f1a12 0%, #1a2e1f 100%)",
+        "tagline": "Crisp retro 1988 pixel-art sprites crafted on a sharp blocky grid.",
+    },
+    {
+        "key": "stained_glass",
+        "name": "Art Deco Glass",
+        "cost": 5500,
+        "badge": "🏛️",
+        "accent_color": "#fbbf24",
+        "preview_bg": "linear-gradient(145deg, #1c1308 0%, #2d1e0c 100%)",
+        "tagline": "Geometric cathedral stained-glass facets leaded in 24K gold.",
+    },
+    {
+        "key": "kawaii_pastel",
+        "name": "Kawaii Candy",
+        "cost": 8000,
+        "badge": "🍬",
+        "accent_color": "#f472b6",
+        "preview_bg": "linear-gradient(145deg, #27102a 0%, #3d163c 100%)",
+        "tagline": "Cute pastel chibi stickers with rosy cheeks & sugar sparkles.",
+    },
+    {
+        "key": "royal_gilded",
+        "name": "Obsidian & Gold",
+        "cost": 15000,
+        "badge": "👑",
+        "accent_color": "#fde047",
+        "preview_bg": "linear-gradient(145deg, #09090b 0%, #272013 100%)",
+        "tagline": "Luxury matte-obsidian medallions engraved in high-relief 24K gold.",
+    },
+]
+
+REEL_THEME_BY_KEY = {r["key"]: r for r in REEL_THEMES}
+
+SFX_PACKS: list[dict[str, Any]] = [
+    {
+        "key": "arcade_synth",
+        "name": "Classic Arcade",
+        "cost": 0,
+        "badge": "🎛️",
+        "accent_color": "#38bdf8",
+        "tagline": "Crisp modern synth reels, bright bell chimes, and neon fanfares.",
+    },
+    {
+        "key": "chiptune_8bit",
+        "name": "8-Bit Chiptune",
+        "cost": 2500,
+        "badge": "🕹️",
+        "accent_color": "#a3e635",
+        "tagline": "Nostalgic square-wave arpeggios, pulse blips, and retro victory jingles.",
+    },
+    {
+        "key": "vegas_mech",
+        "name": "Vegas Mechanical",
+        "cost": 4500,
+        "badge": "🔔",
+        "accent_color": "#fbbf24",
+        "tagline": "Heavy brass lever clicks, physical reel clunks, and warm coin cascades.",
+    },
+    {
+        "key": "cosmic_lofi",
+        "name": "Cosmic Lo-Fi",
+        "cost": 7000,
+        "badge": "🌌",
+        "accent_color": "#c084fc",
+        "tagline": "Velvet sine-wave chords, dreamy shimmer pads, and deep sub-bass drops.",
+    },
+]
+
+SFX_PACK_BY_KEY = {s["key"]: s for s in SFX_PACKS}
 ELIGIBLE_DROP_CURIOS = [
     c for c in CURIOS_CATALOG if c["tier"] in ("studio", "artisan", "relic", "monument")
 ]
@@ -560,6 +717,14 @@ class SlotUpgradeRequest(BaseModel):
 
 class EquipSkinRequest(BaseModel):
     skin_key: str = Field(min_length=1, max_length=48)
+
+
+class EquipReelThemeRequest(BaseModel):
+    theme_key: str = Field(min_length=1, max_length=48)
+
+
+class EquipSfxRequest(BaseModel):
+    sfx_key: str = Field(min_length=1, max_length=48)
 
 
 # ---------------------------------------------------------------------------
@@ -1285,6 +1450,10 @@ def _serialize_slots_state(
         "daily_drop_reset_sec": daily_reset_sec,
         "equipped_skin": s_row["equipped_skin"],
         "unlocked_skins": list(s_row.get("unlocked_skins") or ["vegas_gold"]),
+        "equipped_reel_theme": str(s_row.get("equipped_reel_theme") or "arcade_gloss"),
+        "unlocked_reel_themes": list(s_row.get("unlocked_reel_themes") or ["arcade_gloss"]),
+        "equipped_sfx": str(s_row.get("equipped_sfx") or "arcade_synth"),
+        "unlocked_sfx": list(s_row.get("unlocked_sfx") or ["arcade_synth"]),
         "claimed_milestones": list(s_row.get("claimed_milestones") or []),
         "total_pulls": int(s_row["total_pulls"]),
         "total_spins_spent": int(s_row["total_spins_spent"]),
@@ -1641,7 +1810,9 @@ def _build_catalog_payload() -> dict[str, Any]:
         "multi_options": MULTI_SPIN_OPTIONS,
         "upgrades": UPGRADE_TRACKS,
         "skins": CABINET_SKINS,
-        "milestones": MILESTONES,
+        "reel_themes": REEL_THEMES,
+        "sfx_packs": SFX_PACKS,
+        "milestones": [],
     }
 
 
@@ -2205,11 +2376,8 @@ async def post_slots_spin(
                     conn, uid, s_row, mult, snap["luck_ratio"], now_utc
                 )
 
-            new_milestones, ms_bal = await _check_and_award_milestones_in_tx(
-                conn, uid, s_row, now_utc
-            )
-            if ms_bal is not None:
-                u_row["cxp"] = ms_bal
+            # Milestones have been migrated to global Achievements (achievements_engine.py)
+            new_milestones: list[dict[str, Any]] = []
 
     prof_label = VOLATILITY_PROFILES[active_profile]["name"]
     is_jackpot = int(outcome["jackpots_hit"]) > 0
@@ -2481,11 +2649,8 @@ async def post_slots_double_up(
                 payout_out = 0
                 delta_out = -cur_amt
 
-            new_milestones, ms_bal = await _check_and_award_milestones_in_tx(
-                conn, uid, s_row, now_utc
-            )
-            if ms_bal is not None:
-                u_row["cxp"] = ms_bal
+            # Milestones have been migrated to global Achievements (achievements_engine.py)
+            new_milestones: list[dict[str, Any]] = []
 
     _schedule_slots_achievements(uid, disp)
 
@@ -2649,11 +2814,6 @@ async def post_slots_vault_raid(
                     },
                 )
                 u_row["cxp"] = new_bal
-                new_milestones, ms_bal = await _check_and_award_milestones_in_tx(
-                    conn, uid, s_row, now_utc
-                )
-                if ms_bal is not None:
-                    u_row["cxp"] = ms_bal
 
     if hot_hour_ignited:
         await db.log_mini_app_activity(
@@ -2931,6 +3091,158 @@ async def buy_or_equip_cabinet_skin(
                     delta_cxp=-cost,
                     sub_type="skin_buy",
                     metadata={"skin_key": payload.skin_key},
+                )
+                u_row["cxp"] = new_bal
+
+            pool_row = await _get_or_init_global_pool(conn, now_utc, for_update=False)
+
+        leaderboard = await _fetch_slots_leaderboard(conn, limit=30)
+
+    _schedule_slots_achievements(uid, disp)
+    return {
+        "ok": True,
+        "purchased": not already_owned,
+        "cost_cxp": cost,
+        "state": _serialize_slots_state(u_row, s_row, now_utc, pool_row),
+        "leaderboard": leaderboard,
+    }
+
+
+@slots_router.post("/reel-theme")
+async def buy_or_equip_reel_theme(
+    payload: EquipReelThemeRequest,
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    if not db.pool:
+        raise HTTPException(status_code=503, detail="Database unavailable.")
+
+    theme = REEL_THEME_BY_KEY.get(payload.theme_key)
+    if not theme:
+        raise HTTPException(status_code=400, detail="Unknown reel art theme.")
+
+    uid, disp, uname = _extract_auth_identity(auth_user)
+    now_utc = datetime.now(timezone.utc)
+
+    async with db.pool.acquire() as conn:
+        async with conn.transaction():
+            u_row, s_row, _ = await _ensure_user_and_slots_row(
+                conn, uid, disp, uname, now_utc
+            )
+            unlocked = list(s_row.get("unlocked_reel_themes") or ["arcade_gloss"])
+            already_owned = payload.theme_key in unlocked
+            cost = 0 if already_owned else int(theme["cost"])
+
+            if not already_owned:
+                cur_cxp = int(u_row.get("cxp") or 0)
+                if cur_cxp < cost:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Need {cost:,} CXP (you have {cur_cxp:,} CXP).",
+                    )
+                unlocked.append(payload.theme_key)
+
+            await conn.execute(
+                """
+                UPDATE slots_user_state
+                SET unlocked_reel_themes = $2::text[],
+                    equipped_reel_theme = $3,
+                    total_spent_cxp = total_spent_cxp + $4,
+                    updated_at = $5
+                WHERE user_id = $1
+                """,
+                uid,
+                unlocked,
+                payload.theme_key,
+                cost,
+                now_utc,
+            )
+            s_row["unlocked_reel_themes"] = unlocked
+            s_row["equipped_reel_theme"] = payload.theme_key
+            s_row["total_spent_cxp"] = int(s_row["total_spent_cxp"]) + cost
+
+            if cost > 0:
+                new_bal = await _apply_slots_cxp_delta_in_tx(
+                    conn,
+                    user_id=uid,
+                    delta_cxp=-cost,
+                    sub_type="reel_theme_buy",
+                    metadata={"theme_key": payload.theme_key},
+                )
+                u_row["cxp"] = new_bal
+
+            pool_row = await _get_or_init_global_pool(conn, now_utc, for_update=False)
+
+        leaderboard = await _fetch_slots_leaderboard(conn, limit=30)
+
+    _schedule_slots_achievements(uid, disp)
+    return {
+        "ok": True,
+        "purchased": not already_owned,
+        "cost_cxp": cost,
+        "state": _serialize_slots_state(u_row, s_row, now_utc, pool_row),
+        "leaderboard": leaderboard,
+    }
+
+
+@slots_router.post("/sfx")
+async def buy_or_equip_sfx_pack(
+    payload: EquipSfxRequest,
+    auth_user: dict = Depends(get_authenticated_user),
+):
+    if not db.pool:
+        raise HTTPException(status_code=503, detail="Database unavailable.")
+
+    pack = SFX_PACK_BY_KEY.get(payload.sfx_key)
+    if not pack:
+        raise HTTPException(status_code=400, detail="Unknown sound effects pack.")
+
+    uid, disp, uname = _extract_auth_identity(auth_user)
+    now_utc = datetime.now(timezone.utc)
+
+    async with db.pool.acquire() as conn:
+        async with conn.transaction():
+            u_row, s_row, _ = await _ensure_user_and_slots_row(
+                conn, uid, disp, uname, now_utc
+            )
+            unlocked = list(s_row.get("unlocked_sfx") or ["arcade_synth"])
+            already_owned = payload.sfx_key in unlocked
+            cost = 0 if already_owned else int(pack["cost"])
+
+            if not already_owned:
+                cur_cxp = int(u_row.get("cxp") or 0)
+                if cur_cxp < cost:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Need {cost:,} CXP (you have {cur_cxp:,} CXP).",
+                    )
+                unlocked.append(payload.sfx_key)
+
+            await conn.execute(
+                """
+                UPDATE slots_user_state
+                SET unlocked_sfx = $2::text[],
+                    equipped_sfx = $3,
+                    total_spent_cxp = total_spent_cxp + $4,
+                    updated_at = $5
+                WHERE user_id = $1
+                """,
+                uid,
+                unlocked,
+                payload.sfx_key,
+                cost,
+                now_utc,
+            )
+            s_row["unlocked_sfx"] = unlocked
+            s_row["equipped_sfx"] = payload.sfx_key
+            s_row["total_spent_cxp"] = int(s_row["total_spent_cxp"]) + cost
+
+            if cost > 0:
+                new_bal = await _apply_slots_cxp_delta_in_tx(
+                    conn,
+                    user_id=uid,
+                    delta_cxp=-cost,
+                    sub_type="sfx_pack_buy",
+                    metadata={"sfx_key": payload.sfx_key},
                 )
                 u_row["cxp"] = new_bal
 

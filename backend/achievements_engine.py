@@ -103,18 +103,27 @@ _RAW_ACHIEVEMENTS: list[tuple[str, str, str, str, str, str, int, int, str]] = [
     ("triad_cosmetic_1", "triad", "Styled Arena", "🎨", "silver", "triad_cosmetics_unlocked", 1, 1100, "Unlock a custom Symm Triad Board Skin or Deck Color."),
 
     # =====================================================================
-    # 4. SYMM SLOTS (11)
+    # 4. SYMM SLOTS (20)
     # =====================================================================
     ("slots_pull_1", "slots", "Insert Coin & Wager", "🎰", "bronze", "slots_pulls", 1, 150, "Take your first spin on Symm Slots."),
+    ("slots_spins_25", "slots", "First Frenzy", "🎰", "bronze", "slots_spins_spent", 25, 150, "Spend 25 total spins on Symm Slots."),
     ("slots_spins_100", "slots", "Reel Enthusiast", "🍒", "bronze", "slots_spins_spent", 100, 350, "Spend 100 spins on Symm Slots."),
+    ("slots_spins_150", "slots", "Reel Regular", "⚡", "bronze", "slots_spins_spent", 150, 400, "Spend 150 total spins on Symm Slots."),
     ("slots_spins_500", "slots", "Neon Floor Regular", "🔔", "silver", "slots_spins_spent", 500, 800, "Spend 500 spins on Symm Slots."),
+    ("slots_spins_750", "slots", "Slot Machine Veteran", "🔥", "silver", "slots_spins_spent", 750, 1000, "Spend 750 total spins on Symm Slots."),
     ("slots_spins_2500", "slots", "High-Limit Legend", "🍀", "gold", "slots_spins_spent", 2500, 2200, "Spend 2,500 spins on Symm Slots."),
     ("slots_bet_1000", "slots", "High-Stakes Wager", "💸", "silver", "slots_biggest_bet", 1000, 500, "Place a single spin wager of 1,000+ CXP."),
     ("slots_bet_10000", "slots", "Whale Wager", "🐋", "gold", "slots_biggest_bet", 2500, 1500, "Place a max 2,500+ CXP spin wager!"),
     ("slots_multi_25", "slots", "10× Overdrive Pull", "⚡", "silver", "slots_max_multi", 10, 650, "Rip a 10× Multi-Spin pull on Symm Slots."),
     ("slots_jackpot_1", "slots", "Triple-Seven Club", "🚨", "gold", "slots_jackpots", 1, 1400, "Hit a 3-of-a-kind 777 Jackpot payline!"),
     ("slots_jackpot_5", "slots", "Seven-Heaven VIP", "💎", "diamond", "slots_jackpots", 5, 5200, "Hit 5 Triple-7 Jackpots in Symm Slots!"),
+    ("slots_bigwin_2500", "slots", "High-Roller Hit", "💎", "silver", "slots_biggest_win", 2500, 450, "Win 2,500+ CXP in a single spin, Double-Up, or Vault Raid."),
+    ("slots_fever_1", "slots", "Fever Overdrive", "🌈", "silver", "slots_fever_rounds", 1, 400, "Trigger your first 8–12 Spin Fever Overdrive Bonus Round."),
+    ("slots_double_3", "slots", "Prism Gambler", "🪙", "silver", "slots_double_wins", 3, 500, "Win 3 Double-or-Dust prism flips."),
+    ("slots_drop_1", "slots", "Chase Collector", "✨", "gold", "slots_rare_drops", 1, 600, "Pull an ultra-rare non-CXP Chase Drop off the reels."),
+    ("slots_raid_1", "slots", "Piggy Breaker", "🐷", "bronze", "slots_raids", 1, 200, "Trigger your first 3-Hammer Piggy Vault Raid."),
     ("slots_raid_5", "slots", "Piggy Safecracker", "🐷", "silver", "slots_raids", 5, 700, "Trigger 5 Piggy Vault Smash Raids."),
+    ("slots_raid_15", "slots", "Master Safecracker", "🔨", "gold", "slots_raids", 15, 900, "Trigger 15 Piggy Vault Raids."),
     ("slots_skin_1", "slots", "Custom Marquee", "🏙️", "silver", "slots_skins_unlocked", 2, 450, "Unlock a custom Symm Slots cabinet skin."),
 
     # =====================================================================
@@ -423,9 +432,13 @@ async def collect_user_achievement_metrics(conn, user_id: int) -> dict[str, int]
         "slots_pulls": int((sl_st["total_pulls"] or 0) if sl_st else 0),
         "slots_spins_spent": int((sl_st["total_spins_spent"] or 0) if sl_st else 0),
         "slots_biggest_bet": int((sl_st.get("biggest_bet_cxp") or 0) if sl_st else 0),
+        "slots_biggest_win": int((sl_st.get("biggest_win_cxp") or 0) if sl_st else 0),
         "slots_max_multi": int((sl_st.get("max_multi_used") or 1) if (sl_st and int(sl_st["total_pulls"] or 0) > 0) else 0),
         "slots_jackpots": int((sl_st["total_jackpots"] or 0) if sl_st else 0),
         "slots_raids": int((sl_st["total_raids"] or 0) if sl_st else 0),
+        "slots_fever_rounds": int((sl_st.get("total_fever_rounds") or 0) if sl_st else 0),
+        "slots_double_wins": int((sl_st.get("total_double_wins") or 0) if sl_st else 0),
+        "slots_rare_drops": int((sl_st.get("total_rare_drops") or 0) if sl_st else 0),
         "slots_skins_unlocked": len(sl_st.get("unlocked_skins") or []) if sl_st else 0,
         # Clicker
         "clicker_taps": int((cl_st["total_taps"] or 0) if cl_st else 0),

@@ -363,7 +363,7 @@ export function App() {
   )
   const [quizTab, setQuizTab] = useState<QuizTab>('stage')
   const [buildTab, setBuildTab] = useState<BuildSubTab>('city')
-  const [slotsTab, setSlotsTab] = useState<SlotsSubTab>('play')
+  const [slotsTab, setSlotsTab] = useState<SlotsSubTab>('hub')
   const [clickerTab, setClickerTab] = useState<ClickerSubTab>('play')
   const [stealTab, setStealTab] = useState<StealSubTab>('heist')
   const [shopTab, setShopTab] = useState<GiftShopSubTab>(getInitialShopTab)
@@ -486,6 +486,9 @@ export function App() {
       const direction: 'forward' | 'backward' =
         VIEW_DEPTH[nextView] >= VIEW_DEPTH[prev] ? 'forward' : 'backward'
       runDirectionalTransition(direction, motionPaused, () => {
+        if (nextView === 'slots') {
+          setSlotsTab('hub')
+        }
         setAppView(nextView)
       })
       try {
@@ -516,6 +519,13 @@ export function App() {
   const navigateBack = useCallback(() => {
     triggerHaptic('select')
     const cur = appViewRef.current
+    if (cur === 'slots' && slotsTab !== 'hub') {
+      runDirectionalTransition('backward', motionPaused, () => {
+        setSlotsTab('hub')
+      })
+      window.scrollTo({ top: 0, behavior: 'auto' })
+      return
+    }
     if (cur === 'profile' && profileTargetUserId > 0) {
       runDirectionalTransition('backward', motionPaused, () => {
         setProfileTargetUserId(0)
@@ -543,7 +553,7 @@ export function App() {
       // Ignore
     }
     window.scrollTo({ top: 0, behavior: 'auto' })
-  }, [motionPaused, profileTargetUserId])
+  }, [motionPaused, profileTargetUserId, slotsTab])
 
   // Open Mandatory 5-Card Match Setup Modal — ALWAYS starting with 0 cards preselected!
   const openMatchSetupModal = useCallback((cfg: MatchSetupConfig) => {
@@ -1679,42 +1689,7 @@ export function App() {
                     onSelect: () => setQuizTab('ranks'),
                   },
                 ]
-              : appView === 'slots'
-                ? [
-                    {
-                      key: 'play',
-                      id: 'slots-tab-play',
-                      icon: 'slots',
-                      label: 'Machine',
-                      active: slotsTab === 'play',
-                      onSelect: () => setSlotsTab('play'),
-                    },
-                    {
-                      key: 'upgrades',
-                      id: 'slots-tab-upgrades',
-                      icon: 'bolt',
-                      label: 'Upgrades',
-                      active: slotsTab === 'upgrades',
-                      onSelect: () => setSlotsTab('upgrades'),
-                    },
-                    {
-                      key: 'shop',
-                      id: 'slots-tab-shop',
-                      icon: 'palette',
-                      label: 'Style',
-                      active: slotsTab === 'shop',
-                      onSelect: () => setSlotsTab('shop'),
-                    },
-                    {
-                      key: 'ranks',
-                      id: 'slots-tab-ranks',
-                      icon: 'trophy',
-                      label: 'Ranks',
-                      active: slotsTab === 'ranks',
-                      onSelect: () => setSlotsTab('ranks'),
-                    },
-                  ]
-                : appView === 'clicker'
+              : appView === 'clicker'
                   ? [
                       {
                         key: 'play',
@@ -1835,7 +1810,9 @@ export function App() {
   const desktopViewWidth: 'compact' | 'medium' | 'wide' =
     appView === 'memories' || appView === 'shop'
       ? 'wide'
-      : appView === 'home' || appView === 'games'
+      : appView === 'home' ||
+          appView === 'games' ||
+          (appView === 'slots' && slotsTab === 'hub')
         ? 'compact'
         : 'medium'
 
@@ -2033,29 +2010,51 @@ export function App() {
           <header className="hud-header">
             <div className="hud-header-inner">
               <div className="hud-identity">
-                <button
-                  ref={hamburgerBtnRef}
-                  type="button"
-                  className="hud-hamburger-btn"
-                  aria-label="Open navigation menu"
-                  aria-expanded={mobileNavOpen}
-                  aria-controls="primary-nav-drawer"
-                  onClick={() => {
-                    triggerHaptic('select')
-                    setMobileNavOpen((open) => !open)
-                  }}
-                >
-                  <CyberIcon name="menu" size={22} />
-                </button>
+                {appView === 'slots' && slotsTab !== 'hub' ? (
+                  <button
+                    type="button"
+                    className="hud-hamburger-btn"
+                    aria-label="Back to Slots menu"
+                    onClick={() => {
+                      triggerHaptic('select')
+                      setSlotsTab('hub')
+                    }}
+                  >
+                    <CyberIcon name="back" size={22} />
+                  </button>
+                ) : (
+                  <button
+                    ref={hamburgerBtnRef}
+                    type="button"
+                    className="hud-hamburger-btn"
+                    aria-label="Open navigation menu"
+                    aria-expanded={mobileNavOpen}
+                    aria-controls="primary-nav-drawer"
+                    onClick={() => {
+                      triggerHaptic('select')
+                      setMobileNavOpen((open) => !open)
+                    }}
+                  >
+                    <CyberIcon name="menu" size={22} />
+                  </button>
+                )}
                 <button
                   type="button"
                   className="hud-title-btn"
                   onClick={() => {
                     triggerHaptic('select')
-                    navigateTo('home')
+                    if (appView === 'slots') {
+                      if (slotsTab !== 'hub') {
+                        setSlotsTab('hub')
+                      } else {
+                        navigateTo('home')
+                      }
+                    } else {
+                      navigateTo('home')
+                    }
                   }}
                 >
-                  symm.city
+                  {appView === 'slots' ? 'Slots' : 'symm.city'}
                 </button>
               </div>
 
@@ -2225,7 +2224,9 @@ export function App() {
             className={`main-scroll-area ${
               hasSubAppTabBar ? '' : 'main-scroll-no-tabs'
             } ${
-              appView === 'home' || appView === 'games'
+              appView === 'home' ||
+              appView === 'games' ||
+              (appView === 'slots' && slotsTab === 'hub')
                 ? 'main-scroll-centered-hub'
                 : ''
             }`}
@@ -2432,7 +2433,7 @@ export function App() {
                   }
                   onClick={() => {
                     triggerHaptic('medium')
-                    setSlotsTab('play')
+                    setSlotsTab('hub')
                     navigateTo('slots')
                   }}
                 >

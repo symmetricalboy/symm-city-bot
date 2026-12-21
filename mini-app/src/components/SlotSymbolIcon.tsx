@@ -1,19 +1,21 @@
 import { useId } from 'react'
-import type { SlotSymbolKey } from '../types'
+import type { SlotReelThemeKey, SlotSymbolKey } from '../types'
+import { renderThemedSlotSymbol } from './SlotSymbolThemes'
 
 interface SlotSymbolIconProps {
   symbol: SlotSymbolKey
+  theme?: SlotReelThemeKey
   className?: string
   label?: string
 }
 
 /**
- * Custom illustrated glossy arcade vector icons for Symm Slots.
- * Replaces plain Unicode emoji on the reels and paytable with bespoke multi-layered SVGs,
- * using per-instance `useId()` gradient IDs so simultaneous symbols never collide.
+ * Custom illustrated vector icons for Symm Slots across 6 distinct art-style themes.
+ * Uses per-instance `useId()` gradient/filter IDs so simultaneous symbols never collide.
  */
 export function SlotSymbolIcon({
   symbol,
+  theme = 'arcade_gloss',
   className = '',
   label,
 }: SlotSymbolIconProps) {
@@ -21,6 +23,16 @@ export function SlotSymbolIcon({
   const a11yProps = label
     ? ({ role: 'img', 'aria-label': label } as const)
     : ({ 'aria-hidden': true } as const)
+
+  if (theme !== 'arcade_gloss') {
+    return renderThemedSlotSymbol({
+      symbol,
+      theme,
+      uid,
+      className,
+      a11yProps,
+    })
+  }
 
   if (symbol === 'cherry') {
     return (

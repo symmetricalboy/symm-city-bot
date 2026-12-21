@@ -561,6 +561,30 @@ export const slotsApi = {
       method: 'POST',
       body: JSON.stringify({ skin_key: skinKey }),
     }),
+
+  reelTheme: (themeKey: string) =>
+    requestJson<{
+      ok: boolean
+      purchased: boolean
+      cost_cxp: number
+      state: SlotPlayerState
+      leaderboard: SlotLeaderboardEntry[]
+    }>('/api/slots/reel-theme', {
+      method: 'POST',
+      body: JSON.stringify({ theme_key: themeKey }),
+    }),
+
+  sfx: (sfxKey: string) =>
+    requestJson<{
+      ok: boolean
+      purchased: boolean
+      cost_cxp: number
+      state: SlotPlayerState
+      leaderboard: SlotLeaderboardEntry[]
+    }>('/api/slots/sfx', {
+      method: 'POST',
+      body: JSON.stringify({ sfx_key: sfxKey }),
+    }),
 }
 
 export const stealApi = {

@@ -9,6 +9,8 @@ import type {
   SlotPlayerState,
   SlotProfileKey,
   SlotRareDropReward,
+  SlotReelThemeKey,
+  SlotSfxKey,
   SlotSpinOutcome,
   SlotSymbolKey,
   SlotUpgradeTrackKey,
@@ -18,7 +20,13 @@ import type {
 import { CyberIcon, CyberTokenIcon } from './CyberIcon'
 import { SlotSymbolIcon } from './SlotSymbolIcon'
 
-export type SlotsSubTab = 'play' | 'upgrades' | 'shop' | 'ranks'
+export type SlotsSubTab =
+  | 'hub'
+  | 'play'
+  | 'upgrades'
+  | 'customize'
+  | 'leaderboard'
+  | 'howto'
 
 interface SlotsGameViewProps {
   activePage: SlotsSubTab
@@ -121,16 +129,98 @@ function getSlotAudio(): AudioContext | null {
   }
 }
 
-function playSlotLeverSound(isFever = false) {
+let activeSlotSfxPack: SlotSfxKey = 'arcade_synth'
+
+function setActiveSlotSfxPack(pack: SlotSfxKey) {
+  activeSlotSfxPack = pack
+}
+
+function getSfxPalette(pack: SlotSfxKey = activeSlotSfxPack) {
+  switch (pack) {
+    case 'chiptune_8bit':
+      return {
+        leverWave: 'square' as OscillatorType,
+        leverStart: 220,
+        leverEnd: 880,
+        stopWave: 'square' as OscillatorType,
+        stopBase: 210,
+        stopEnd: 74,
+        winWave: 'square' as OscillatorType,
+        bigWave: 'square' as OscillatorType,
+        jackpotWave: 'square' as OscillatorType,
+        pitchMul: 1.15,
+        stepDur: 0.042,
+        noteDecay: 0.14,
+      }
+    case 'vegas_mech':
+      return {
+        leverWave: 'sawtooth' as OscillatorType,
+        leverStart: 95,
+        leverEnd: 240,
+        stopWave: 'sawtooth' as OscillatorType,
+        stopBase: 120,
+        stopEnd: 38,
+        winWave: 'triangle' as OscillatorType,
+        bigWave: 'triangle' as OscillatorType,
+        jackpotWave: 'sawtooth' as OscillatorType,
+        pitchMul: 0.92,
+        stepDur: 0.065,
+        noteDecay: 0.28,
+      }
+    case 'cosmic_lofi':
+      return {
+        leverWave: 'sine' as OscillatorType,
+        leverStart: 180,
+        leverEnd: 360,
+        stopWave: 'sine' as OscillatorType,
+        stopBase: 145,
+        stopEnd: 58,
+        winWave: 'sine' as OscillatorType,
+        bigWave: 'sine' as OscillatorType,
+        jackpotWave: 'triangle' as OscillatorType,
+        pitchMul: 0.85,
+        stepDur: 0.082,
+        noteDecay: 0.42,
+      }
+    case 'arcade_synth':
+    default:
+      return {
+        leverWave: 'triangle' as OscillatorType,
+        leverStart: 140,
+        leverEnd: 420,
+        stopWave: 'triangle' as OscillatorType,
+        stopBase: 165,
+        stopEnd: 52,
+        winWave: 'triangle' as OscillatorType,
+        bigWave: 'square' as OscillatorType,
+        jackpotWave: 'sawtooth' as OscillatorType,
+        pitchMul: 1.0,
+        stepDur: 0.055,
+        noteDecay: 0.24,
+      }
+  }
+}
+
+function playSlotLeverSound(isFever = false, packOverride?: SlotSfxKey) {
   const ctx = getSlotAudio()
   if (!ctx) return
+  const p = getSfxPalette(packOverride)
   const now = ctx.currentTime
   const osc = ctx.createOscillator()
   const gain = ctx.createGain()
-  osc.type = isFever ? 'sawtooth' : 'triangle'
-  osc.frequency.setValueAtTime(isFever ? 220 : 140, now)
-  osc.frequency.exponentialRampToValueAtTime(isFever ? 660 : 420, now + 0.12)
-  gain.gain.setValueAtTime(isFever ? 0.13 : 0.16, now)
+  osc.type = isFever ? 'sawtooth' : p.leverWave
+  osc.frequency.setValueAtTime(
+    isFever ? p.leverStart * 1.45 : p.leverStart,
+    now,
+  )
+  osc.frequency.exponentialRampToValueAtTime(
+    isFever ? p.leverEnd * 1.45 : p.leverEnd,
+    now + 0.12,
+  )
+  gain.gain.setValueAtTime(
+    p.leverWave === 'square' ? 0.095 : isFever ? 0.13 : 0.15,
+    now,
+  )
   gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14)
   osc.connect(gain)
   gain.connect(ctx.destination)
@@ -138,18 +228,23 @@ function playSlotLeverSound(isFever = false) {
   osc.stop(now + 0.15)
 }
 
-function playReelStopSound(reelIdx: number, hasSpecial: boolean) {
+function playReelStopSound(
+  reelIdx: number,
+  hasSpecial: boolean,
+  packOverride?: SlotSfxKey,
+) {
   const ctx = getSlotAudio()
   if (!ctx) return
+  const p = getSfxPalette(packOverride)
   const now = ctx.currentTime
 
   const osc = ctx.createOscillator()
   const gain = ctx.createGain()
-  osc.type = 'triangle'
-  const startFreq = 165 + reelIdx * 28
+  osc.type = p.stopWave
+  const startFreq = p.stopBase + reelIdx * 28
   osc.frequency.setValueAtTime(startFreq, now)
-  osc.frequency.exponentialRampToValueAtTime(52, now + 0.085)
-  gain.gain.setValueAtTime(0.24, now)
+  osc.frequency.exponentialRampToValueAtTime(p.stopEnd, now + 0.085)
+  gain.gain.setValueAtTime(p.stopWave === 'square' ? 0.13 : 0.22, now)
   gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095)
   osc.connect(gain)
   gain.connect(ctx.destination)
@@ -159,10 +254,10 @@ function playReelStopSound(reelIdx: number, hasSpecial: boolean) {
   if (hasSpecial) {
     const ping = ctx.createOscillator()
     const pGain = ctx.createGain()
-    ping.type = 'sine'
-    const pFreq = 880 + reelIdx * 180
+    ping.type = p.winWave
+    const pFreq = (880 + reelIdx * 180) * p.pitchMul
     ping.frequency.setValueAtTime(pFreq, now + 0.01)
-    pGain.gain.setValueAtTime(0.1, now + 0.01)
+    pGain.gain.setValueAtTime(p.winWave === 'square' ? 0.075 : 0.1, now + 0.01)
     pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.19)
     ping.connect(pGain)
     pGain.connect(ctx.destination)
@@ -171,17 +266,18 @@ function playReelStopSound(reelIdx: number, hasSpecial: boolean) {
   }
 }
 
-function playReelTeaseRiser() {
+function playReelTeaseRiser(packOverride?: SlotSfxKey) {
   const ctx = getSlotAudio()
   if (!ctx) return
+  const p = getSfxPalette(packOverride)
   const now = ctx.currentTime
   for (let i = 0; i < 9; i++) {
     const t0 = now + i * 0.072
     const osc = ctx.createOscillator()
     const gain = ctx.createGain()
-    osc.type = 'sawtooth'
-    osc.frequency.setValueAtTime(320 + i * 78, t0)
-    gain.gain.setValueAtTime(0.075, t0)
+    osc.type = p.jackpotWave
+    osc.frequency.setValueAtTime((320 + i * 78) * p.pitchMul, t0)
+    gain.gain.setValueAtTime(0.07, t0)
     gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.065)
     osc.connect(gain)
     gain.connect(ctx.destination)
@@ -190,18 +286,19 @@ function playReelTeaseRiser() {
   }
 }
 
-function playStickyRespinServo() {
+function playStickyRespinServo(packOverride?: SlotSfxKey) {
   const ctx = getSlotAudio()
   if (!ctx) return
+  const p = getSfxPalette(packOverride)
   const now = ctx.currentTime
   ;[280, 440, 660].forEach((freq, idx) => {
     const osc = ctx.createOscillator()
     const gain = ctx.createGain()
-    osc.type = 'square'
-    const t0 = now + idx * 0.055
-    osc.frequency.setValueAtTime(freq, t0)
-    osc.frequency.exponentialRampToValueAtTime(freq * 1.35, t0 + 0.09)
-    gain.gain.setValueAtTime(0.09, t0)
+    osc.type = p.bigWave
+    const t0 = now + idx * p.stepDur
+    osc.frequency.setValueAtTime(freq * p.pitchMul, t0)
+    osc.frequency.exponentialRampToValueAtTime(freq * p.pitchMul * 1.35, t0 + 0.09)
+    gain.gain.setValueAtTime(0.085, t0)
     gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.11)
     osc.connect(gain)
     gain.connect(ctx.destination)
@@ -210,42 +307,57 @@ function playStickyRespinServo() {
   })
 }
 
-function playSlotWinFanfare(tier: SlotWinTier, pitchSemitones = 0) {
+function playSlotWinFanfare(
+  tier: SlotWinTier,
+  pitchSemitones = 0,
+  packOverride?: SlotSfxKey,
+) {
   const ctx = getSlotAudio()
   if (!ctx || tier === 'miss') return
+  const pack = packOverride ?? activeSlotSfxPack
+  const p = getSfxPalette(pack)
   const now = ctx.currentTime
-  const pitchMul = Math.pow(2, Math.min(8, Math.max(0, pitchSemitones)) / 12)
+  const pitchMul =
+    Math.pow(2, Math.min(8, Math.max(0, pitchSemitones)) / 12) * p.pitchMul
 
   if (tier === 'win') {
-    ;[523.25, 659.25, 783.99].forEach((freq, i) => {
+    const baseNotes =
+      pack === 'cosmic_lofi'
+        ? [440, 523.25, 659.25, 783.99]
+        : [523.25, 659.25, 783.99]
+    baseNotes.forEach((freq, i) => {
       const osc = ctx.createOscillator()
       const gain = ctx.createGain()
-      osc.type = 'triangle'
-      const t0 = now + i * 0.055
+      osc.type = p.winWave
+      const t0 = now + i * p.stepDur
       osc.frequency.setValueAtTime(freq * pitchMul, t0)
-      gain.gain.setValueAtTime(0.13, t0)
-      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22)
+      gain.gain.setValueAtTime(p.winWave === 'square' ? 0.08 : 0.13, t0)
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + p.noteDecay)
       osc.connect(gain)
       gain.connect(ctx.destination)
       osc.start(t0)
-      osc.stop(t0 + 0.23)
+      osc.stop(t0 + p.noteDecay + 0.02)
     })
     return
   }
 
   if (tier === 'big') {
-    ;[523.25, 659.25, 783.99, 987.77, 1046.5].forEach((freq, i) => {
+    const notes =
+      pack === 'vegas_mech'
+        ? [523.25, 659.25, 783.99, 1046.5, 1318.51]
+        : [523.25, 659.25, 783.99, 987.77, 1046.5]
+    notes.forEach((freq, i) => {
       const osc = ctx.createOscillator()
       const gain = ctx.createGain()
-      osc.type = 'square'
-      const t0 = now + i * 0.058
+      osc.type = p.bigWave
+      const t0 = now + i * p.stepDur
       osc.frequency.setValueAtTime(freq * pitchMul, t0)
-      gain.gain.setValueAtTime(0.085, t0)
-      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.28)
+      gain.gain.setValueAtTime(p.bigWave === 'square' ? 0.08 : 0.12, t0)
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + p.noteDecay + 0.06)
       osc.connect(gain)
       gain.connect(ctx.destination)
       osc.start(t0)
-      osc.stop(t0 + 0.29)
+      osc.stop(t0 + p.noteDecay + 0.08)
     })
     return
   }
@@ -257,16 +369,26 @@ function playSlotWinFanfare(tier: SlotWinTier, pitchSemitones = 0) {
   notes.forEach((freq, i) => {
     const osc = ctx.createOscillator()
     const gain = ctx.createGain()
-    osc.type = tier === 'jackpot' ? 'sawtooth' : 'triangle'
-    const t0 = now + i * 0.06
+    osc.type = tier === 'jackpot' ? p.jackpotWave : p.winWave
+    const t0 = now + i * p.stepDur
     osc.frequency.setValueAtTime(freq * pitchMul, t0)
-    gain.gain.setValueAtTime(tier === 'jackpot' ? 0.1 : 0.14, t0)
-    gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.36)
+    gain.gain.setValueAtTime(tier === 'jackpot' ? 0.095 : 0.13, t0)
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + p.noteDecay + 0.12)
     osc.connect(gain)
     gain.connect(ctx.destination)
     osc.start(t0)
-    osc.stop(t0 + 0.38)
+    osc.stop(t0 + p.noteDecay + 0.14)
   })
+}
+
+function playSfxPackPreview(pack: SlotSfxKey) {
+  playSlotLeverSound(false, pack)
+  window.setTimeout(() => {
+    playReelStopSound(1, true, pack)
+  }, 150)
+  window.setTimeout(() => {
+    playSlotWinFanfare('big', 0, pack)
+  }, 310)
 }
 
 function playPrismFlipSound(won: boolean) {
@@ -408,7 +530,9 @@ export function SlotsGameView({
   const [paytableProfile, setPaytableProfile] = useState<SlotProfileKey>('arcade')
   const [turboMode, setTurboMode] = useState<boolean>(false)
   const [autoSpin, setAutoSpin] = useState<boolean>(false)
-  const [milestonesModalOpen, setMilestonesModalOpen] = useState<boolean>(false)
+  const [customizeCategory, setCustomizeCategory] = useState<
+    'cabinets' | 'reels' | 'sounds'
+  >('cabinets')
   const [rareDropSpotlight, setRareDropSpotlight] =
     useState<SlotRareDropReward | null>(null)
   const [muted, setMuted] = useState<boolean>(() => {
@@ -559,6 +683,13 @@ export function SlotsGameView({
       setAutoSpin(false)
     }
   }, [activePage, autoSpin])
+
+  // Sync active SFX pack with player state
+  useEffect(() => {
+    if (boot?.state.equipped_sfx) {
+      setActiveSlotSfxPack(boot.state.equipped_sfx)
+    }
+  }, [boot?.state.equipped_sfx])
 
   // 1-second Spin Generator countdown timer
   useEffect(() => {
@@ -1134,13 +1265,11 @@ export function SlotsGameView({
 
     try {
       const res = await slotsApi.spin(effectiveMulti, selectedProfile)
-      const { spin, state: nextState, new_milestones } = res
+      const { spin, state: nextState } = res
       pendingOutcomeRef.current = { spin, nextState }
 
-      const msText =
-        new_milestones.length > 0
-          ? `Milestone: ${new_milestones[0].name} (+${new_milestones[0].reward_cxp} CXP & +${new_milestones[0].reward_spins} Spins)!`
-          : undefined
+      const new_milestones: never[] = []
+      const msText: string | undefined = undefined
 
       if (slamRequestedRef.current) {
         if (!mutedRef.current) playReelStopSound(2, false)
@@ -1348,6 +1477,9 @@ export function SlotsGameView({
 
   const { state, catalog } = boot
   const activeSkin = skinMap.get(state.equipped_skin) ?? catalog.skins[0]
+  const activeReelTheme: SlotReelThemeKey =
+    state.equipped_reel_theme || 'arcade_gloss'
+  const activeSfx: SlotSfxKey = state.equipped_sfx || 'arcade_synth'
   const inFever = state.bonus_mode.active
   const activeProfileDef =
     catalog.profiles[selectedProfile] ?? catalog.profiles.arcade
@@ -1571,13 +1703,6 @@ export function SlotsGameView({
           subline: '50/50 coin landed the other way — spin to charge back!',
         })
       }
-
-      if (res.new_milestones.length > 0) {
-        const m = res.new_milestones[0]
-        onShowToast(
-          `Milestone: ${m.name} (+${m.reward_cxp} CXP & +${m.reward_spins} Spins)!`,
-        )
-      }
     } catch (e) {
       setFlipAnimatingSide(null)
       setDoubleModalOpen(false)
@@ -1635,13 +1760,6 @@ export function SlotsGameView({
       setBoot((prev) => (prev ? { ...prev, state: res.state } : prev))
       setHotHourSec(res.state.community?.hot_hour_remaining_sec ?? 0)
       onLiveCxpChange(res.state.cxp)
-
-      if (res.new_milestones.length > 0) {
-        const m = res.new_milestones[0]
-        onShowToast(
-          `Milestone: ${m.name} (+${m.reward_cxp} CXP & +${m.reward_spins} Spins)!`,
-        )
-      }
     } catch (e) {
       triggerHaptic('error')
       onShowToast(e instanceof Error ? e.message : 'Vault smash failed.')
@@ -1736,8 +1854,209 @@ export function SlotsGameView({
     }
   }
 
+  const handleEquipReelTheme = async (themeKey: string) => {
+    if (busyShop) return
+    try {
+      setBusyShop(true)
+      const res = await slotsApi.reelTheme(themeKey)
+      triggerHaptic(res.purchased ? 'heavy' : 'select')
+      if (!muted) playSlotWinFanfare(res.purchased ? 'big' : 'win')
+      setBoot((prev) =>
+        prev
+          ? {
+              ...prev,
+              state: res.state,
+              leaderboard: res.leaderboard,
+            }
+          : prev,
+      )
+      onLiveCxpChange(res.state.cxp)
+      if (res.purchased) {
+        onShowToast('Unlocked & equipped new Reel Art Theme!')
+      }
+    } catch (e) {
+      triggerHaptic('error')
+      onShowToast(
+        e instanceof Error ? e.message : 'Could not equip reel theme.',
+      )
+    } finally {
+      setBusyShop(false)
+    }
+  }
+
+  const handleEquipSfx = async (sfxKey: SlotSfxKey) => {
+    if (busyShop) return
+    try {
+      setBusyShop(true)
+      const res = await slotsApi.sfx(sfxKey)
+      setActiveSlotSfxPack(sfxKey)
+      triggerHaptic(res.purchased ? 'heavy' : 'select')
+      if (!muted) playSfxPackPreview(sfxKey)
+      setBoot((prev) =>
+        prev
+          ? {
+              ...prev,
+              state: res.state,
+              leaderboard: res.leaderboard,
+            }
+          : prev,
+      )
+      onLiveCxpChange(res.state.cxp)
+      if (res.purchased) {
+        onShowToast('Unlocked & equipped new Sound Effects Pack!')
+      }
+    } catch (e) {
+      triggerHaptic('error')
+      onShowToast(
+        e instanceof Error ? e.message : 'Could not equip sound pack.',
+      )
+    } finally {
+      setBusyShop(false)
+    }
+  }
+
+  const unlockedReelThemes = state.unlocked_reel_themes || ['arcade_gloss']
+  const unlockedSfxPacks = state.unlocked_sfx || ['arcade_synth']
+  const reelThemesList = catalog.reel_themes || []
+  const sfxPacksList = catalog.sfx_packs || []
+
   return (
     <div className="bento-stage bento-fill bento-compact-h">
+      {/* ================= PAGE 0: SYMM SLOTS LANDING HUB ================= */}
+      {activePage === 'hub' && (
+        <div className="slots-hub-shell cyber-view-enter">
+          <button
+            type="button"
+            className="menu-action-card cyber-bracket-card slots-hub-play-card"
+            style={{ '--menu-card-accent': '#f472b6' } as React.CSSProperties}
+            onClick={() => {
+              triggerHaptic('medium')
+              onNavigateSubTab('play')
+            }}
+          >
+            <span className="menu-card-icon-orb slots-hub-play-orb" aria-hidden="true">
+              <CyberIcon
+                name="nav-slots"
+                size={36}
+                color="var(--menu-card-accent)"
+                secondaryColor="var(--menu-card-accent)"
+              />
+            </span>
+            <span className="slots-hub-play-copy">
+              <span className="menu-card-title slots-hub-play-title">Play</span>
+              <span className="slots-hub-play-meta">
+                {inFever
+                  ? `FEVER ACTIVE (${state.bonus_mode.spins_left} free spins!)`
+                  : state.daily_drop_available
+                    ? `${state.spins}/${state.bank_capacity} Spins • Daily Drop Ready`
+                    : `${state.spins}/${state.bank_capacity} Spins • Pot ${state.community.pot_cxp.toLocaleString()} CXP`}
+              </span>
+            </span>
+            <span className="menu-card-arrow" aria-hidden="true">
+              →
+            </span>
+          </button>
+
+          <div
+            className="slots-hub-grid"
+            role="navigation"
+            aria-label="Slots Menu"
+          >
+            <button
+              type="button"
+              className="menu-action-card cyber-bracket-card slots-hub-sub-card"
+              style={{ '--menu-card-accent': '#38bdf8' } as React.CSSProperties}
+              onClick={() => {
+                triggerHaptic('select')
+                onNavigateSubTab('upgrades')
+              }}
+            >
+              <span className="menu-card-icon-orb" aria-hidden="true">
+                <CyberIcon
+                  name="bolt"
+                  size={26}
+                  color="var(--menu-card-accent)"
+                  secondaryColor="var(--menu-card-accent)"
+                />
+              </span>
+              <span className="menu-card-title">Upgrades</span>
+              <span className="menu-card-arrow" aria-hidden="true">
+                →
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="menu-action-card cyber-bracket-card slots-hub-sub-card"
+              style={{ '--menu-card-accent': '#fbbf24' } as React.CSSProperties}
+              onClick={() => {
+                triggerHaptic('select')
+                onNavigateSubTab('customize')
+              }}
+            >
+              <span className="menu-card-icon-orb" aria-hidden="true">
+                <CyberIcon
+                  name="palette"
+                  size={26}
+                  color="var(--menu-card-accent)"
+                  secondaryColor="var(--menu-card-accent)"
+                />
+              </span>
+              <span className="menu-card-title">Customize</span>
+              <span className="menu-card-arrow" aria-hidden="true">
+                →
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="menu-action-card cyber-bracket-card slots-hub-sub-card"
+              style={{ '--menu-card-accent': '#34d399' } as React.CSSProperties}
+              onClick={() => {
+                triggerHaptic('select')
+                onNavigateSubTab('leaderboard')
+              }}
+            >
+              <span className="menu-card-icon-orb" aria-hidden="true">
+                <CyberIcon
+                  name="trophy"
+                  size={26}
+                  color="var(--menu-card-accent)"
+                  secondaryColor="var(--menu-card-accent)"
+                />
+              </span>
+              <span className="menu-card-title">Leaderboard</span>
+              <span className="menu-card-arrow" aria-hidden="true">
+                →
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="menu-action-card cyber-bracket-card slots-hub-sub-card"
+              style={{ '--menu-card-accent': '#a855f7' } as React.CSSProperties}
+              onClick={() => {
+                triggerHaptic('select')
+                onNavigateSubTab('howto')
+              }}
+            >
+              <span className="menu-card-icon-orb" aria-hidden="true">
+                <CyberIcon
+                  name="info"
+                  size={26}
+                  color="var(--menu-card-accent)"
+                  secondaryColor="var(--menu-card-accent)"
+                />
+              </span>
+              <span className="menu-card-title">How to Play</span>
+              <span className="menu-card-arrow" aria-hidden="true">
+                →
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ================= PAGE 1: SYMM SLOTS ARCADE CABINET ================= */}
       <div
         role="tabpanel"
@@ -2068,7 +2387,10 @@ export function SlotsGameView({
                                   key={`${colIdx}-${sIdx}`}
                                   className="slot-symbol-cell spinning-blur-cell"
                                 >
-                                  <SlotSymbolIcon symbol={symKey} />
+                                  <SlotSymbolIcon
+                                    symbol={symKey}
+                                    theme={activeReelTheme}
+                                  />
                                 </div>
                               ),
                             )}
@@ -2093,6 +2415,7 @@ export function SlotsGameView({
                                 >
                                   <SlotSymbolIcon
                                     symbol={symKey}
+                                    theme={activeReelTheme}
                                     label={symKey}
                                   />
                                 </div>
@@ -2384,7 +2707,7 @@ export function SlotsGameView({
         )}
       </div>
 
-      {/* ================= PAGE 2: 5 UPGRADE TRACKS (STATIONARY BENTO + MILESTONES MODAL) ================= */}
+      {/* ================= PAGE 2: 5 UPGRADE TRACKS ================= */}
       <div
         role="tabpanel"
         aria-labelledby="slots-tab-upgrades"
@@ -2402,17 +2725,6 @@ export function SlotsGameView({
                     <span>Upgrade Symm Slots</span>
                   </h2>
                 </div>
-                <button
-                  type="button"
-                  className="bento-modal-trigger"
-                  onClick={() => setMilestonesModalOpen(true)}
-                >
-                  <CyberIcon name="trophy" size={14} />
-                  <span>
-                    Milestones ({state.claimed_milestones.length}/
-                    {catalog.milestones.length})
-                  </span>
-                </button>
               </div>
             </div>
 
@@ -2496,89 +2808,271 @@ export function SlotsGameView({
         )}
       </div>
 
-      {/* ================= PAGE 3: CABINET SKINS (STYLE TAB + REEL-DROP EXCLUSIVES) ================= */}
+      {/* ================= PAGE 3: CUSTOMIZE (CABINETS, REEL THEMES, SOUND EFFECTS) ================= */}
       <div
         role="tabpanel"
-        aria-labelledby="slots-tab-shop"
+        aria-labelledby="slots-tab-customize"
         className="bento-tabpanel"
-        hidden={activePage !== 'shop'}
+        hidden={activePage !== 'customize'}
       >
-        {activePage === 'shop' && (
+        {activePage === 'customize' && (
           <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
             <div className="bento-card-header">
               <div className="row-between">
                 <h2 className="section-heading icon-inline-row">
                   <CyberIcon name="palette" size={20} />
-                  <span>Arcade Cabinet Skins</span>
+                  <span>Customize Slots</span>
                 </h2>
                 <span className="pill-badge">
-                  {state.unlocked_skins.length}/{catalog.skins.length} Owned
+                  {customizeCategory === 'cabinets'
+                    ? `${state.unlocked_skins.length}/${catalog.skins.length} Cabinets`
+                    : customizeCategory === 'reels'
+                      ? `${unlockedReelThemes.length}/${reelThemesList.length} Reels`
+                      : `${unlockedSfxPacks.length}/${sfxPacksList.length} Sounds`}
                 </span>
               </div>
-            </div>
-            <div className="bento-scroll-body">
-              <div className="cosmetic-grid">
-                {catalog.skins.map((sk) => {
-                  const owned = state.unlocked_skins.includes(sk.key)
-                  const equipped = state.equipped_skin === sk.key
-                  const isDropOnly = Boolean(sk.reel_drop_only)
-                  const canAfford = !isDropOnly && state.cxp >= sk.cost
-                  return (
-                    <article
-                      key={sk.key}
-                      className={`cosmetic-item-card ${
-                        equipped ? 'is-equipped' : ''
-                      } ${isDropOnly ? 'is-reel-drop-skin' : ''}`}
-                    >
-                      <div className="cosmetic-preview-row">
-                        <span
-                          className="mini-button-swatch"
-                          style={{
-                            background: sk.frame_grad,
-                            boxShadow: `0 0 12px ${sk.glow_color}`,
-                          }}
-                          aria-hidden="true"
-                        />
-                        <div className="cosmetic-meta">
-                          <div className="icon-inline-row">
-                            <strong>{sk.name}</strong>
-                            {isDropOnly && (
-                              <span className="reel-drop-exclusive-pill">
-                                REEL DROP
-                              </span>
-                            )}
-                          </div>
-                          <span className="tiny-hint">{sk.tagline}</span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className={
-                          equipped
-                            ? 'btn-secondary btn-compact'
-                            : 'btn-primary btn-compact'
-                        }
-                        disabled={
-                          busyShop ||
-                          equipped ||
-                          (!owned && (isDropOnly || !canAfford))
-                        }
-                        onClick={() => void handleEquipSkin(sk.key)}
-                      >
-                        {equipped
-                          ? 'Equipped'
-                          : owned
-                            ? 'Equip'
-                            : isDropOnly
-                              ? 'Win on Reels Only'
-                              : canAfford
-                                ? `Unlock (${sk.cost.toLocaleString()} CXP)`
-                                : `Need ${sk.cost.toLocaleString()} CXP`}
-                      </button>
-                    </article>
-                  )
-                })}
+              <div
+                className="slots-customize-tabs"
+                role="tablist"
+                aria-label="Customize categories"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={customizeCategory === 'cabinets'}
+                  className={`slots-customize-tab ${
+                    customizeCategory === 'cabinets' ? 'is-active' : ''
+                  }`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setCustomizeCategory('cabinets')
+                  }}
+                >
+                  <CyberIcon name="palette" size={14} />
+                  <span>Cabinets ({catalog.skins.length})</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={customizeCategory === 'reels'}
+                  className={`slots-customize-tab ${
+                    customizeCategory === 'reels' ? 'is-active' : ''
+                  }`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setCustomizeCategory('reels')
+                  }}
+                >
+                  <CyberIcon name="slots" size={14} />
+                  <span>Reels ({reelThemesList.length})</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={customizeCategory === 'sounds'}
+                  className={`slots-customize-tab ${
+                    customizeCategory === 'sounds' ? 'is-active' : ''
+                  }`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setCustomizeCategory('sounds')
+                  }}
+                >
+                  <CyberIcon name="speaker" size={14} />
+                  <span>Sounds ({sfxPacksList.length})</span>
+                </button>
               </div>
+            </div>
+
+            <div className="bento-scroll-body">
+              {customizeCategory === 'cabinets' && (
+                <div className="cosmetic-grid">
+                  {catalog.skins.map((sk) => {
+                    const owned = state.unlocked_skins.includes(sk.key)
+                    const equipped = state.equipped_skin === sk.key
+                    const isDropOnly = Boolean(sk.reel_drop_only)
+                    const canAfford = !isDropOnly && state.cxp >= sk.cost
+                    return (
+                      <article
+                        key={sk.key}
+                        className={`cosmetic-item-card ${
+                          equipped ? 'is-equipped' : ''
+                        } ${isDropOnly ? 'is-reel-drop-skin' : ''}`}
+                      >
+                        <div className="cosmetic-preview-row">
+                          <span
+                            className="mini-button-swatch"
+                            style={{
+                              background: sk.frame_grad,
+                              boxShadow: `0 0 12px ${sk.glow_color}`,
+                            }}
+                            aria-hidden="true"
+                          />
+                          <div className="cosmetic-meta">
+                            <div className="icon-inline-row">
+                              <strong>{sk.name}</strong>
+                              {isDropOnly && (
+                                <span className="reel-drop-exclusive-pill">
+                                  REEL DROP
+                                </span>
+                              )}
+                            </div>
+                            <span className="tiny-hint">{sk.tagline}</span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className={
+                            equipped
+                              ? 'btn-secondary btn-compact'
+                              : 'btn-primary btn-compact'
+                          }
+                          disabled={
+                            busyShop ||
+                            equipped ||
+                            (!owned && (isDropOnly || !canAfford))
+                          }
+                          onClick={() => void handleEquipSkin(sk.key)}
+                        >
+                          {equipped
+                            ? 'Equipped'
+                            : owned
+                              ? 'Equip'
+                              : isDropOnly
+                                ? 'Win on Reels Only'
+                                : canAfford
+                                  ? `Unlock (${sk.cost.toLocaleString()} CXP)`
+                                  : `Need ${sk.cost.toLocaleString()} CXP`}
+                        </button>
+                      </article>
+                    )
+                  })}
+                </div>
+              )}
+
+              {customizeCategory === 'reels' && (
+                <div className="cosmetic-grid">
+                  {reelThemesList.map((rt) => {
+                    const owned = unlockedReelThemes.includes(rt.key)
+                    const equipped = activeReelTheme === rt.key
+                    const canAfford = state.cxp >= rt.cost
+                    return (
+                      <article
+                        key={rt.key}
+                        className={`cosmetic-item-card slots-reel-theme-card ${
+                          equipped ? 'is-equipped' : ''
+                        }`}
+                      >
+                        <div
+                          className="slots-reel-theme-preview"
+                          style={{ background: rt.preview_bg }}
+                          aria-hidden="true"
+                        >
+                          {(
+                            ['seven', 'diamond', 'cherry', 'vault'] as const
+                          ).map((symKey) => (
+                            <span
+                              key={symKey}
+                              className="slots-reel-theme-preview-cell"
+                            >
+                              <SlotSymbolIcon symbol={symKey} theme={rt.key} />
+                            </span>
+                          ))}
+                        </div>
+                        <div className="cosmetic-meta">
+                          <strong>{rt.name}</strong>
+                          <span className="tiny-hint">{rt.tagline}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className={
+                            equipped
+                              ? 'btn-secondary btn-compact'
+                              : 'btn-primary btn-compact'
+                          }
+                          disabled={
+                            busyShop || equipped || (!owned && !canAfford)
+                          }
+                          onClick={() => void handleEquipReelTheme(rt.key)}
+                        >
+                          {equipped
+                            ? 'Equipped'
+                            : owned
+                              ? 'Equip'
+                              : canAfford
+                                ? `Unlock (${rt.cost.toLocaleString()} CXP)`
+                                : `Need ${rt.cost.toLocaleString()} CXP`}
+                        </button>
+                      </article>
+                    )
+                  })}
+                </div>
+              )}
+
+              {customizeCategory === 'sounds' && (
+                <div className="cosmetic-grid">
+                  {sfxPacksList.map((sp) => {
+                    const owned = unlockedSfxPacks.includes(sp.key)
+                    const equipped = activeSfx === sp.key
+                    const canAfford = state.cxp >= sp.cost
+                    return (
+                      <article
+                        key={sp.key}
+                        className={`cosmetic-item-card slots-sfx-card ${
+                          equipped ? 'is-equipped' : ''
+                        }`}
+                      >
+                        <div className="cosmetic-preview-row">
+                          <span
+                            className="slots-sfx-badge-orb"
+                            style={{ borderColor: sp.accent_color }}
+                            aria-hidden="true"
+                          >
+                            <CyberIcon name="speaker" size={20} />
+                          </span>
+                          <div className="cosmetic-meta">
+                            <strong>{sp.name}</strong>
+                            <span className="tiny-hint">{sp.tagline}</span>
+                          </div>
+                        </div>
+                        <div className="slots-sfx-actions">
+                          <button
+                            type="button"
+                            className="btn-secondary btn-compact slots-sfx-preview-btn"
+                            onClick={() => {
+                              triggerHaptic('select')
+                              playSfxPackPreview(sp.key)
+                            }}
+                          >
+                            <CyberIcon name="speaker" size={14} />
+                            <span>Preview</span>
+                          </button>
+                          <button
+                            type="button"
+                            className={
+                              equipped
+                                ? 'btn-secondary btn-compact'
+                                : 'btn-primary btn-compact'
+                            }
+                            disabled={
+                              busyShop || equipped || (!owned && !canAfford)
+                            }
+                            onClick={() => void handleEquipSfx(sp.key)}
+                          >
+                            {equipped
+                              ? 'Equipped'
+                              : owned
+                                ? 'Equip'
+                                : canAfford
+                                  ? `Unlock (${sp.cost.toLocaleString()} CXP)`
+                                  : `Need ${sp.cost.toLocaleString()} CXP`}
+                          </button>
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           </section>
         )}
@@ -2587,11 +3081,11 @@ export function SlotsGameView({
       {/* ================= PAGE 4: SYMM SLOTS LEADERBOARD (CENTERED BENTO) ================= */}
       <div
         role="tabpanel"
-        aria-labelledby="slots-tab-ranks"
+        aria-labelledby="slots-tab-leaderboard"
         className="bento-tabpanel"
-        hidden={activePage !== 'ranks'}
+        hidden={activePage !== 'leaderboard'}
       >
-        {activePage === 'ranks' && (
+        {activePage === 'leaderboard' && (
           <div className="bento-stage bento-fit">
             <section className="panel-card cyber-bracket-card leaderboard-centered-panel bento-card">
               <div className="bento-card-header">
@@ -2668,6 +3162,180 @@ export function SlotsGameView({
               )}
             </section>
           </div>
+        )}
+      </div>
+
+      {/* ================= PAGE 5: HOW TO PLAY & PAYTABLE ================= */}
+      <div
+        role="tabpanel"
+        aria-labelledby="slots-tab-howto"
+        className="bento-tabpanel"
+        hidden={activePage !== 'howto'}
+      >
+        {activePage === 'howto' && (
+          <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
+            <div className="bento-card-header">
+              <div className="row-between">
+                <div>
+                  <span className="pill-badge">Guide &amp; Paytable</span>
+                  <h2 className="section-heading icon-inline-row">
+                    <CyberIcon name="info" size={20} />
+                    <span>How to Play Symm Slots</span>
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  className="btn-primary btn-compact"
+                  onClick={() => {
+                    triggerHaptic('select')
+                    onNavigateSubTab('play')
+                  }}
+                >
+                  Play Now
+                </button>
+              </div>
+            </div>
+
+            <div className="bento-scroll-body">
+              <div className="slots-howto-stack">
+                <article className="slots-howto-card">
+                  <h3>1. Spins, Multi-Spin &amp; 5 Paylines</h3>
+                  <p>
+                    Every spin costs{' '}
+                    <strong>{lockedBetPerSpin.toLocaleString()} CXP</strong> and
+                    1 Spin from your recharging Spin Bank across{' '}
+                    <strong>5 paylines</strong> (Top, Center, Bottom, and both
+                    Diagonals). Tap <strong>Multi</strong> to scale 1×–10× per
+                    pull, or hold <strong>SPIN</strong> for Auto-Spin.
+                  </p>
+                </article>
+
+                <article className="slots-howto-card">
+                  <h3>2. Three Volatility Cabinets</h3>
+                  <p>
+                    Switch anytime between <strong>Steady</strong> (frequent
+                    hits), <strong>Arcade</strong> (balanced), and{' '}
+                    <strong>Degen</strong> (massive jackpot ceiling). All three
+                    target the same max-upgrade ~102% EV!
+                  </p>
+                </article>
+
+                <article className="slots-howto-card">
+                  <h3>3. Fever Overdrive, Vault Raids &amp; Surge Bar</h3>
+                  <p>
+                    Land <strong>3+ Energy Bolts</strong> anywhere to trigger
+                    8–12 Free Fever Spins with escalating multipliers. Land{' '}
+                    <strong>3 Piggy Vaults</strong> on a payline to smash 3 of 4
+                    safes — cracking the Mega Safe ignites a city-wide 15-minute{' '}
+                    <strong>Hot Hour</strong>! Dry spins charge your{' '}
+                    <strong>Pity Surge Bar</strong> to guarantee a bonus feature
+                    at 100%.
+                  </p>
+                </article>
+
+                <article className="slots-howto-card">
+                  <h3>4. Double or Dust?, Community Pot &amp; Reel Drops</h3>
+                  <p>
+                    After a win, risk it on a 50/50{' '}
+                    <strong>Prism Flip</strong> up to 3 times (8×). Every spin
+                    feeds the live <strong>Community Progressive Pot</strong>{' '}
+                    won by Triple-7s, and paid spins can drop ultra-rare
+                    exclusive <strong>Cabinet Skins</strong>, Curios, and
+                    Prismatic Triad Foils!
+                  </p>
+                </article>
+
+                <article className="slots-howto-card">
+                  <div className="row-between">
+                    <h3>Symbol Paytable</h3>
+                    <div
+                      className="slots-pt-profile-tabs"
+                      role="tablist"
+                      aria-label="Paytable volatility profile"
+                    >
+                      {(['steady', 'arcade', 'degen'] as const).map((pk) => {
+                        const pd = catalog.profiles[pk]
+                        return (
+                          <button
+                            key={pk}
+                            type="button"
+                            role="tab"
+                            aria-selected={paytableProfile === pk}
+                            className={`slots-pt-profile-btn ${
+                              paytableProfile === pk ? 'is-active' : ''
+                            }`}
+                            onClick={() => setPaytableProfile(pk)}
+                          >
+                            {pd?.name ?? pk}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                  <div
+                    className="paytable-symbol-list"
+                    style={{ marginTop: 10 }}
+                  >
+                    {[...paytableProfileDef.symbols].reverse().map((sym) => {
+                      const threeCxp = Math.max(
+                        1,
+                        Math.round(currentStakeValue * sym.three_mult),
+                      )
+                      const pairCxp =
+                        sym.pair_mult > 0
+                          ? Math.max(
+                              1,
+                              Math.round(currentStakeValue * sym.pair_mult),
+                            )
+                          : 0
+                      return (
+                        <div key={sym.key} className="paytable-row">
+                          <div className="paytable-icon-cell">
+                            <SlotSymbolIcon
+                              symbol={sym.key}
+                              theme={activeReelTheme}
+                            />
+                          </div>
+                          <div className="paytable-info-cell">
+                            <strong>{sym.name}</strong>
+                            <span className="tiny-hint">{sym.desc}</span>
+                          </div>
+                          <div className="paytable-mult-cell">
+                            <div className="pt-three">
+                              3×: <strong>+{threeCxp.toLocaleString()}</strong>{' '}
+                              ({sym.three_mult}×)
+                              {sym.special === 'scatter_fever' && (
+                                <span className="pt-special-tag">
+                                  {' '}
+                                  + FEVER
+                                </span>
+                              )}
+                              {sym.special === 'vault_raid' && (
+                                <span className="pt-special-tag"> + RAID</span>
+                              )}
+                              {sym.special === 'wild' && (
+                                <span className="pt-special-tag"> WILD</span>
+                              )}
+                            </div>
+                            {pairCxp > 0 ? (
+                              <div className="pt-pair">
+                                2×: +{pairCxp.toLocaleString()} CXP (
+                                {sym.pair_mult}×)
+                              </div>
+                            ) : (
+                              <div className="pt-pair">
+                                3-of-a-kind / Bonus
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </article>
+              </div>
+            </div>
+          </section>
         )}
       </div>
 
@@ -2947,7 +3615,7 @@ export function SlotsGameView({
                     onClick={() => void handlePickVaultSafe(safe.index)}
                   >
                     <div className="vault-safe-svg-wrap">
-                      <SlotSymbolIcon symbol="vault" />
+                      <SlotSymbolIcon symbol="vault" theme={activeReelTheme} />
                     </div>
                     <span className="vault-smash-cta icon-inline-row">
                       <CyberIcon name="hammer" size={13} />
@@ -3078,7 +3746,7 @@ export function SlotsGameView({
                 return (
                   <div key={sym.key} className="paytable-row">
                     <div className="paytable-icon-cell">
-                      <SlotSymbolIcon symbol={sym.key} />
+                      <SlotSymbolIcon symbol={sym.key} theme={activeReelTheme} />
                     </div>
                     <div className="paytable-info-cell">
                       <strong>{sym.name}</strong>
@@ -3140,65 +3808,20 @@ export function SlotsGameView({
                 const kind = rareDropSpotlight.kind
                 setRareDropSpotlight(null)
                 if (kind === 'skin') {
-                  onNavigateSubTab('shop')
+                  setCustomizeCategory('cabinets')
+                  onNavigateSubTab('customize')
                 }
               }}
             >
               <CyberIcon name="sparkle" size={16} />
               <span>
                 {rareDropSpotlight.kind === 'skin'
-                  ? 'View in Cabinet Skins'
+                  ? 'View in Customize'
                   : 'Awesome — Keep Spinning!'}
               </span>
             </button>
           </div>
         )}
-      </CyberDialog>
-
-      {/* ================= MODAL: SLOT BONUS MILESTONES ================= */}
-      <CyberDialog
-        open={milestonesModalOpen}
-        onClose={() => setMilestonesModalOpen(false)}
-        wide
-        badge={
-          <span className="pill-badge">
-            {state.claimed_milestones.length}/{catalog.milestones.length}{' '}
-            Unlocked
-          </span>
-        }
-        title="Slot Bonus Milestones"
-      >
-        <div className="milestones-grid">
-          {catalog.milestones.map((ms) => {
-            const unlocked = state.claimed_milestones.includes(ms.key)
-            return (
-              <div
-                key={ms.key}
-                className={`milestone-tile ${unlocked ? 'unlocked' : ''}`}
-              >
-                <span className="ms-icon" aria-hidden="true">
-                  {unlocked ? (
-                    <CyberTokenIcon
-                      token={ms.icon}
-                      fallback="medal"
-                      size={20}
-                    />
-                  ) : (
-                    <CyberIcon name="lock" size={18} />
-                  )}
-                </span>
-                <div className="ms-body">
-                  <strong>{ms.name}</strong>
-                  <span className="tiny-hint">{ms.desc}</span>
-                </div>
-                <span className="ms-reward">
-                  +{ms.reward_cxp} CXP
-                  <br />+{ms.reward_spins} Spins
-                </span>
-              </div>
-            )
-          })}
-        </div>
       </CyberDialog>
     </div>
   )

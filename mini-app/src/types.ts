@@ -859,6 +859,39 @@ export interface SlotCabinetSkinDef {
   reel_drop_only?: boolean
 }
 
+export type SlotReelThemeKey =
+  | 'arcade_gloss'
+  | 'cyber_neon'
+  | 'retro_pixel'
+  | 'stained_glass'
+  | 'kawaii_pastel'
+  | 'royal_gilded'
+
+export interface SlotReelThemeDef {
+  key: SlotReelThemeKey
+  name: string
+  cost: number
+  badge: string
+  accent_color: string
+  preview_bg: string
+  tagline: string
+}
+
+export type SlotSfxKey =
+  | 'arcade_synth'
+  | 'chiptune_8bit'
+  | 'vegas_mech'
+  | 'cosmic_lofi'
+
+export interface SlotSfxDef {
+  key: SlotSfxKey
+  name: string
+  cost: number
+  badge: string
+  accent_color: string
+  tagline: string
+}
+
 export interface SlotMilestoneDef {
   key: string
   name: string
@@ -969,6 +1002,10 @@ export interface SlotPlayerState {
   daily_drop_reset_sec?: number
   equipped_skin: string
   unlocked_skins: string[]
+  equipped_reel_theme: SlotReelThemeKey
+  unlocked_reel_themes: SlotReelThemeKey[]
+  equipped_sfx: SlotSfxKey
+  unlocked_sfx: SlotSfxKey[]
   claimed_milestones: string[]
   total_pulls: number
   total_spins_spent: number
@@ -1058,6 +1095,8 @@ export interface SlotCatalog {
   multi_options: number[]
   upgrades: Record<SlotUpgradeTrackKey, SlotUpgradeTrackDef>
   skins: SlotCabinetSkinDef[]
+  reel_themes: SlotReelThemeDef[]
+  sfx_packs: SlotSfxDef[]
   milestones: SlotMilestoneDef[]
 }
 

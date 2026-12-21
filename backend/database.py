@@ -500,6 +500,10 @@ class Database:
                 ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS total_fever_rounds INTEGER NOT NULL DEFAULT 0;
                 ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS total_double_wins INTEGER NOT NULL DEFAULT 0;
                 ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS total_rare_drops INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS equipped_reel_theme VARCHAR(48) NOT NULL DEFAULT 'arcade_gloss';
+                ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS unlocked_reel_themes TEXT[] NOT NULL DEFAULT ARRAY['arcade_gloss']::TEXT[];
+                ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS equipped_sfx VARCHAR(48) NOT NULL DEFAULT 'arcade_synth';
+                ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS unlocked_sfx TEXT[] NOT NULL DEFAULT ARRAY['arcade_synth']::TEXT[];
 
                 CREATE TABLE IF NOT EXISTS slots_progressive_pool (
                     id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
