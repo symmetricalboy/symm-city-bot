@@ -1,17 +1,14 @@
 """
 FastAPI Backend for Symm Slots (`/api/slots/*`) in the symm.city Telegram Mini App.
 
-Game & Economy Design (Coin Master / Boinkers inspired):
-  - Zero CXP cost per spin: every 1x spin evaluates payouts on a 100 CXP base stake!
-  - Multi-Spin gears (1x, 2x, 3x, 5x, 10x, 25x) spend N spins at once to multiply all CXP
-    payouts, Free Spin capsules, Piggy Vault Raid prizes, and Hype Frenzy progress by Nx.
+Game & Economy Design:
+  - Players choose a CXP wager per spin (10–2,500 CXP) and Multi-Spin gear (1x–10x), deducting
+    the wager from CXP and consuming spins from their passive Spin Bank.
   - Passive Spin Generator drops batches of spins on a timer up to Spin Bank capacity
     (starting at +5 Spins every 20m / 30 max bank, upgradable to +12 Spins every 12m / 175 bank).
-    Earned, daily, and purchased spins overflow freely above the passive bank cap.
-  - 8 custom illustrated symbol keys (no plain emoji reels), including +SPINS Energy Capsules
-    and 3-of-a-kind Piggy Vault Safes that launch an interactive 3-Hammer Vault Smash bonus.
-  - Balanced EV (~66 CXP/spin at Lv.0 -> ~103 CXP/spin at Lv.5 MAX) stays strictly below
-    Thirsty Spin Pack prices (118-135 CXP/spin) so infinite-CXP arbitrage is impossible.
+  - Bet-scaled RTP is calibrated strictly below 100% (~90.5% at Lv.0 -> ~97.2% at Lv.5 MAX),
+    paired with flat per-spin Hype Frenzy Chest dividends (~33–42 CXP/spin) so low/mid bets yield
+    steady positive progression while high-roller max bets carry genuine risk/reward.
 """
 
 from __future__ import annotations
@@ -41,10 +38,10 @@ slots_router = APIRouter(prefix="/api/slots", tags=["symm_slots"])
 
 BASE_SPIN_STAKE = 100
 DEFAULT_BET_PER_SPIN = 100
-MIN_BET_PER_SPIN = 1
-MAX_BET_PER_SPIN = 100000
-BET_OPTIONS = [10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]
-MULTI_SPIN_OPTIONS = [1, 2, 3, 5, 10, 25]
+MIN_BET_PER_SPIN = 10
+MAX_BET_PER_SPIN = 2500
+BET_OPTIONS = [10, 25, 50, 100, 250, 500, 1000, 2500]
+MULTI_SPIN_OPTIONS = [1, 2, 3, 5, 10]
 
 # Multi-spin scales wager & rewards linearly without extra odds boosts.
 MULTI_SPIN_ODDS_BONUS: dict[int, dict[str, Any]] = {
@@ -63,10 +60,10 @@ SLOT_SYMBOLS_CATALOG: list[dict[str, Any]] = [
         "name": "Neon Cherries",
         "tier": "common",
         "accent": "#fb7185",
-        "three_mult": 1.45,
-        "pair_mult": 0.35,
+        "three_mult": 1.15,
+        "pair_mult": 0.26,
         "special": None,
-        "desc": "Glossy twin cyber-cherries. Pays 1.45× bet on 3-of-a-kind or 0.35× on left pair.",
+        "desc": "Glossy twin cyber-cherries. Pays 1.15× bet on 3-of-a-kind or 0.26× on left pair.",
     },
     {
         "index": 1,
@@ -74,10 +71,10 @@ SLOT_SYMBOLS_CATALOG: list[dict[str, Any]] = [
         "name": "Symm Bullion",
         "tier": "common",
         "accent": "#fbbf24",
-        "three_mult": 2.0,
-        "pair_mult": 0.42,
+        "three_mult": 1.55,
+        "pair_mult": 0.31,
         "special": None,
-        "desc": "24K stamped CXP bullion coin. Pays 2.0× bet on 3-of-a-kind or 0.42× on left pair.",
+        "desc": "24K stamped CXP bullion coin. Pays 1.55× bet on 3-of-a-kind or 0.31× on left pair.",
     },
     {
         "index": 2,
@@ -85,10 +82,10 @@ SLOT_SYMBOLS_CATALOG: list[dict[str, Any]] = [
         "name": "Symmetry Clover",
         "tier": "uncommon",
         "accent": "#34d399",
-        "three_mult": 2.9,
-        "pair_mult": 0.48,
+        "three_mult": 2.25,
+        "pair_mult": 0.36,
         "special": None,
-        "desc": "Four-leaf emerald neon clover. Pays 2.9× bet on 3-of-a-kind or 0.48× on left pair.",
+        "desc": "Four-leaf emerald neon clover. Pays 2.25× bet on 3-of-a-kind or 0.36× on left pair.",
     },
     {
         "index": 3,
@@ -96,10 +93,10 @@ SLOT_SYMBOLS_CATALOG: list[dict[str, Any]] = [
         "name": "Golden Chime",
         "tier": "uncommon",
         "accent": "#f59e0b",
-        "three_mult": 4.6,
-        "pair_mult": 0.58,
+        "three_mult": 3.55,
+        "pair_mult": 0.44,
         "special": None,
-        "desc": "Polished arcade liberty bell. Pays 4.6× bet on 3-of-a-kind or 0.58× on left pair.",
+        "desc": "Polished arcade liberty bell. Pays 3.55× bet on 3-of-a-kind or 0.44× on left pair.",
     },
     {
         "index": 4,
@@ -107,11 +104,11 @@ SLOT_SYMBOLS_CATALOG: list[dict[str, Any]] = [
         "name": "Spin Capsule",
         "tier": "special",
         "accent": "#22d3ee",
-        "three_mult": 1.35,
-        "pair_mult": 0.42,
+        "three_mult": 1.05,
+        "pair_mult": 0.30,
         "special": "free_spins",
         "free_spins_base": 3,
-        "desc": "3-in-a-row awards +3× Multi FREE SPINS (overflows bank!) + 1.35× bet, or 0.42× on pair.",
+        "desc": "3-in-a-row awards +3× Multi FREE SPINS (overflows bank!) + 1.05× bet, or 0.30× on pair.",
     },
     {
         "index": 5,
@@ -119,10 +116,10 @@ SLOT_SYMBOLS_CATALOG: list[dict[str, Any]] = [
         "name": "Piggy Vault",
         "tier": "special",
         "accent": "#f472b6",
-        "three_mult": 1.35,
-        "pair_mult": 0.48,
+        "three_mult": 1.05,
+        "pair_mult": 0.34,
         "special": "vault_raid",
-        "desc": "3-in-a-row triggers the 3-Hammer Piggy Vault Smash Bonus + 1.35× bet (0.48× on pair)!",
+        "desc": "3-in-a-row triggers the 3-Hammer Piggy Vault Smash Bonus + 1.05× bet (0.34× on pair)!",
     },
     {
         "index": 6,
@@ -130,10 +127,10 @@ SLOT_SYMBOLS_CATALOG: list[dict[str, Any]] = [
         "name": "Prism Diamond",
         "tier": "rare",
         "accent": "#a78bfa",
-        "three_mult": 9.5,
-        "pair_mult": 0.78,
+        "three_mult": 7.2,
+        "pair_mult": 0.58,
         "special": None,
-        "desc": "Holographic cut symmetry gem (9.5× bet on 3-of-a-kind, 0.78× on pair) + Reel 3 tease!",
+        "desc": "Holographic cut symmetry gem (7.2× bet on 3-of-a-kind, 0.58× on pair) + Reel 3 tease!",
     },
     {
         "index": 7,
@@ -141,10 +138,10 @@ SLOT_SYMBOLS_CATALOG: list[dict[str, Any]] = [
         "name": "Triple-7 Jackpot",
         "tier": "jackpot",
         "accent": "#ef4444",
-        "three_mult": 22.0,
-        "pair_mult": 1.25,
+        "three_mult": 16.0,
+        "pair_mult": 0.90,
         "special": "jackpot",
-        "desc": "22× your total wager (1.25× on pair)! Blazing Vegas neon jackpot emblem.",
+        "desc": "16× your total wager (0.90× on pair)! Blazing Vegas neon jackpot emblem.",
     },
 ]
 
@@ -175,11 +172,11 @@ UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
         "description": "Drops bigger batches of free spins on a faster recharge timer.",
         "tiers": [
             {"level": 0, "name": "Street Dynamo", "spins": 5, "interval_min": 20, "value_label": "+5 / 20m", "cost": 0},
-            {"level": 1, "name": "Neon Alternator", "spins": 6, "interval_min": 18, "value_label": "+6 / 18m", "cost": 1200},
-            {"level": 2, "name": "Turbo Flywheel", "spins": 7, "interval_min": 16, "value_label": "+7 / 16m", "cost": 3500},
-            {"level": 3, "name": "Plasma Injector", "spins": 8, "interval_min": 15, "value_label": "+8 / 15m", "cost": 9000},
-            {"level": 4, "name": "Harmonic Cyclotron", "spins": 10, "interval_min": 14, "value_label": "+10 / 14m", "cost": 22000},
-            {"level": 5, "name": "Symmetry Reactor", "spins": 12, "interval_min": 12, "value_label": "+12 / 12m", "cost": 50000},
+            {"level": 1, "name": "Neon Alternator", "spins": 6, "interval_min": 18, "value_label": "+6 / 18m", "cost": 900},
+            {"level": 2, "name": "Turbo Flywheel", "spins": 7, "interval_min": 16, "value_label": "+7 / 16m", "cost": 2500},
+            {"level": 3, "name": "Plasma Injector", "spins": 8, "interval_min": 15, "value_label": "+8 / 15m", "cost": 6500},
+            {"level": 4, "name": "Harmonic Cyclotron", "spins": 10, "interval_min": 14, "value_label": "+10 / 14m", "cost": 14500},
+            {"level": 5, "name": "Symmetry Reactor", "spins": 12, "interval_min": 12, "value_label": "+12 / 12m", "cost": 28000},
         ],
     },
     "bank": {
@@ -190,11 +187,11 @@ UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
         "description": "Expands passive spin storage & grants instant bonus spins when upgraded!",
         "tiers": [
             {"level": 0, "name": "Pocket Dispenser", "capacity": 30, "value_label": "30 Spins", "cost": 0},
-            {"level": 1, "name": "Arcade Token Tube", "capacity": 45, "value_label": "45 Spins", "cost": 1000},
-            {"level": 2, "name": "Velvet Coin Pouch", "capacity": 65, "value_label": "65 Spins", "cost": 3000},
-            {"level": 3, "name": "Chrome Hopper", "capacity": 90, "value_label": "90 Spins", "cost": 8000},
-            {"level": 4, "name": "Executive Safe", "capacity": 125, "value_label": "125 Spins", "cost": 20000},
-            {"level": 5, "name": "Symmetry Megavault", "capacity": 175, "value_label": "175 Spins", "cost": 45000},
+            {"level": 1, "name": "Arcade Token Tube", "capacity": 45, "value_label": "45 Spins", "cost": 800},
+            {"level": 2, "name": "Velvet Coin Pouch", "capacity": 65, "value_label": "65 Spins", "cost": 2200},
+            {"level": 3, "name": "Chrome Hopper", "capacity": 90, "value_label": "90 Spins", "cost": 5500},
+            {"level": 4, "name": "Executive Safe", "capacity": 125, "value_label": "125 Spins", "cost": 12500},
+            {"level": 5, "name": "Symmetry Megavault", "capacity": 175, "value_label": "175 Spins", "cost": 24000},
         ],
     },
     "juice": {
@@ -204,12 +201,12 @@ UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
         "unit": "Payline Boost",
         "description": "Supercharges your wagered CXP payout value on every winning payline.",
         "tiers": [
-            {"level": 0, "name": "Standard Paytable", "mult": 1.00, "value_label": "1.00× Payouts", "cost": 0},
-            {"level": 1, "name": "Overvolted Solenoids", "mult": 1.03, "value_label": "+3% Payouts", "cost": 1100},
-            {"level": 2, "name": "Gold-Plated Contacts", "mult": 1.06, "value_label": "+6% Payouts", "cost": 3200},
-            {"level": 3, "name": "High-Limit Chip", "mult": 1.09, "value_label": "+9% Payouts", "cost": 8500},
-            {"level": 4, "name": "VIP Pit Boss Key", "mult": 1.12, "value_label": "+12% Payouts", "cost": 21000},
-            {"level": 5, "name": "Pure Symmetry Overdrive", "mult": 1.15, "value_label": "+15% Payouts", "cost": 48000},
+            {"level": 0, "name": "Standard Paytable", "mult": 1.000, "value_label": "1.00× Payouts", "cost": 0},
+            {"level": 1, "name": "Overvolted Solenoids", "mult": 1.006, "value_label": "+0.6% Payouts", "cost": 850},
+            {"level": 2, "name": "Gold-Plated Contacts", "mult": 1.012, "value_label": "+1.2% Payouts", "cost": 2400},
+            {"level": 3, "name": "High-Limit Chip", "mult": 1.018, "value_label": "+1.8% Payouts", "cost": 6000},
+            {"level": 4, "name": "VIP Pit Boss Key", "mult": 1.024, "value_label": "+2.4% Payouts", "cost": 13500},
+            {"level": 5, "name": "Pure Symmetry Overdrive", "mult": 1.030, "value_label": "+3.0% Payouts", "cost": 26000},
         ],
     },
     "luck": {
@@ -219,12 +216,12 @@ UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
         "unit": "Reel Odds",
         "description": "Weights reels toward 777s, Diamonds, Spin Capsules & Piggy Vault alignments.",
         "tiers": [
-            {"level": 0, "name": "Factory Reel Strips", "align_chance": 0.160, "luck_ratio": 0.0, "value_label": "Boosted Base", "cost": 0},
-            {"level": 1, "name": "Weighted Stoppers", "align_chance": 0.180, "luck_ratio": 0.2, "value_label": "Tier I Luck", "cost": 950},
-            {"level": 2, "name": "Magnetic Payline", "align_chance": 0.200, "luck_ratio": 0.4, "value_label": "Tier II Luck", "cost": 2800},
-            {"level": 3, "name": "Quantum RNG Seed", "align_chance": 0.220, "luck_ratio": 0.6, "value_label": "Tier III Luck", "cost": 7500},
-            {"level": 4, "name": "Harmonic Synchronizer", "align_chance": 0.240, "luck_ratio": 0.8, "value_label": "Tier IV Luck", "cost": 18500},
-            {"level": 5, "name": "Miracle Alignment Core", "align_chance": 0.270, "luck_ratio": 1.0, "value_label": "MAX Luck", "cost": 42000},
+            {"level": 0, "name": "Factory Reel Strips", "align_chance": 0.148, "luck_ratio": 0.00, "value_label": "Base Odds", "cost": 0},
+            {"level": 1, "name": "Weighted Stoppers", "align_chance": 0.150, "luck_ratio": 0.04, "value_label": "Tier I Luck", "cost": 750},
+            {"level": 2, "name": "Magnetic Payline", "align_chance": 0.152, "luck_ratio": 0.08, "value_label": "Tier II Luck", "cost": 2100},
+            {"level": 3, "name": "Quantum RNG Seed", "align_chance": 0.154, "luck_ratio": 0.12, "value_label": "Tier III Luck", "cost": 5200},
+            {"level": 4, "name": "Harmonic Synchronizer", "align_chance": 0.156, "luck_ratio": 0.16, "value_label": "Tier IV Luck", "cost": 12000},
+            {"level": 5, "name": "Miracle Alignment Core", "align_chance": 0.158, "luck_ratio": 0.20, "value_label": "MAX Luck", "cost": 23000},
         ],
     },
     "raid": {
@@ -235,11 +232,11 @@ UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
         "description": "Multiplies CXP cracked from Piggy Vault Raids & Hype Frenzy Chests!",
         "tiers": [
             {"level": 0, "name": "Rubber Mallet", "mult": 1.00, "value_label": "1.00× Bonus", "cost": 0},
-            {"level": 1, "name": "Brass Sledge", "mult": 1.10, "value_label": "1.10× Bonus", "cost": 900},
-            {"level": 2, "name": "Neon Crowbar", "mult": 1.22, "value_label": "1.22× Bonus", "cost": 2600},
-            {"level": 3, "name": "Hydraulic Breacher", "mult": 1.34, "value_label": "1.34× Bonus", "cost": 7000},
-            {"level": 4, "name": "Thermal Lance", "mult": 1.46, "value_label": "1.46× Bonus", "cost": 17500},
-            {"level": 5, "name": "Diamond Megahammer", "mult": 1.60, "value_label": "1.60× Bonus", "cost": 40000},
+            {"level": 1, "name": "Brass Sledge", "mult": 1.05, "value_label": "1.05× Bonus", "cost": 700},
+            {"level": 2, "name": "Neon Crowbar", "mult": 1.10, "value_label": "1.10× Bonus", "cost": 1900},
+            {"level": 3, "name": "Hydraulic Breacher", "mult": 1.15, "value_label": "1.15× Bonus", "cost": 4800},
+            {"level": 4, "name": "Thermal Lance", "mult": 1.20, "value_label": "1.20× Bonus", "cost": 11000},
+            {"level": 5, "name": "Diamond Megahammer", "mult": 1.25, "value_label": "1.25× Bonus", "cost": 21000},
         ],
     },
 }
@@ -249,10 +246,10 @@ UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
 # ---------------------------------------------------------------------------
 
 HYPE_STAGES: list[dict[str, Any]] = [
-    {"stage": 0, "name": "Bronze Hype Crate", "target": 75, "base_cxp": 120, "free_spins": 2},
-    {"stage": 1, "name": "Neon Spin Capsule", "target": 110, "base_cxp": 150, "free_spins": 4},
-    {"stage": 2, "name": "Bullion Fever Chest", "target": 150, "base_cxp": 300, "free_spins": 3},
-    {"stage": 3, "name": "Symmetry Mega Vault", "target": 200, "base_cxp": 480, "free_spins": 6},
+    {"stage": 0, "name": "Bronze Hype Crate", "target": 65, "base_cxp": 650, "free_spins": 2},
+    {"stage": 1, "name": "Neon Spin Capsule", "target": 95, "base_cxp": 950, "free_spins": 3},
+    {"stage": 2, "name": "Bullion Fever Chest", "target": 130, "base_cxp": 1450, "free_spins": 4},
+    {"stage": 3, "name": "Symmetry Mega Vault", "target": 175, "base_cxp": 2250, "free_spins": 5},
 ]
 
 CABINET_SKINS: list[dict[str, Any]] = [
@@ -388,7 +385,7 @@ MILESTONES: list[dict[str, Any]] = [
 # ---------------------------------------------------------------------------
 
 class SlotSpinRequest(BaseModel):
-    multiplier: int = Field(default=1, ge=1, le=25)
+    multiplier: int = Field(default=1, ge=1, le=10)
     bet_per_spin: int = Field(default=DEFAULT_BET_PER_SPIN, ge=MIN_BET_PER_SPIN, le=MAX_BET_PER_SPIN)
 
 
@@ -608,10 +605,11 @@ async def _apply_slots_cxp_delta_in_tx(
             )
         return bal
 
+    old_val = int(await conn.fetchval("SELECT cxp FROM users WHERE user_id = $1", user_id) or 0)
     new_cxp = await conn.fetchval(
         """
         UPDATE users
-        SET cxp = cxp + $2
+        SET cxp = GREATEST(0, cxp + $2)
         WHERE user_id = $1
         RETURNING cxp
         """,
@@ -619,6 +617,7 @@ async def _apply_slots_cxp_delta_in_tx(
         delta_cxp,
     )
     balance_after = int(new_cxp or 0)
+    applied_delta = balance_after - old_val
     utc_date = datetime.now(timezone.utc).date()
 
     await conn.execute(
@@ -630,13 +629,13 @@ async def _apply_slots_cxp_delta_in_tx(
         """,
         user_id,
         utc_date,
-        delta_cxp,
+        applied_delta,
     )
 
     await db._record_cxp_history_in_tx(
         conn,
         user_id=user_id,
-        delta_cxp=delta_cxp,
+        delta_cxp=applied_delta,
         balance_after=balance_after,
         category="gamble",
         sub_type=sub_type,
@@ -1024,9 +1023,9 @@ def _generate_pending_raid(multiplier: int, bet_per_spin: int, raid_mult: float)
     """Generate 4 hidden Piggy Vaults scaled by `bet_per_spin * multiplier * raid_mult`."""
     is_mega_board = random.random() < 0.30
     raw_mults = (
-        [0.65, 0.95, 1.30, 2.50]
+        [0.50, 0.75, 1.05, 1.95]
         if is_mega_board
-        else [0.65, 0.90, 1.20, 1.65]
+        else [0.50, 0.70, 0.95, 1.30]
     )
     random.shuffle(raw_mults)
     vaults: list[dict[str, Any]] = []

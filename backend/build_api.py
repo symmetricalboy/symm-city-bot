@@ -52,6 +52,7 @@ from build_engine import (
     accrue_passive_resources,
     building_upgrade_cost,
     compute_city_metrics,
+    compute_peace_shield_cost,
     default_drones,
     default_starter_grid,
     default_upgrades,
@@ -239,7 +240,7 @@ async def _fetch_raid_targets(conn, my_user_id: int, now: datetime) -> list[dict
                COALESCE(u.display_name, u.username, 'Citizen ' || b.user_id::text) AS display_name,
                u.username
         FROM build_cities b
-        LEFT JOIN users u ON u.user_id = b.user_id
+        JOIN users u ON u.user_id = b.user_id
         WHERE b.user_id <> $1
         ORDER BY b.prosperity_score DESC, b.vault_cxp DESC
         LIMIT 24
@@ -350,7 +351,7 @@ async def _build_full_state_payload(user_id: int, display_name: str) -> dict[str
             "tech_upgrades": tech_catalog,
             "biomes": BUILD_BIOMES,
             "core_skins": BUILD_CORE_SKINS,
-            "peace_shield_cost_cxp": PEACE_SHIELD_COST_CXP,
+            "peace_shield_cost_cxp": compute_peace_shield_cost(city["metrics"]["vault_cap_cxp"]),
             "peace_shield_hours": PEACE_SHIELD_HOURS,
         },
         "raid_targets": targets,
@@ -411,16 +412,14 @@ async def construct_building(
             if cur_cxp < cxp_cost:
                 raise HTTPException(status_code=400, detail=f"Need {cxp_cost:,} CXP to build.")
 
-            new_cxp = cur_cxp - cxp_cost
-            await conn.execute("UPDATE users SET cxp = $2 WHERE user_id = $1", uid, new_cxp)
-            await conn.execute(
-                """
-                INSERT INTO cxp_history (user_id, delta_cxp, balance_after, category, sub_type)
-                VALUES ($1, $2, $3, 'build', 'construct')
-                """,
+            await db._adjust_cxp_in_tx(
+                conn,
                 uid,
                 -cxp_cost,
-                new_cxp,
+                datetime.now(timezone.utc).date(),
+                category="build",
+                sub_type="construct",
+                metadata={"building_key": body.building_key, "r": body.r, "c": body.c},
             )
 
             grid.append({"r": body.r, "c": body.c, "type": body.building_key, "level": 1})
@@ -480,16 +479,14 @@ async def upgrade_building(
             if cur_cxp < cxp_cost:
                 raise HTTPException(status_code=400, detail=f"Need {cxp_cost:,} CXP to upgrade.")
 
-            new_cxp = cur_cxp - cxp_cost
-            await conn.execute("UPDATE users SET cxp = $2 WHERE user_id = $1", uid, new_cxp)
-            await conn.execute(
-                """
-                INSERT INTO cxp_history (user_id, delta_cxp, balance_after, category, sub_type)
-                VALUES ($1, $2, $3, 'build', 'construct')
-                """,
+            await db._adjust_cxp_in_tx(
+                conn,
                 uid,
                 -cxp_cost,
-                new_cxp,
+                datetime.now(timezone.utc).date(),
+                category="build",
+                sub_type="upgrade",
+                metadata={"building_key": target["type"], "level": next_lvl},
             )
 
             target["level"] = next_lvl
@@ -618,19 +615,14 @@ async def harvest_vault(auth_user: dict = Depends(get_authenticated_user)):
                 raise HTTPException(status_code=400, detail="Vault needs at least 1 CXP before harvesting.")
 
             rem_vault = max(0.0, float(city["vault_cxp"]) - harvestable)
-            urow = await conn.fetchrow("SELECT COALESCE(cxp, 0) AS cxp FROM users WHERE user_id = $1 FOR UPDATE", uid)
-            cur_cxp = int(urow["cxp"]) if urow else 0
-            new_cxp = cur_cxp + harvestable
-
-            await conn.execute("UPDATE users SET cxp = $2 WHERE user_id = $1", uid, new_cxp)
-            await conn.execute(
-                """
-                INSERT INTO cxp_history (user_id, delta_cxp, balance_after, category, sub_type)
-                VALUES ($1, $2, $3, 'build', 'harvest')
-                """,
+            await conn.fetchrow("SELECT COALESCE(cxp, 0) AS cxp FROM users WHERE user_id = $1 FOR UPDATE", uid)
+            await db._adjust_cxp_in_tx(
+                conn,
                 uid,
                 harvestable,
-                new_cxp,
+                datetime.now(timezone.utc).date(),
+                category="build",
+                sub_type="harvest",
             )
             await conn.execute(
                 """
@@ -683,16 +675,14 @@ async def train_drones(
             if cur_cxp < cxp_cost:
                 raise HTTPException(status_code=400, detail=f"Need {cxp_cost:,} CXP to train.")
 
-            new_cxp = cur_cxp - cxp_cost
-            await conn.execute("UPDATE users SET cxp = $2 WHERE user_id = $1", uid, new_cxp)
-            await conn.execute(
-                """
-                INSERT INTO cxp_history (user_id, delta_cxp, balance_after, category, sub_type)
-                VALUES ($1, $2, $3, 'build', 'construct')
-                """,
+            await db._adjust_cxp_in_tx(
+                conn,
                 uid,
                 -cxp_cost,
-                new_cxp,
+                datetime.now(timezone.utc).date(),
+                category="build",
+                sub_type="train_drone",
+                metadata={"unit_key": body.unit_key, "count": body.count},
             )
 
             drones[body.unit_key] = int(drones.get(body.unit_key, 0)) + body.count
@@ -722,22 +712,21 @@ async def activate_peace_shield(auth_user: dict = Depends(get_authenticated_user
 
     async with db.pool.acquire() as conn:
         async with conn.transaction():
-            await _ensure_and_tick_city(conn, uid, name)
+            city = await _ensure_and_tick_city(conn, uid, name)
+            shield_cost = compute_peace_shield_cost(city["metrics"]["vault_cap_cxp"])
             urow = await conn.fetchrow("SELECT COALESCE(cxp, 0) AS cxp FROM users WHERE user_id = $1 FOR UPDATE", uid)
             cur_cxp = int(urow["cxp"]) if urow else 0
-            if cur_cxp < PEACE_SHIELD_COST_CXP:
-                raise HTTPException(status_code=400, detail=f"Need {PEACE_SHIELD_COST_CXP:,} CXP for Peace Shield.")
+            if cur_cxp < shield_cost:
+                raise HTTPException(status_code=400, detail=f"Need {shield_cost:,} CXP for Peace Shield.")
 
-            new_cxp = cur_cxp - PEACE_SHIELD_COST_CXP
-            await conn.execute("UPDATE users SET cxp = $2 WHERE user_id = $1", uid, new_cxp)
-            await conn.execute(
-                """
-                INSERT INTO cxp_history (user_id, delta_cxp, balance_after, category, sub_type)
-                VALUES ($1, $2, $3, 'build', 'shield')
-                """,
+            await db._adjust_cxp_in_tx(
+                conn,
                 uid,
-                -PEACE_SHIELD_COST_CXP,
-                new_cxp,
+                -shield_cost,
+                now.date(),
+                category="build",
+                sub_type="shield",
+                metadata={"shield_hours": PEACE_SHIELD_HOURS},
             )
             shield_until = now + timedelta(hours=PEACE_SHIELD_HOURS)
             await conn.execute(
@@ -766,6 +755,22 @@ async def launch_drone_raid(
 
     async with db.pool.acquire() as conn:
         async with conn.transaction():
+            # Verify defender is a real citizen who has already founded a district
+            def_exists = await conn.fetchrow(
+                """
+                SELECT b.user_id
+                FROM build_cities b
+                JOIN users u ON u.user_id = b.user_id
+                WHERE b.user_id = $1
+                """,
+                target_uid,
+            )
+            if not def_exists:
+                raise HTTPException(
+                    status_code=404,
+                    detail="That citizen has not founded a district yet.",
+                )
+
             # Lock in deterministic order to avoid deadlocks
             first_id, second_id = (uid, target_uid) if uid < target_uid else (target_uid, uid)
             first_city = await _ensure_and_tick_city(conn, first_id)
@@ -809,19 +814,19 @@ async def launch_drone_raid(
 
             if result["attacker_won"]:
                 # Credit attacker wallet with looted Vault CXP + Raid Victory Bounty
-                urow = await conn.fetchrow("SELECT COALESCE(cxp, 0) AS cxp FROM users WHERE user_id = $1 FOR UPDATE", uid)
-                cur_cxp = int(urow["cxp"]) if urow else 0
-                new_cxp = cur_cxp + total_gain_cxp
-                await conn.execute("UPDATE users SET cxp = $2 WHERE user_id = $1", uid, new_cxp)
-                await conn.execute(
-                    """
-                    INSERT INTO cxp_history (user_id, delta_cxp, balance_after, category, sub_type, counterparty_id)
-                    VALUES ($1, $2, $3, 'build', 'raid_win', $4)
-                    """,
+                await conn.fetchrow("SELECT COALESCE(cxp, 0) AS cxp FROM users WHERE user_id = $1 FOR UPDATE", uid)
+                await db._adjust_cxp_in_tx(
+                    conn,
                     uid,
                     total_gain_cxp,
-                    new_cxp,
-                    target_uid,
+                    now.date(),
+                    category="build",
+                    sub_type="raid_win",
+                    counterparty_id=target_uid,
+                    metadata={
+                        "cxp_looted": int(result["cxp_looted"]),
+                        "victory_bonus_cxp": int(result["victory_bonus_cxp"]),
+                    },
                 )
 
                 new_atk_alloy = min(
@@ -1016,16 +1021,14 @@ async def buy_tech_upgrade(
             if cur_cxp < cxp_cost:
                 raise HTTPException(status_code=400, detail=f"Need {cxp_cost:,} CXP.")
 
-            new_cxp = cur_cxp - cxp_cost
-            await conn.execute("UPDATE users SET cxp = $2 WHERE user_id = $1", uid, new_cxp)
-            await conn.execute(
-                """
-                INSERT INTO cxp_history (user_id, delta_cxp, balance_after, category, sub_type)
-                VALUES ($1, $2, $3, 'build', 'construct')
-                """,
+            await db._adjust_cxp_in_tx(
+                conn,
                 uid,
                 -cxp_cost,
-                new_cxp,
+                datetime.now(timezone.utc).date(),
+                category="build",
+                sub_type="tech_upgrade",
+                metadata={"tech_key": body.tech_key, "level": next_lvl},
             )
 
             upgrades[body.tech_key] = next_lvl
@@ -1083,16 +1086,14 @@ async def select_build_cosmetic(
                 cur_cxp = int(urow["cxp"]) if urow else 0
                 if cur_cxp < cost:
                     raise HTTPException(status_code=400, detail=f"Need {cost:,} CXP to unlock {item['name']}.")
-                new_cxp = cur_cxp - cost
-                await conn.execute("UPDATE users SET cxp = $2 WHERE user_id = $1", uid, new_cxp)
-                await conn.execute(
-                    """
-                    INSERT INTO cxp_history (user_id, delta_cxp, balance_after, category, sub_type)
-                    VALUES ($1, $2, $3, 'build', 'cosmetic')
-                    """,
+                await db._adjust_cxp_in_tx(
+                    conn,
                     uid,
                     -cost,
-                    new_cxp,
+                    datetime.now(timezone.utc).date(),
+                    category="build",
+                    sub_type="cosmetic",
+                    metadata={"kind": body.kind, "item_key": body.item_key},
                 )
                 unlocked.append(body.item_key)
                 purchased = True

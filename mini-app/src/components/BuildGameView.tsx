@@ -34,7 +34,7 @@ function calcUpgradeCost(
   if (targetLevel <= 1) {
     return { cxp: bdef.base_cxp_cost, alloy: bdef.base_alloy_cost }
   }
-  const scale = 1.52 ** (targetLevel - 1)
+  const scale = 1.3 ** (targetLevel - 1)
   return {
     cxp: Math.max(50, Math.round((bdef.base_cxp_cost * scale) / 10) * 10),
     alloy: Math.max(20, Math.round((bdef.base_alloy_cost * scale) / 5) * 5),
@@ -1091,7 +1091,7 @@ export function BuildGameView({
                 disabled={busy || user.cxp < catalog.peace_shield_cost_cxp}
                 onClick={() => void handleActivateShield()}
               >
-                Activate ({catalog.peace_shield_cost_cxp} CXP)
+                Activate ({catalog.peace_shield_cost_cxp.toLocaleString()} CXP)
               </button>
             </div>
           </section>

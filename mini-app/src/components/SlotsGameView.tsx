@@ -754,8 +754,8 @@ export function SlotsGameView({
 
     // Auto-clamp selected multiplier down to the highest affordable gear for both spins and CXP
     const options = boot.catalog.multi_options
-    const minBet = boot.catalog.min_bet_per_spin || 1
-    const maxBet = boot.catalog.max_bet_per_spin || 100000
+    const minBet = boot.catalog.min_bet_per_spin || 10
+    const maxBet = boot.catalog.max_bet_per_spin || 2500
     const cleanBet = Math.max(minBet, Math.min(maxBet, Math.round(betPerSpin || 10)))
     if (cleanBet !== betPerSpin) {
       setBetPerSpin(cleanBet)
@@ -1004,8 +1004,8 @@ export function SlotsGameView({
     state.spins > 0 && selectedMulti > state.spins
       ? ([...catalog.multi_options].reverse().find((m) => m <= state.spins) ?? 1)
       : selectedMulti
-  const minBetAllowed = catalog.min_bet_per_spin || 1
-  const maxBetAllowed = catalog.max_bet_per_spin || 100000
+  const minBetAllowed = catalog.min_bet_per_spin || 10
+  const maxBetAllowed = catalog.max_bet_per_spin || 2500
   const clampedBetPerSpin = Math.max(
     minBetAllowed,
     Math.min(maxBetAllowed, Math.round(betPerSpin || 10)),
@@ -1014,7 +1014,7 @@ export function SlotsGameView({
   const canAffordWager = state.cxp >= totalWagerCxp
   const currentStakeValue = Math.round(totalWagerCxp * state.juice_mult)
   const betChips = catalog.bet_options ?? [
-    10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000,
+    10, 25, 50, 100, 250, 500, 1000, 2500,
   ]
 
   const handleToggleMute = () => {

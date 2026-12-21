@@ -1,7 +1,7 @@
 """
 Curio Gift Shop Catalog for the symm.city Telegram Mini App.
 
-128 distinct collectible Curios across 6 price tiers (75 CXP -> 350,000 CXP),
+128 distinct collectible Curios across 6 price tiers (75 CXP -> 100,000 CXP),
 each available in 8 distinct Color Variants (128 × 8 = 1,024 combinations).
 Users can buy Curios for their own Profile Curio Cabinet or gift them directly
 (with a custom gift note) to any community member, or re-gift curios from their shelf!
@@ -208,37 +208,37 @@ _RAW_CURIOS: list[tuple[str, str, str, str, int, str]] = [
     ("quantum_dice_set", "Tungsten Polyhedral Set", "🎲", "relic", 9600, "Ultra-dense machined metal RPG dice with laser-etched numerals."),
     ("hologram_bonsai", "Laser-Etched Crystal Tree", "🌲", "relic", 10500, "Subsurface point-cloud bonsai floating inside optical glass."),
 
-    # --- Tier 5: Grand Monuments (16 items, 12,500 – 42,000 CXP) ---
-    ("marble_torus", "Sculpted Carrara Möbius Torus", "♾️", "monument", 12500, "Continuous marble ribbon with no beginning and no end."),
-    ("diamond_skull", "Faceted Crystal Cranium", "💀", "monument", 15500, " Precision-cut 144-facet rock crystal reflecting ambient neon."),
-    ("grand_synthesizer", "Polyphonic Analog Flagship", "🎛️", "monument", 19000, "Walnut-cheeked 16-voice analog beast from the #00FF00 basement."),
-    ("faberge_nexus", "Imperial Symmetry Egg", "🥚", "monument", 22500, "Guilloché enamel shell opening to reveal a miniature clockwork city."),
-    ("levitating_monolith", "Mag-Lev Obsidian Monolith", "⬛", "monument", 26000, "Hovers silently 20mm above an electromagnetic symmetry plinth."),
-    ("celestial_armillary", "Grand Sovereign Armillary", "🌐", "monument", 30000, "Seven concentric meridian rings crowning a library study."),
-    ("phoenix_automaton", "Clockwork Singing Phoenix", "🦅", "monument", 34000, "Unfurls 48 articulated metal feathers on the strike of midnight."),
-    ("crown_of_order", "Diadem of Crystalline Order", "👑", "monument", 38000, "Eight-spired ceremonial crown set with symmetrical cabochons."),
-    ("obsidian_orrery", "Grand Eclipse Orrery", "🌑", "monument", 14000, "Blackened titanium rings modeling lunar and solar alignments."),
-    ("crystal_cathedral", "Faceted Glass Spire", "🏰", "monument", 17200, "Architectural quartz miniature refracting twin rainbow halos."),
-    ("cyber_harp", "Laser-Stringed Harp", "🎵", "monument", 20800, "Twelve visible light beams that chime when plucked mid-air."),
-    ("platinum_astrolabe", "Sovereign Planisphere", "🪐", "monument", 24200, "Mirror-finished platinum star disc mapped to 12 constellations."),
-    ("clockwork_dragon", "Articulated Mecha Dragon", "🐉", "monument", 28000, "Two hundred interlocking brass scales coiled around a quartz core."),
-    ("emerald_sphinx", "Carved Malachite Sphinx", "🦁", "monument", 32000, "Banded green stone guardian watching over your curio cabinet."),
-    ("magnetic_fountain", "Zero-G Ferrofluid Fountain", "⛲", "monument", 36000, "Sculpted liquid metal arches suspended by invisible coils."),
-    ("imperial_scepter", "Scepter of Symmetry", "⚜️", "monument", 42000, "Dual-ended ceremonial baton balanced to the exact millimeter."),
+    # --- Tier 5: Grand Monuments (16 items, 12,000 – 26,000 CXP) ---
+    ("marble_torus", "Sculpted Carrara Möbius Torus", "♾️", "monument", 12000, "Continuous marble ribbon with no beginning and no end."),
+    ("diamond_skull", "Faceted Crystal Cranium", "💀", "monument", 14000, " Precision-cut 144-facet rock crystal reflecting ambient neon."),
+    ("grand_synthesizer", "Polyphonic Analog Flagship", "🎛️", "monument", 16000, "Walnut-cheeked 16-voice analog beast from the #00FF00 basement."),
+    ("faberge_nexus", "Imperial Symmetry Egg", "🥚", "monument", 18000, "Guilloché enamel shell opening to reveal a miniature clockwork city."),
+    ("levitating_monolith", "Mag-Lev Obsidian Monolith", "⬛", "monument", 20000, "Hovers silently 20mm above an electromagnetic symmetry plinth."),
+    ("celestial_armillary", "Grand Sovereign Armillary", "🌐", "monument", 22000, "Seven concentric meridian rings crowning a library study."),
+    ("phoenix_automaton", "Clockwork Singing Phoenix", "🦅", "monument", 23800, "Unfurls 48 articulated metal feathers on the strike of midnight."),
+    ("crown_of_order", "Diadem of Crystalline Order", "👑", "monument", 25200, "Eight-spired ceremonial crown set with symmetrical cabochons."),
+    ("obsidian_orrery", "Grand Eclipse Orrery", "🌑", "monument", 13000, "Blackened titanium rings modeling lunar and solar alignments."),
+    ("crystal_cathedral", "Faceted Glass Spire", "🏰", "monument", 15000, "Architectural quartz miniature refracting twin rainbow halos."),
+    ("cyber_harp", "Laser-Stringed Harp", "🎵", "monument", 17000, "Twelve visible light beams that chime when plucked mid-air."),
+    ("platinum_astrolabe", "Sovereign Planisphere", "🪐", "monument", 19000, "Mirror-finished platinum star disc mapped to 12 constellations."),
+    ("clockwork_dragon", "Articulated Mecha Dragon", "🐉", "monument", 21000, "Two hundred interlocking brass scales coiled around a quartz core."),
+    ("emerald_sphinx", "Carved Malachite Sphinx", "🦁", "monument", 22800, "Banded green stone guardian watching over your curio cabinet."),
+    ("magnetic_fountain", "Zero-G Ferrofluid Fountain", "⛲", "monument", 24500, "Sculpted liquid metal arches suspended by invisible coils."),
+    ("imperial_scepter", "Scepter of Symmetry", "⚜️", "monument", 26000, "Dual-ended ceremonial baton balanced to the exact millimeter."),
 
-    # --- Tier 6: Mythic Wonders (12 items, 55,000 – 350,000 CXP) ---
-    ("quantum_tesseract", "4D Hypercube Projection Rig", "❖", "mythic", 55000, "Suspended inner-and-outer cube lattice casting fourth-dimensional shadows."),
-    ("heart_of_symm_city", "The Pulsing City Core", "🏙️", "mythic", 80000, "Miniature living skyline of symm.city whose towers beat with chat activity."),
-    ("aegis_throne", " Miniature Sovereign Throne", "🪑", "mythic", 110000, "High-backed geometric throne reserved for legendary benefactors."),
-    ("eternal_lotus", "Zero-Point Diamond Lotus", "🪷", "mythic", 150000, "Sixteen floating crystal petals rotating perpetually without friction."),
-    ("e8_polytope_orb", "248-Dimensional Gosset Orb", "۞", "mythic", 200000, "Laser-etched crystal sphere encoding all 240 roots of the E8 Lie lattice."),
-    ("omega_singularity", "The Pure Symmetry Singularity", "✨", "mythic", 250000, "Ultimate status trophy of symm.city — invariant under every transformation in the universe."),
-    ("dyson_miniature", "Pocket Dyson Swarm", "☀️", "mythic", 68000, "Micro-star orbited by sixty-four gleaming solar collector rings."),
-    ("timekeeper_heart", "Chrono-Lattice Engine", "⏱️", "mythic", 95000, "Tourbillon mechanism ticking backward and forward simultaneously."),
-    ("celestial_monolith", "Starlight Spire Shard", "🗼", "mythic", 130000, "Humming prism fragment fallen from the edge of the ATProto cosmos."),
-    ("prism_leviathan", "Holo-Crystal Leviathan", "🐋", "mythic", 175000, "Translucent sky-whale drifting serenely inside a gravity bell jar."),
-    ("mirror_multiverse", "Infinite Kaleidoscope Core", "🪞", "mythic", 225000, "Peer inside to glimpse a million parallel symm.city skylines."),
-    ("genesis_polyhedron", "The Primordial 600-Cell", "💠", "mythic", 350000, "Four-dimensional regular polychoron radiating pure architectural perfection."),
+    # --- Tier 6: Mythic Wonders (12 items, 32,000 – 100,000 CXP) ---
+    ("quantum_tesseract", "4D Hypercube Projection Rig", "❖", "mythic", 32000, "Suspended inner-and-outer cube lattice casting fourth-dimensional shadows."),
+    ("heart_of_symm_city", "The Pulsing City Core", "🏙️", "mythic", 44000, "Miniature living skyline of symm.city whose towers beat with chat activity."),
+    ("aegis_throne", " Miniature Sovereign Throne", "🪑", "mythic", 56000, "High-backed geometric throne reserved for legendary benefactors."),
+    ("eternal_lotus", "Zero-Point Diamond Lotus", "🪷", "mythic", 68000, "Sixteen floating crystal petals rotating perpetually without friction."),
+    ("e8_polytope_orb", "248-Dimensional Gosset Orb", "۞", "mythic", 82000, "Laser-etched crystal sphere encoding all 240 roots of the E8 Lie lattice."),
+    ("omega_singularity", "The Pure Symmetry Singularity", "✨", "mythic", 92000, "Ultimate status trophy of symm.city — invariant under every transformation in the universe."),
+    ("dyson_miniature", "Pocket Dyson Swarm", "☀️", "mythic", 38000, "Micro-star orbited by sixty-four gleaming solar collector rings."),
+    ("timekeeper_heart", "Chrono-Lattice Engine", "⏱️", "mythic", 50000, "Tourbillon mechanism ticking backward and forward simultaneously."),
+    ("celestial_monolith", "Starlight Spire Shard", "🗼", "mythic", 62000, "Humming prism fragment fallen from the edge of the ATProto cosmos."),
+    ("prism_leviathan", "Holo-Crystal Leviathan", "🐋", "mythic", 75000, "Translucent sky-whale drifting serenely inside a gravity bell jar."),
+    ("mirror_multiverse", "Infinite Kaleidoscope Core", "🪞", "mythic", 88000, "Peer inside to glimpse a million parallel symm.city skylines."),
+    ("genesis_polyhedron", "The Primordial 600-Cell", "💠", "mythic", 100000, "Four-dimensional regular polychoron radiating pure architectural perfection."),
 ]
 
 assert len(_RAW_CURIOS) == 128, f"Expected 128 curios, got {len(_RAW_CURIOS)}"

@@ -167,6 +167,11 @@ async def _fulfill_paid_checkout_session(
     amount_usd = max(1, amount_total_cents // 100)
     cxp_reward = amount_usd * CXP_PER_DOLLAR
     livemode = bool(session_data.get("livemode", False))
+    if _is_stripe_live_mode(_get_stripe_secret_key()) and not livemode:
+        raise HTTPException(
+            status_code=400,
+            detail="Test-mode Stripe session cannot credit CXP in live mode.",
+        )
 
     result = await db.complete_stripe_donation(
         session_id=session_id,

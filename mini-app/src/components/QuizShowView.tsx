@@ -193,12 +193,16 @@ export function QuizShowView({
       })
       return
     }
-    if (prizeCxp < 1) {
-      setToast({ kind: 'err', text: 'Prize CXP must be at least 1 CXP.' })
+    if (prizeCxp < 1 || prizeCxp > 50_000) {
+      setToast({ kind: 'err', text: 'Prize CXP must be between 1 and 50,000 CXP.' })
       return
     }
-    if (guessCost < 0) {
-      setToast({ kind: 'err', text: 'Guess cost cannot be negative.' })
+    const maxAllowedCost = Math.min(2_500, Math.max(25, Math.floor(prizeCxp / 4)))
+    if (guessCost < 0 || guessCost > maxAllowedCost) {
+      setToast({
+        kind: 'err',
+        text: `Guess fee must be between 0 and ${maxAllowedCost.toLocaleString()} CXP (max 25% of prize, up to 2,500 CXP).`,
+      })
       return
     }
 
@@ -245,13 +249,13 @@ export function QuizShowView({
     try {
       const res = await quizApi.cancel(questionId)
       syncState(res.state)
-      const refundTotal = res.prize_returned + res.collected_paid
+      const refundTotal = res.prize_returned
       const ansList = res.revealed_answers.join(', ')
       setToast({
         kind: 'ok',
         text: isQueued
           ? `Removed queued question & refunded +${refundTotal.toLocaleString()} CXP.`
-          : `Active question cancelled (+${refundTotal.toLocaleString()} CXP returned). Answer(s) revealed: ${ansList}`,
+          : `Active question cancelled (+${refundTotal.toLocaleString()} CXP prize returned; guess fees refunded to guessers). Answer(s) revealed: ${ansList}`,
       })
       window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('medium')
     } catch (err) {
@@ -459,8 +463,8 @@ export function QuizShowView({
                         <CyberIcon name="close" size={14} />
                         <span>
                           Cancel Active Question &amp; Reveal Answer (+
-                          {(activeQ.prize_cxp + activeQ.collected_cxp).toLocaleString()}{' '}
-                          CXP Refund)
+                          {activeQ.prize_cxp.toLocaleString()}{' '}
+                          CXP Prize Refund)
                         </span>
                       </button>
                     </div>
@@ -652,7 +656,7 @@ export function QuizShowView({
                       id="quiz-prize-input"
                       type="number"
                       min={1}
-                      max={Math.max(1, data?.user.cxp ?? 1_000_000)}
+                      max={Math.min(50_000, Math.max(1, data?.user.cxp ?? 50_000))}
                       className="cyber-input"
                       value={prizeCxp}
                       onChange={(e) => setPrizeCxp(Math.max(0, Number(e.target.value)))}
@@ -680,7 +684,7 @@ export function QuizShowView({
                       id="quiz-cost-input"
                       type="number"
                       min={0}
-                      max={1_000_000}
+                      max={Math.min(2_500, Math.max(25, Math.floor(prizeCxp / 4)))}
                       className="cyber-input"
                       value={guessCost}
                       onChange={(e) => setGuessCost(Math.max(0, Number(e.target.value)))}
@@ -703,12 +707,13 @@ export function QuizShowView({
 
                 <div className="quiz-host-rules-note">
                   <CyberIcon name="info" size={15} />
-                  <span>
-                    Only 1 question is active at a time. Each question gets a full{' '}
-                    <strong>24-hour</strong> window once live; if unanswered or cancelled,
-                    your escrowed prize + collected guess fees are refunded and the answer
-                    is revealed!
-                  </span>
+                    <span>
+                      Only 1 question is active at a time (max 50,000 CXP prize; guess fee
+                      up to 25% of prize / 2,500 CXP). When answered, you earn 95% of
+                      collected guess fees; if unanswered after <strong>24 hours</strong> or
+                      cancelled, your prize is refunded to you and guess fees are refunded
+                      to guessers!
+                    </span>
                 </div>
 
                 <button

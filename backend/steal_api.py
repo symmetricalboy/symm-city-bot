@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 
 steal_router = APIRouter(prefix="/api/steal", tags=["steal"])
 
-TARGET_STEAL_FEE_CXP = 50
+TARGET_STEAL_FEE_CXP = 125
 MAX_CONSUMABLE_STACK = 25
 
 STEAL_UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
@@ -47,11 +47,11 @@ STEAL_UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
         "icon": "💰",
         "col": "max_steal_level",
         "max_level": 10,
-        "base_value": 100,
-        "step_value": 10,
+        "base_value": 350,
+        "step_value": 50,
         "unit": "CXP max",
-        "description": "Permanently raises your maximum steal roll by +10 CXP per level (up to 200 CXP).",
-        "costs": [400, 650, 950, 1350, 1850, 2500, 3300, 4300, 5600, 7200],
+        "description": "Permanently raises your maximum steal roll by +50 CXP per level (up to 850 CXP).",
+        "costs": [250, 400, 600, 900, 1250, 1700, 2200, 2850, 3600, 4500],
     },
     "min_steal": {
         "key": "min_steal",
@@ -59,11 +59,11 @@ STEAL_UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
         "icon": "📈",
         "col": "min_steal_level",
         "max_level": 5,
-        "base_value": 25,
-        "step_value": 5,
+        "base_value": 100,
+        "step_value": 30,
         "unit": "CXP min",
-        "description": "Permanently raises your minimum steal roll by +5 CXP per level (up to 50 CXP).",
-        "costs": [500, 950, 1600, 2500, 3800],
+        "description": "Permanently raises your minimum steal roll by +30 CXP per level (up to 250 CXP).",
+        "costs": [350, 650, 1050, 1600, 2400],
     },
     "cooldown": {
         "key": "cooldown",
@@ -75,7 +75,7 @@ STEAL_UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
         "step_value": -5,
         "unit": "min cooldown",
         "description": "Permanently reduces your wait time between steals by 5 minutes per level (down to 30m).",
-        "costs": [600, 1100, 1850, 2900, 4400, 6500],
+        "costs": [400, 750, 1200, 1850, 2750, 4000],
     },
 }
 
@@ -85,7 +85,7 @@ STEAL_CONSUMABLES: list[dict[str, Any]] = [
         "name": "Aegis Single-Use Shield",
         "icon": "🛡️",
         "kind": "single_shield",
-        "cost_cxp": 85,
+        "cost_cxp": 220,
         "max_stack": MAX_CONSUMABLE_STACK,
         "badge": "100% BLOCK • 1 USE",
         "description": "Shatters on contact to block 100% of one steal attempt against you.",
@@ -95,7 +95,7 @@ STEAL_CONSUMABLES: list[dict[str, Any]] = [
         "name": "Uno-Reverse Vault Trap",
         "icon": "🪤",
         "kind": "trap",
-        "cost_cxp": 140,
+        "cost_cxp": 350,
         "max_stack": MAX_CONSUMABLE_STACK,
         "badge": "REVERSAL • 1 USE",
         "description": "Triggers before shields! Reverses an incoming heist so YOU take the CXP from the would-be thief!",
@@ -106,7 +106,7 @@ STEAL_CONSUMABLES: list[dict[str, Any]] = [
         "icon": "🔰",
         "kind": "half_shield",
         "hours": 6,
-        "cost_cxp": 180,
+        "cost_cxp": 400,
         "badge": "50% PROTECT • 6H",
         "description": "Multi-use energy barrier that cuts every steal against you in half for 6 hours (stacks time).",
     },
@@ -116,7 +116,7 @@ STEAL_CONSUMABLES: list[dict[str, Any]] = [
         "icon": "💠",
         "kind": "half_shield",
         "hours": 24,
-        "cost_cxp": 480,
+        "cost_cxp": 950,
         "badge": "50% PROTECT • 24H",
         "description": "Multi-use energy barrier that protects 50% of every steal against you for a full day (stacks time).",
     },
@@ -126,7 +126,7 @@ STEAL_CONSUMABLES: list[dict[str, Any]] = [
         "icon": "🏰",
         "kind": "half_shield",
         "hours": 72,
-        "cost_cxp": 1150,
+        "cost_cxp": 2200,
         "badge": "50% PROTECT • 72H",
         "description": "Three full days of multi-use 50% heist protection (extends active duration).",
     },
@@ -222,8 +222,8 @@ def _serialize_steal_state(
     min_lvl = min(5, max(0, int(s_row.get("min_steal_level") or 0)))
     cd_lvl = min(6, max(0, int(s_row.get("cooldown_level") or 0)))
 
-    max_steal = 100 + 10 * max_lvl
-    min_steal = 25 + 5 * min_lvl
+    max_steal = 350 + 50 * max_lvl
+    min_steal = 100 + 30 * min_lvl
     cooldown_min = 60 - 5 * cd_lvl
     cooldown_sec = cooldown_min * 60
 

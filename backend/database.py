@@ -488,6 +488,7 @@ class Database:
                 ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS last_bet_cxp INTEGER NOT NULL DEFAULT 100;
                 ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS biggest_bet_cxp INTEGER NOT NULL DEFAULT 0;
                 ALTER TABLE slots_user_state ADD COLUMN IF NOT EXISTS max_multi_used SMALLINT NOT NULL DEFAULT 1;
+                ALTER TABLE clicker_user_state ADD COLUMN IF NOT EXISTS daily_charged_taps INTEGER NOT NULL DEFAULT 0;
 
                 CREATE TABLE IF NOT EXISTS steal_user_state (
                     user_id BIGINT PRIMARY KEY,
@@ -654,6 +655,17 @@ class Database:
 
                 CREATE INDEX IF NOT EXISTS idx_stripe_donations_user
                     ON stripe_donations (user_id, created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS reaction_grants (
+                    chat_id BIGINT NOT NULL,
+                    message_id BIGINT NOT NULL,
+                    reactor_id BIGINT NOT NULL,
+                    emoji VARCHAR(32) NOT NULL,
+                    author_id BIGINT NOT NULL,
+                    delta_cxp INTEGER NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (chat_id, message_id, reactor_id, emoji)
+                );
                 """
             )
             await self._sync_triad_catalog(conn)
@@ -1283,17 +1295,23 @@ class Database:
         utc_date = datetime.now(timezone.utc).date()
         async with self.pool.acquire() as conn:
             async with conn.transaction():
+                old_row = await conn.fetchrow(
+                    "SELECT cxp FROM users WHERE user_id = $1 FOR UPDATE", user_id
+                )
+                old_cxp = int(old_row["cxp"] or 0) if old_row else 0
+                target_init = max(0, int(delta_cxp))
                 if update_timestamp:
                     new_cxp = await conn.fetchval(
                         """
                         INSERT INTO users (user_id, cxp, last_message_time)
                         VALUES ($1, $2, CURRENT_TIMESTAMP)
                         ON CONFLICT (user_id) DO UPDATE
-                        SET cxp = users.cxp + $2, last_message_time = CURRENT_TIMESTAMP
+                        SET cxp = GREATEST(0, users.cxp + $3), last_message_time = CURRENT_TIMESTAMP
                         RETURNING cxp
                         """,
                         user_id,
-                        delta_cxp,
+                        target_init,
+                        int(delta_cxp),
                     )
                 else:
                     new_cxp = await conn.fetchval(
@@ -1301,29 +1319,31 @@ class Database:
                         INSERT INTO users (user_id, cxp)
                         VALUES ($1, $2)
                         ON CONFLICT (user_id) DO UPDATE
-                        SET cxp = users.cxp + $2
+                        SET cxp = GREATEST(0, users.cxp + $3)
                         RETURNING cxp
                         """,
                         user_id,
-                        delta_cxp,
+                        target_init,
+                        int(delta_cxp),
                     )
-                await conn.execute(
-                    """
-                    INSERT INTO user_daily_cxp (user_id, date, cxp_gained)
-                    VALUES ($1, $2, $3)
-                    ON CONFLICT (user_id, date) DO UPDATE 
-                    SET cxp_gained = user_daily_cxp.cxp_gained + $3
-                    """,
-                    user_id,
-                    utc_date,
-                    delta_cxp,
-                )
-                if delta_cxp != 0:
+                applied_delta = int(new_cxp or 0) - old_cxp
+                if applied_delta != 0:
+                    await conn.execute(
+                        """
+                        INSERT INTO user_daily_cxp (user_id, date, cxp_gained)
+                        VALUES ($1, $2, $3)
+                        ON CONFLICT (user_id, date) DO UPDATE 
+                        SET cxp_gained = user_daily_cxp.cxp_gained + $3
+                        """,
+                        user_id,
+                        utc_date,
+                        applied_delta,
+                    )
                     await self._record_cxp_history_in_tx(
                         conn,
                         user_id=user_id,
-                        delta_cxp=delta_cxp,
-                        balance_after=new_cxp or 0,
+                        delta_cxp=applied_delta,
+                        balance_after=int(new_cxp or 0),
                         category=category,
                         sub_type=sub_type,
                         counterparty_id=counterparty_id,
@@ -1331,6 +1351,88 @@ class Database:
                         metadata=metadata,
                     )
             return True
+
+    async def count_user_category_events_today(
+        self,
+        user_id: int,
+        category: str,
+        *,
+        as_counterparty: bool = False,
+    ) -> int:
+        if not self.pool:
+            return 0
+        today_start = datetime.now(timezone.utc).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        col = "counterparty_id" if as_counterparty else "user_id"
+        async with self.pool.acquire() as conn:
+            cnt = await conn.fetchval(
+                f"""
+                SELECT COUNT(*) FROM cxp_history
+                WHERE {col} = $1
+                  AND category = $2
+                  AND created_at >= $3
+                """,
+                int(user_id),
+                category,
+                today_start,
+            )
+            return int(cnt or 0)
+
+    async def put_reaction_grant(
+        self,
+        *,
+        chat_id: int,
+        message_id: int,
+        reactor_id: int,
+        emoji: str,
+        author_id: int,
+        delta_cxp: int,
+    ) -> bool:
+        """Store exact reaction delta; returns False if already present (prevents duplicate award)."""
+        if not self.pool:
+            return False
+        async with self.pool.acquire() as conn:
+            inserted = await conn.fetchval(
+                """
+                INSERT INTO reaction_grants (chat_id, message_id, reactor_id, emoji, author_id, delta_cxp)
+                VALUES ($1, $2, $3, $4, $5, $6)
+                ON CONFLICT (chat_id, message_id, reactor_id, emoji) DO NOTHING
+                RETURNING delta_cxp
+                """,
+                int(chat_id),
+                int(message_id),
+                int(reactor_id),
+                str(emoji)[:32],
+                int(author_id),
+                int(delta_cxp),
+            )
+            return inserted is not None
+
+    async def pop_reaction_grant(
+        self,
+        *,
+        chat_id: int,
+        message_id: int,
+        reactor_id: int,
+        emoji: str,
+    ) -> int:
+        """Remove stored reaction grant and return the exact delta_cxp originally awarded (0 if none)."""
+        if not self.pool:
+            return 0
+        async with self.pool.acquire() as conn:
+            val = await conn.fetchval(
+                """
+                DELETE FROM reaction_grants
+                WHERE chat_id = $1 AND message_id = $2 AND reactor_id = $3 AND emoji = $4
+                RETURNING delta_cxp
+                """,
+                int(chat_id),
+                int(message_id),
+                int(reactor_id),
+                str(emoji)[:32],
+            )
+            return int(val or 0)
 
     async def get_user_rank(self, cxp):
         if not self.pool:
@@ -1619,10 +1721,11 @@ class Database:
             return old_cxp, old_cxp
 
         new_cxp = await conn.fetchval(
-            "UPDATE users SET cxp = cxp + $2 WHERE user_id = $1 RETURNING cxp",
+            "UPDATE users SET cxp = GREATEST(0, cxp + $2) WHERE user_id = $1 RETURNING cxp",
             user_id,
             delta_cxp,
         )
+        applied_delta = int(new_cxp or 0) - int(old_cxp or 0)
         await conn.execute(
             """
             INSERT INTO user_daily_cxp (user_id, date, cxp_gained)
@@ -1632,13 +1735,13 @@ class Database:
             """,
             user_id,
             utc_date,
-            delta_cxp,
+            applied_delta,
         )
         if category:
             await self._record_cxp_history_in_tx(
                 conn,
                 user_id=user_id,
-                delta_cxp=delta_cxp,
+                delta_cxp=applied_delta,
                 balance_after=new_cxp,
                 category=category,
                 sub_type=sub_type,
@@ -1989,6 +2092,7 @@ class Database:
                     }
 
                 prize_cxp = q_dict["prize_cxp"]
+                asker_fee_payout = int(round(new_collected * 0.95))
                 _, guesser_new_cxp = await self._adjust_cxp_in_tx(
                     conn,
                     guesser_id,
@@ -2004,14 +2108,15 @@ class Database:
                 asker_old_cxp, asker_new_cxp = await self._adjust_cxp_in_tx(
                     conn,
                     asker_id,
-                    new_collected,
+                    asker_fee_payout,
                     utc_date,
-                    category="trivia" if new_collected > 0 else None,
+                    category="trivia" if asker_fee_payout > 0 else None,
                     sub_type="collect_fees",
                     counterparty_id=guesser_id,
                     reference_id=q_dict["id"],
                     metadata={
-                        "collected_cxp": new_collected,
+                        "collected_cxp": asker_fee_payout,
+                        "gross_collected_cxp": new_collected,
                         "guess_count": new_guess_count,
                     },
                 )
@@ -2042,7 +2147,7 @@ class Database:
                     "correct": True,
                     "guess_cost": guess_cost,
                     "prize_cxp": prize_cxp,
-                    "collected_cxp": new_collected,
+                    "collected_cxp": asker_fee_payout,
                     "guess_count": new_guess_count,
                     "guesser_old_cxp": guesser_old_cxp,
                     "guesser_new_cxp": guesser_new_cxp,
@@ -2053,6 +2158,48 @@ class Database:
                     "question": q_dict,
                     "next_question": next_q,
                 }
+
+    async def _refund_quiz_guessers_in_tx(
+        self,
+        conn,
+        question_id: int,
+        asker_id: int,
+        utc_date,
+        sub_type: str,
+    ) -> int:
+        rows = await conn.fetch(
+            """
+            SELECT user_id, SUM(-delta_cxp)::int AS refund_cxp
+            FROM cxp_history
+            WHERE category = 'trivia'
+              AND sub_type = 'wrong_guess'
+              AND reference_id = $1
+              AND delta_cxp < 0
+            GROUP BY user_id
+            ORDER BY user_id ASC
+            """,
+            int(question_id),
+        )
+        total_refunded = 0
+        for r in rows:
+            g_uid = int(r["user_id"])
+            amt = int(r["refund_cxp"] or 0)
+            if amt <= 0:
+                continue
+            await conn.fetchrow("SELECT cxp FROM users WHERE user_id = $1 FOR UPDATE", g_uid)
+            await self._adjust_cxp_in_tx(
+                conn,
+                g_uid,
+                amt,
+                utc_date,
+                category="trivia",
+                sub_type=sub_type,
+                counterparty_id=asker_id,
+                reference_id=int(question_id),
+                metadata={"refunded_guess_fees": amt},
+            )
+            total_refunded += amt
+        return total_refunded
 
     async def cancel_active_question(self, actor_id: int, is_admin: bool) -> dict:
         if not self.pool:
@@ -2086,19 +2233,21 @@ class Database:
                 )
 
                 prize_cxp = q_dict["prize_cxp"]
-                collected_cxp = q_dict["collected_cxp"] or 0
-                total_return = prize_cxp + collected_cxp
+                guessers_refunded = await self._refund_quiz_guessers_in_tx(
+                    conn, q_dict["id"], asker_id, utc_date, "cancel_guess_refund"
+                )
                 asker_old_cxp, asker_new_cxp = await self._adjust_cxp_in_tx(
                     conn,
                     asker_id,
-                    total_return,
+                    prize_cxp,
                     utc_date,
                     category="trivia",
                     sub_type="cancel_refund",
                     reference_id=q_dict["id"],
                     metadata={
                         "prize_returned": prize_cxp,
-                        "collected_paid": collected_cxp,
+                        "collected_paid": 0,
+                        "guessers_refunded_cxp": guessers_refunded,
                         "guess_count": q_dict["guess_count"] or 0,
                     },
                 )
@@ -2121,7 +2270,8 @@ class Database:
                     "cancelled_question": q_dict,
                     "accepted_answers": accepted_answers,
                     "prize_returned": prize_cxp,
-                    "collected_paid": collected_cxp,
+                    "collected_paid": 0,
+                    "guessers_refunded_cxp": guessers_refunded,
                     "guess_count": q_dict["guess_count"] or 0,
                     "asker_old_cxp": asker_old_cxp,
                     "asker_new_cxp": asker_new_cxp,
@@ -2174,19 +2324,25 @@ class Database:
                 )
 
                 prize_cxp = int(q_dict["prize_cxp"] or 0)
-                collected_cxp = int(q_dict["collected_cxp"] or 0)
-                total_return = prize_cxp + collected_cxp
+                guessers_refunded = (
+                    await self._refund_quiz_guessers_in_tx(
+                        conn, q_dict["id"], asker_id, utc_date, "cancel_guess_refund"
+                    )
+                    if q_status == "active"
+                    else 0
+                )
                 asker_old_cxp, asker_new_cxp = await self._adjust_cxp_in_tx(
                     conn,
                     asker_id,
-                    total_return,
+                    prize_cxp,
                     utc_date,
                     category="trivia",
                     sub_type="cancel_refund",
                     reference_id=q_dict["id"],
                     metadata={
                         "prize_returned": prize_cxp,
-                        "collected_paid": collected_cxp,
+                        "collected_paid": 0,
+                        "guessers_refunded_cxp": guessers_refunded,
                         "guess_count": q_dict["guess_count"] or 0,
                         "was_active": q_status == "active",
                     },
@@ -2215,7 +2371,8 @@ class Database:
                     "cancelled_question": q_dict,
                     "accepted_answers": accepted_answers,
                     "prize_returned": prize_cxp,
-                    "collected_paid": collected_cxp,
+                    "collected_paid": 0,
+                    "guessers_refunded_cxp": guessers_refunded,
                     "guess_count": q_dict["guess_count"] or 0,
                     "asker_old_cxp": asker_old_cxp,
                     "asker_new_cxp": asker_new_cxp,
@@ -2256,19 +2413,21 @@ class Database:
                 )
 
                 prize_cxp = int(q_dict["prize_cxp"] or 0)
-                collected_cxp = int(q_dict["collected_cxp"] or 0)
-                total_return = prize_cxp + collected_cxp
+                guessers_refunded = await self._refund_quiz_guessers_in_tx(
+                    conn, q_dict["id"], asker_id, utc_date, "expire_guess_refund"
+                )
                 asker_old_cxp, asker_new_cxp = await self._adjust_cxp_in_tx(
                     conn,
                     asker_id,
-                    total_return,
+                    prize_cxp,
                     utc_date,
                     category="trivia",
                     sub_type="expire_refund",
                     reference_id=q_dict["id"],
                     metadata={
                         "prize_returned": prize_cxp,
-                        "collected_paid": collected_cxp,
+                        "collected_paid": 0,
+                        "guessers_refunded_cxp": guessers_refunded,
                         "guess_count": q_dict["guess_count"] or 0,
                         "expired_after_hours": 24,
                     },
@@ -2291,7 +2450,8 @@ class Database:
                     "expired_question": q_dict,
                     "accepted_answers": accepted_answers,
                     "prize_returned": prize_cxp,
-                    "collected_paid": collected_cxp,
+                    "collected_paid": 0,
+                    "guessers_refunded_cxp": guessers_refunded,
                     "guess_count": q_dict["guess_count"] or 0,
                     "asker_old_cxp": asker_old_cxp,
                     "asker_new_cxp": asker_new_cxp,
@@ -2842,7 +3002,7 @@ class Database:
         thief_id: int,
         *,
         target_user_id: int | None = None,
-        target_fee_cxp: int = 50,
+        target_fee_cxp: int = 125,
     ) -> dict:
         """
         Execute a random steal (0 CXP fee) or targeted steal (`target_fee_cxp` = 50 CXP fee),
@@ -2968,6 +3128,7 @@ class Database:
                         return {"ok": False, "reason": "target_broke"}
                     locked_target = dict(cand_row)
                 else:
+                    min_steal_pre = 100 + 30 * min_lvl_pre
                     for _ in range(3):
                         candidate_id = await conn.fetchval(
                             """
@@ -2978,12 +3139,29 @@ class Database:
                               AND u.user_id > 0
                               AND u.user_id NOT IN (777000, 136817688, 1087968824)
                               AND cl.channel_id IS NULL
-                              AND u.cxp >= 1
+                              AND u.cxp >= $2
                             ORDER BY RANDOM()
                             LIMIT 1
                             """,
                             thief_id,
+                            min_steal_pre,
                         )
+                        if candidate_id is None:
+                            candidate_id = await conn.fetchval(
+                                """
+                                SELECT u.user_id
+                                FROM users u
+                                LEFT JOIN channel_links cl ON u.user_id = cl.channel_id
+                                WHERE u.user_id != $1
+                                  AND u.user_id > 0
+                                  AND u.user_id NOT IN (777000, 136817688, 1087968824)
+                                  AND cl.channel_id IS NULL
+                                  AND u.cxp >= 1
+                                ORDER BY RANDOM()
+                                LIMIT 1
+                                """,
+                                thief_id,
+                            )
                         if candidate_id is None:
                             return {"ok": False, "reason": "no_valid_target"}
 
@@ -3034,9 +3212,15 @@ class Database:
 
                 max_lvl = min(10, max(0, int((thief_st["max_steal_level"] if thief_st else max_lvl_pre) or 0)))
                 min_lvl = min(5, max(0, int((thief_st["min_steal_level"] if thief_st else min_lvl_pre) or 0)))
-                max_steal = 100 + 10 * max_lvl
-                min_steal = 25 + 5 * min_lvl
-                desired_amount = _rnd.randint(min_steal, max(min_steal, max_steal))
+                max_steal = 350 + 50 * max_lvl
+                min_steal = 100 + 30 * min_lvl
+                target_cur_cxp = int(locked_target.get("cxp") or 0)
+                whale_bonus = (
+                    min(450, int((target_cur_cxp - 50000) * 0.03))
+                    if target_cur_cxp > 50000
+                    else 0
+                )
+                desired_amount = _rnd.randint(min_steal, max(min_steal, max_steal)) + whale_bonus
 
                 fee_paid = 0
                 thief_cxp_after_fee = thief_old_cxp
@@ -4794,7 +4978,7 @@ class Database:
         if not self.pool:
             return {"ok": False, "reason": "db_unavailable"}
 
-        from triad_catalog import CARDS_BY_KEY, SCRAP_CXP_BY_RARITY
+        from triad_catalog import CARDS_BY_KEY, FOIL_SCRAP_MULTIPLIER, SCRAP_CXP_BY_RARITY
 
         utc_date = datetime.now(timezone.utc).date()
         async with self.pool.acquire() as conn:
@@ -4841,7 +5025,7 @@ class Database:
 
                 refund = SCRAP_CXP_BY_RARITY.get(rarity, 45)
                 if c_row["is_foil"]:
-                    refund = int(round(refund * 1.5))
+                    refund = int(round(refund * FOIL_SCRAP_MULTIPLIER))
 
                 await conn.execute(
                     "DELETE FROM triad_user_cards WHERE id = $1", card_instance_id
@@ -4881,14 +5065,31 @@ class Database:
             return {"ok": False, "reason": "db_unavailable"}
 
         import random as _rnd
-        from triad_catalog import CARDS_BY_KEY, CARDS_BY_RARITY
+        from triad_catalog import CARDS_BY_KEY, CARDS_BY_RARITY, FUSION_COST_BY_RARITY
 
         cat = CARDS_BY_KEY.get(card_key)
         if not cat or int(cat["rarity"]) <= 0:
             return {"ok": False, "reason": "invalid_card"}
 
+        rarity = int(cat["rarity"])
+        fusion_fee = int(FUSION_COST_BY_RARITY.get(rarity, 250))
+        utc_date = datetime.now(timezone.utc).date()
+
         async with self.pool.acquire() as conn:
             async with conn.transaction():
+                u_row = await conn.fetchrow(
+                    "SELECT cxp FROM users WHERE user_id = $1 FOR UPDATE",
+                    user_id,
+                )
+                cur_cxp = int((u_row["cxp"] or 0) if u_row else 0)
+                if cur_cxp < fusion_fee:
+                    return {
+                        "ok": False,
+                        "reason": "insufficient_cxp",
+                        "current_cxp": cur_cxp,
+                        "required_cxp": fusion_fee,
+                    }
+
                 active_m = await conn.fetchval(
                     """
                     SELECT id FROM triad_matches
@@ -4950,6 +5151,20 @@ class Database:
                     bonus_card["card_key"],
                     _rnd.random() < 0.15,
                 )
+                _, new_cxp = await self._adjust_cxp_in_tx(
+                    conn,
+                    user_id,
+                    -fusion_fee,
+                    utc_date,
+                    category="triad",
+                    sub_type="card_fusion",
+                    metadata={
+                        "card_key": card_key,
+                        "rarity": rarity,
+                        "fee_cxp": fusion_fee,
+                        "bonus_card_key": bonus_card["card_key"],
+                    },
+                )
                 await conn.execute(
                     """
                     UPDATE triad_user_stats
@@ -4962,6 +5177,8 @@ class Database:
                 deck_ids = await self._repair_user_deck_in_tx(conn, user_id)
                 return {
                     "ok": True,
+                    "fee_cxp": fusion_fee,
+                    "new_cxp": new_cxp,
                     "consumed_ids": consume_ids,
                     "created_cards": [dict(foil_row), dict(bonus_row)],
                     "deck_card_ids": deck_ids,
@@ -5740,6 +5957,8 @@ class Database:
             return {"ok": False, "reason": "db_unavailable"}
 
         from triad_engine import (
+            PRACTICE_DAILY_REWARD_CAP,
+            PVP_DAILY_PAIR_REWARD_CAP,
             compute_practice_cxp_reward,
             compute_pvp_cxp_rewards,
             pick_best_trophy_card,
@@ -5779,7 +5998,7 @@ class Database:
                 final_scores = outcome.get("final_scores") or raw_state.get("scores") or {"A": 5, "B": 5}
                 total_turns = int(raw_state.get("total_turns_played") or 0)
 
-                forfeit_side: str | None = None
+                forfeit_side: str | None = outcome.get("forfeited_by")
                 if early_forfeit_user_id is not None:
                     if int(early_forfeit_user_id) == challenger_id:
                         forfeit_side = "A"
@@ -5834,7 +6053,7 @@ class Database:
                         (raw_state.get("story_meta") or {}).get("stage_key")
                     )
                     stage = STORY_STAGE_BY_KEY.get(stage_key or "")
-                    forfeited_early = forfeit_side == "A" and total_turns < 5
+                    forfeited_any = forfeit_side == "A"
                     o_delta = 0
                     c_delta = 0
                     story_rewards_summary = {
@@ -5844,7 +6063,7 @@ class Database:
                         "chapter_completed": None,
                     }
 
-                    if stage and not forfeited_early:
+                    if stage and not forfeited_any:
                         prog_row = await conn.fetchrow(
                             """
                             SELECT wins, attempts FROM triad_story_progress
@@ -5969,8 +6188,24 @@ class Database:
                                                 "is_final_chapter": ch_num == len(TRIAD_STORY_CHAPTERS),
                                             }
                         else:
-                            mult = 0.65 if is_draw else 0.45
-                            c_delta = int(round(int(stage["replay_cxp"]) * mult))
+                            story_loss_cnt_today = int(
+                                await conn.fetchval(
+                                    """
+                                    SELECT COUNT(*) FROM cxp_history
+                                    WHERE user_id = $1
+                                      AND category = 'triad'
+                                      AND sub_type IN ('story_loss', 'story_draw')
+                                      AND created_at >= date_trunc('day', CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+                                    """,
+                                    challenger_id,
+                                )
+                                or 0
+                            )
+                            if story_loss_cnt_today < 15:
+                                mult = 0.50 if is_draw else 0.25
+                                c_delta = int(round(int(stage["replay_cxp"]) * mult))
+                            else:
+                                c_delta = 0
 
                     raw_state["story_rewards"] = story_rewards_summary
                     sub = (
@@ -6012,12 +6247,28 @@ class Database:
 
                 elif mode == "practice":
                     diff = m_row["npc_difficulty"] or "tactician"
-                    c_delta = compute_practice_cxp_reward(
-                        winner_side,
-                        "A",
-                        diff,
-                        forfeited_early=(forfeit_side == "A" and total_turns < 5),
+                    practice_cnt_today = int(
+                        await conn.fetchval(
+                            """
+                            SELECT COUNT(*) FROM cxp_history
+                            WHERE user_id = $1
+                              AND category = 'triad'
+                              AND sub_type IN ('practice_win', 'practice_draw', 'practice_loss')
+                              AND created_at >= date_trunc('day', CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+                            """,
+                            challenger_id,
+                        )
+                        or 0
                     )
+                    if practice_cnt_today >= PRACTICE_DAILY_REWARD_CAP:
+                        c_delta = 0
+                    else:
+                        c_delta = compute_practice_cxp_reward(
+                            winner_side,
+                            "A",
+                            diff,
+                            forfeited_early=(forfeit_side == "A"),
+                        )
                     o_delta = 0
                     sub = (
                         "practice_draw"
@@ -6067,15 +6318,36 @@ class Database:
                         early_forfeit_by=forfeit_side,
                         total_turns_played=total_turns,
                     )
-                    c_delta = int(rewards["A"])
-                    o_delta = int(rewards["B"])
+                    pair_duels_today = int(
+                        await conn.fetchval(
+                            """
+                            SELECT COUNT(*) FROM triad_matches
+                            WHERE mode = 'pvp'
+                              AND status = 'completed'
+                              AND updated_at >= date_trunc('day', CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+                              AND (
+                                  (challenger_id = $1 AND opponent_id = $2)
+                                  OR (challenger_id = $2 AND opponent_id = $1)
+                              )
+                            """,
+                            challenger_id,
+                            opponent_id,
+                        )
+                        or 0
+                    )
+                    if pair_duels_today >= PVP_DAILY_PAIR_REWARD_CAP:
+                        c_delta = 0
+                        o_delta = 0
+                    else:
+                        c_delta = int(rewards["A"])
+                        o_delta = int(rewards["B"])
 
-                    # Permanent Card Steal (so long as there is a winner and >= 2 turns played, or non-zero duel!)
+                    # Permanent Card Steal (requires a winner and >= 5 turns played if forfeited)
                     can_steal = (
                         not is_draw
                         and winner_user_id is not None
                         and loser_user_id is not None
-                        and (forfeit_side is None or total_turns >= 1)
+                        and (forfeit_side is None or total_turns >= 5)
                     )
                     if can_steal:
                         loser_side = "B" if winner_side == "A" else "A"

@@ -243,6 +243,8 @@ export const triadApi = {
   fuseCard: (cardKey: string) =>
     requestJson<{
       ok: boolean
+      fee_cxp?: number
+      new_cxp?: number
       consumed_ids: number[]
       created_cards: OwnedCard[]
       deck_card_ids: number[]

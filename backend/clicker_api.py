@@ -44,11 +44,11 @@ UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
         "description": "Boosts CXP earned on every charged press of the Big Dumb Button.",
         "tiers": [
             {"level": 0, "name": "Stock Plastic Dome", "value": 1, "cost": 0},
-            {"level": 1, "name": "Double-Shot Keycap", "value": 2, "cost": 750},
-            {"level": 2, "name": "Gold-Plated Microswitch", "value": 3, "cost": 2500},
-            {"level": 3, "name": "Hydraulic Thumper", "value": 4, "cost": 7500},
-            {"level": 4, "name": "Quantum Solenoid", "value": 5, "cost": 20000},
-            {"level": 5, "name": "Pure Symmetry Core", "value": 6, "cost": 50000},
+            {"level": 1, "name": "Double-Shot Keycap", "value": 2, "cost": 600},
+            {"level": 2, "name": "Gold-Plated Microswitch", "value": 3, "cost": 1800},
+            {"level": 3, "name": "Hydraulic Thumper", "value": 4, "cost": 5000},
+            {"level": 4, "name": "Quantum Solenoid", "value": 5, "cost": 11500},
+            {"level": 5, "name": "Pure Symmetry Core", "value": 6, "cost": 20000},
         ],
     },
     "auto": {
@@ -59,12 +59,12 @@ UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
         "description": "Automatically drips CXP into your Piggy Bank until the bank fills up.",
         "tiers": [
             {"level": 0, "name": "Manual Thumb Only", "value": 0, "cost": 0},
-            {"level": 1, "name": "Drinking Bird", "value": 2, "cost": 600},
-            {"level": 2, "name": "Wind-Up Finger", "value": 4, "cost": 1800},
-            {"level": 3, "name": "Servo Tapper", "value": 7, "cost": 4500},
-            {"level": 4, "name": "Twin Piston Rig", "value": 10, "cost": 11000},
-            {"level": 5, "name": "Harmonic Oscillator", "value": 14, "cost": 24000},
-            {"level": 6, "name": "Autonomous Thumb Drone", "value": 18, "cost": 50000},
+            {"level": 1, "name": "Drinking Bird", "value": 5, "cost": 500},
+            {"level": 2, "name": "Wind-Up Finger", "value": 12, "cost": 1400},
+            {"level": 3, "name": "Servo Tapper", "value": 22, "cost": 3500},
+            {"level": 4, "name": "Twin Piston Rig", "value": 35, "cost": 8000},
+            {"level": 5, "name": "Harmonic Oscillator", "value": 50, "cost": 15000},
+            {"level": 6, "name": "Autonomous Thumb Drone", "value": 70, "cost": 22000},
         ],
     },
     "bank": {
@@ -74,13 +74,13 @@ UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
         "unit": "Max CXP",
         "description": "Expands how much auto-clicked CXP your bank can hold before you collect.",
         "tiers": [
-            {"level": 0, "name": "Shot Glass", "value": 150, "cost": 0},
-            {"level": 1, "name": "Mason Jar", "value": 400, "cost": 500},
-            {"level": 2, "name": "Ceramic Piggy", "value": 900, "cost": 1500},
-            {"level": 3, "name": "Steel Lockbox", "value": 1800, "cost": 4000},
-            {"level": 4, "name": "Neon Vault", "value": 3200, "cost": 10000},
-            {"level": 5, "name": "Titanium Hopper", "value": 5000, "cost": 22000},
-            {"level": 6, "name": "Symmetry Treasury", "value": 7500, "cost": 45000},
+            {"level": 0, "name": "Shot Glass", "value": 300, "cost": 0},
+            {"level": 1, "name": "Mason Jar", "value": 900, "cost": 450},
+            {"level": 2, "name": "Ceramic Piggy", "value": 2200, "cost": 1200},
+            {"level": 3, "name": "Steel Lockbox", "value": 4500, "cost": 3000},
+            {"level": 4, "name": "Neon Vault", "value": 8000, "cost": 7000},
+            {"level": 5, "name": "Titanium Hopper", "value": 11500, "cost": 13000},
+            {"level": 6, "name": "Symmetry Treasury", "value": 15000, "cost": 19000},
         ],
     },
     "luck": {
@@ -91,11 +91,11 @@ UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
         "description": "Chance for any charged tap to explode into a 3× Critical Glitter Jackpot + bigger Disco Orbs.",
         "tiers": [
             {"level": 0, "name": "Static Spark", "value": 2, "cost": 0},
-            {"level": 1, "name": "Four-Leaf Sticker", "value": 5, "cost": 500},
-            {"level": 2, "name": "Prismatic Dice", "value": 9, "cost": 1600},
-            {"level": 3, "name": "Disco Mirrorball", "value": 14, "cost": 4200},
-            {"level": 4, "name": "Serotonin Injector", "value": 20, "cost": 10500},
-            {"level": 5, "name": "Pure Dopamine Matrix", "value": 28, "cost": 25000},
+            {"level": 1, "name": "Four-Leaf Sticker", "value": 5, "cost": 450},
+            {"level": 2, "name": "Prismatic Dice", "value": 9, "cost": 1300},
+            {"level": 3, "name": "Disco Mirrorball", "value": 14, "cost": 3200},
+            {"level": 4, "name": "Serotonin Injector", "value": 20, "cost": 7500},
+            {"level": 5, "name": "Pure Dopamine Matrix", "value": 28, "cost": 14500},
         ],
     },
     "capacitor": {
@@ -106,11 +106,11 @@ UPGRADE_TRACKS: dict[str, dict[str, Any]] = {
         "description": "Increases boosted tap charge pool, speeds up recharge, & extends Disco Fever!",
         "tiers": [
             {"level": 0, "name": "AAA Battery", "value": 250, "regen_sec": 2.0, "cost": 0},
-            {"level": 1, "name": "9-Volt Brick", "value": 400, "regen_sec": 1.8, "cost": 400},
-            {"level": 2, "name": "Arcade Power Supply", "value": 600, "regen_sec": 1.6, "cost": 1200},
-            {"level": 3, "name": "Neon Transformer", "value": 850, "regen_sec": 1.4, "cost": 3200},
-            {"level": 4, "name": "Fusion Cell", "value": 1150, "regen_sec": 1.2, "cost": 8000},
-            {"level": 5, "name": "Zero-Point Reactor", "value": 1500, "regen_sec": 1.0, "cost": 18000},
+            {"level": 1, "name": "9-Volt Brick", "value": 400, "regen_sec": 1.8, "cost": 350},
+            {"level": 2, "name": "Arcade Power Supply", "value": 600, "regen_sec": 1.6, "cost": 1000},
+            {"level": 3, "name": "Neon Transformer", "value": 850, "regen_sec": 1.4, "cost": 2600},
+            {"level": 4, "name": "Fusion Cell", "value": 1150, "regen_sec": 1.2, "cost": 6200},
+            {"level": 5, "name": "Zero-Point Reactor", "value": 1500, "regen_sec": 1.0, "cost": 12000},
         ],
     },
 }
@@ -211,7 +211,7 @@ BUTTON_COLORWAYS: list[dict[str, Any]] = [
     {
         "key": "lava_lamp",
         "name": "Molten Magma Core",
-        "cost": 25000,
+        "cost": 18000,
         "badge": "🌋",
         "top_grad": "linear-gradient(145deg, #fde047 0%, #f97316 48%, #dc2626 85%, #450a0a 100%)",
         "rim_color": "#450a0a",
@@ -221,8 +221,8 @@ BUTTON_COLORWAYS: list[dict[str, Any]] = [
     },
     {
         "key": "royal_diamond",
-        "name": "50,000-CXP Diamond Flex",
-        "cost": 50000,
+        "name": "25,000-CXP Diamond Flex",
+        "cost": 25000,
         "badge": "💎",
         "top_grad": "linear-gradient(145deg, #ffffff 0%, #bae6fd 35%, #818cf8 72%, #38bdf8 100%)",
         "rim_color": "#1e3a8a",
@@ -396,7 +396,8 @@ PARTICLE_BY_KEY = {p["key"]: p for p in PARTICLE_PACKS}
 SFX_BY_KEY = {s["key"]: s for s in SFX_PACKS}
 TITLE_BY_KEY = {t["key"]: t for t in BUTTON_TITLES}
 
-DAILY_UNCHARGED_TAP_LIMIT = 6000
+DAILY_CHARGED_TAP_LIMIT = 4500
+DAILY_UNCHARGED_TAP_LIMIT = 1500
 
 
 # ---------------------------------------------------------------------------
@@ -514,10 +515,11 @@ async def _apply_cxp_delta_in_tx(
     metadata: dict[str, Any] | None = None,
     coalesce_recent_taps: bool = False,
 ) -> int:
+    old_val = int(await conn.fetchval("SELECT cxp FROM users WHERE user_id = $1", user_id) or 0)
     new_cxp = await conn.fetchval(
         """
         UPDATE users
-        SET cxp = cxp + $2
+        SET cxp = GREATEST(0, cxp + $2)
         WHERE user_id = $1
         RETURNING cxp
         """,
@@ -525,6 +527,7 @@ async def _apply_cxp_delta_in_tx(
         delta_cxp,
     )
     balance_after = int(new_cxp or 0)
+    applied_delta = balance_after - old_val
     utc_date = datetime.now(timezone.utc).date()
 
     await conn.execute(
@@ -536,10 +539,10 @@ async def _apply_cxp_delta_in_tx(
         """,
         user_id,
         utc_date,
-        delta_cxp,
+        applied_delta,
     )
 
-    if delta_cxp == 0:
+    if applied_delta == 0:
         return balance_after
 
     if coalesce_recent_taps and sub_type == "tap_batch":
@@ -821,27 +824,40 @@ async def sync_clicker_taps(
             u_row, c_row = await _ensure_user_and_clicker_row(conn, uid, disp, uname)
             meters = _compute_live_meters(c_row, now_utc)
 
-            # Enforce human tap-rate ceiling (~7.5 taps/sec + burst cushion)
+            # Enforce human tap-rate ceiling (~7.5 taps/sec, no rapid-fire cushion exploit)
             last_sync = c_row.get("last_tap_sync_at")
             if last_sync is None:
-                max_allowed_taps = 28
+                max_allowed_taps = 22
             else:
-                elapsed = max(0.2, (now_utc - _ensure_utc(last_sync, now_utc)).total_seconds())
-                capped_window = min(elapsed, 16.0)
-                max_allowed_taps = int(capped_window * 7.5) + 8
+                elapsed = max(0.0, (now_utc - _ensure_utc(last_sync, now_utc)).total_seconds())
+                if elapsed < 0.45:
+                    max_allowed_taps = max(1, int(elapsed * 8.0))
+                else:
+                    capped_window = min(elapsed, 16.0)
+                    max_allowed_taps = int(capped_window * 7.5) + 2
 
             accepted_taps = min(int(payload.taps), max_allowed_taps)
             available_charges = int(math.floor(meters["live_energy"]))
-            charged_taps = min(accepted_taps, available_charges)
-            uncharged_taps = max(0, accepted_taps - charged_taps)
 
-            # Reset daily uncharged macro counter on new UTC day
+            # Reset daily tap counters on new UTC day
             prev_day = c_row.get("daily_uncharged_date")
+            daily_charged = (
+                int(c_row.get("daily_charged_taps") or 0)
+                if prev_day == today_utc
+                else 0
+            )
             daily_uncharged = (
                 int(c_row.get("daily_uncharged_taps") or 0)
                 if prev_day == today_utc
                 else 0
             )
+
+            charged_taps = min(
+                accepted_taps,
+                available_charges,
+                max(0, DAILY_CHARGED_TAP_LIMIT - daily_charged),
+            )
+            uncharged_taps = max(0, accepted_taps - charged_taps)
             allowed_uncharged = max(
                 0,
                 min(uncharged_taps, DAILY_UNCHARGED_TAP_LIMIT - daily_uncharged),
@@ -861,21 +877,22 @@ async def sync_clicker_taps(
                 else:
                     earned_cxp += tap_power
 
-            # Fever overdrive grants +1 extra CXP per charged fever tap
-            accepted_fever = min(int(payload.fever_taps), charged_taps)
+            # Fever overdrive grants +1 extra CXP per charged fever tap (capped to realistic 35% uptime)
+            max_fever_taps = int(math.ceil(charged_taps * 0.35))
+            accepted_fever = min(int(payload.fever_taps), max_fever_taps)
             earned_cxp += accepted_fever
 
             # Uncharged human taps always give the classic +1 CXP!
             earned_cxp += allowed_uncharged
 
-            # Validate floating Golden Disco Orb pop (at most 1 every 18 seconds)
+            # Validate floating Golden Disco Orb pop (at most 1 every 20 seconds)
             orb_awarded = 0
             orb_cxp = 0
             if payload.orb_pops > 0:
                 last_orb = c_row.get("last_orb_at")
                 can_pop = (
                     last_orb is None
-                    or (now_utc - _ensure_utc(last_orb, now_utc)).total_seconds() >= 18.0
+                    or (now_utc - _ensure_utc(last_orb, now_utc)).total_seconds() >= 20.0
                 )
                 if can_pop:
                     orb_awarded = 1
@@ -893,6 +910,7 @@ async def sync_clicker_taps(
                     last_orb_at = CASE WHEN $4 > 0 THEN $3 ELSE last_orb_at END,
                     daily_uncharged_date = $5,
                     daily_uncharged_taps = $6,
+                    daily_charged_taps = $10,
                     total_taps = total_taps + $7,
                     total_crits = total_crits + $8,
                     total_orbs = total_orbs + $4,
@@ -909,6 +927,7 @@ async def sync_clicker_taps(
                 effective_taps,
                 crits_hit,
                 earned_cxp,
+                daily_charged + charged_taps,
             )
 
             c_row["energy"] = new_energy

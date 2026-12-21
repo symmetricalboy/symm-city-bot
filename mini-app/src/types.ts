@@ -376,6 +376,8 @@ export interface BootstrapPayload {
   unlocked_app_bgs?: string[]
   story_chapters?: TriadStoryChapter[]
   scrap_values: Record<string, number>
+  foil_scrap_mult?: number
+  fusion_costs?: Record<string, number>
   profile: {
     user: {
       user_id: number

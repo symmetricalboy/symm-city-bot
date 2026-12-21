@@ -4204,7 +4204,10 @@ export function App() {
                               {Math.round(
                                 (boot.scrap_values[
                                   String(inspectedOwned.cat.rarity)
-                                ] ?? 95) * (inst.is_foil ? 1.5 : 1),
+                                ] ?? 55) *
+                                  (inst.is_foil
+                                    ? (boot.foil_scrap_mult ?? 1.4)
+                                    : 1),
                               ).toLocaleString()}{' '}
                               CXP
                             </span>
@@ -4229,7 +4232,13 @@ export function App() {
                   <CyberIcon name="fusion" size={16} />
                   <span>
                     Symmetrize Fuse (3 Copies → Foil + ★
-                    {Math.min(5, inspectedOwned.cat.rarity + 1)} Card!)
+                    {Math.min(5, inspectedOwned.cat.rarity + 1)} Card •{' '}
+                    {(
+                      boot.fusion_costs?.[
+                        String(inspectedOwned.cat.rarity)
+                      ] ?? 250
+                    ).toLocaleString()}{' '}
+                    CXP)
                   </span>
                 </button>
               )}

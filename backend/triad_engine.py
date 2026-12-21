@@ -114,18 +114,20 @@ DIRECTIONS: tuple[tuple[int, int, str, str], ...] = (
     (0, -1, "left", "right"),
 )
 
-# Boosted CXP Rewards across all Symm Triad modes!
-PVP_WIN_BASE_CXP = 2400
-PVP_WIN_MARGIN_BONUS_CXP = 250   # +250 per final round margin point
-PVP_SWEEP_BONUS_CXP = 500        # +500 bonus for a 2-0 round sweep! (Typical PvP win: 2,900 - 5,400 CXP)
-PVP_LOSS_COMPLETED_CXP = 950     # Hefty runner-up reward for completing a Best-of-3 duel
-PVP_DRAW_CXP = 1750              # True Symmetry Draw after Decider round
-PVP_EARLY_FORFEIT_WINNER_CXP = 900
+# Calibrated CXP Rewards across Symm Triad modes
+PVP_WIN_BASE_CXP = 1500
+PVP_WIN_MARGIN_BONUS_CXP = 180   # +180 per final round margin point
+PVP_SWEEP_BONUS_CXP = 300        # +300 bonus for a 2-0 round sweep (typical PvP win: 1,680 - 2,800 CXP)
+PVP_LOSS_COMPLETED_CXP = 400     # Runner-up reward for completing a full Best-of-3 duel (0 on forfeit)
+PVP_DRAW_CXP = 900               # True Symmetry Draw after Decider round
+PVP_EARLY_FORFEIT_WINNER_CXP = 200
+PVP_DAILY_PAIR_REWARD_CAP = 3
+PRACTICE_DAILY_REWARD_CAP = 20
 
 PRACTICE_REWARDS_BY_DIFFICULTY: dict[str, dict[str, int]] = {
-    "casual": {"win": 360, "draw": 200, "loss": 125},
-    "tactician": {"win": 560, "draw": 310, "loss": 190},
-    "architect": {"win": 860, "draw": 460, "loss": 275},
+    "casual": {"win": 240, "draw": 120, "loss": 40},
+    "tactician": {"win": 380, "draw": 190, "loss": 65},
+    "architect": {"win": 550, "draw": 275, "loss": 95},
 }
 
 
@@ -743,9 +745,19 @@ def compute_pvp_cxp_rewards(
         return {"A": PVP_DRAW_CXP, "B": PVP_DRAW_CXP}
 
     loser_side = "B" if winner_side == "A" else "A"
-    if early_forfeit_by is not None and total_turns_played < 5:
+    if early_forfeit_by is not None:
+        if total_turns_played < 5:
+            return {
+                winner_side: PVP_EARLY_FORFEIT_WINNER_CXP if total_turns_played >= 1 else 0,
+                loser_side: 0,
+            }
+        margin = max(1, abs(int(final_scores[winner_side]) - int(final_scores[loser_side])))
+        rw = round_wins or {}
+        is_sweep = int(rw.get(winner_side, 0)) >= 2 and int(rw.get(loser_side, 0)) == 0
+        sweep_bonus = PVP_SWEEP_BONUS_CXP if is_sweep else 0
+        win_cxp = PVP_WIN_BASE_CXP + PVP_WIN_MARGIN_BONUS_CXP * margin + sweep_bonus
         return {
-            winner_side: PVP_EARLY_FORFEIT_WINNER_CXP,
+            winner_side: win_cxp,
             loser_side: 0,
         }
 

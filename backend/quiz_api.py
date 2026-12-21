@@ -38,11 +38,19 @@ logger = logging.getLogger(__name__)
 quiz_router = APIRouter(prefix="/api/quiz", tags=["quiz"])
 
 
+MAX_QUIZ_PRIZE_CXP = 50_000
+MAX_QUIZ_GUESS_COST = 2_500
+
+
+def max_allowed_guess_cost(prize_cxp: int) -> int:
+    return min(MAX_QUIZ_GUESS_COST, max(25, int(prize_cxp) // 4))
+
+
 class CreateQuizQuestionRequest(BaseModel):
     question_text: str = Field(min_length=1, max_length=1000)
     answer_text: str = Field(min_length=1, max_length=1000)
-    prize_cxp: int = Field(ge=1, le=100_000_000)
-    guess_cost: int = Field(ge=0, le=10_000_000)
+    prize_cxp: int = Field(ge=1, le=MAX_QUIZ_PRIZE_CXP)
+    guess_cost: int = Field(ge=0, le=MAX_QUIZ_GUESS_COST)
 
 
 class SubmitQuizAnswerRequest(BaseModel):
@@ -155,6 +163,12 @@ async def create_quiz_question(
             ),
         )
     joined_answers = ", ".join(accepted_answers)
+    max_cost = max_allowed_guess_cost(req.prize_cxp)
+    if req.guess_cost > max_cost:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Guess fee cannot exceed {max_cost:,} CXP for a {req.prize_cxp:,} CXP prize (max 25% of prize, up to 2,500 CXP).",
+        )
 
     res = await db.create_question(
         asker_id=uid,

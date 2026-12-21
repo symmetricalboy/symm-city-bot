@@ -526,8 +526,8 @@ export function StealMenuView({
                 <span>Permanent Thief Upgrades</span>
               </h2>
               <p className="muted-copy">
-                Raise your maximum steal ceiling up to <strong>200 CXP</strong>, lift
-                your guaranteed floor up to <strong>50 CXP</strong>, and shave your
+                Raise your maximum steal ceiling up to <strong>850 CXP</strong>, lift
+                your guaranteed floor up to <strong>250 CXP</strong>, and shave your
                 getaway cooldown down to <strong>30 minutes</strong>!
               </p>
 
@@ -550,9 +550,9 @@ export function StealMenuView({
                   const nextCost = isMaxed ? 0 : track.costs[curLvl]
                   const nextVal =
                     tKey === 'max_steal'
-                      ? `${state.max_steal + 10} CXP Max`
+                      ? `${state.max_steal + (track.step_value || 50)} CXP Max`
                       : tKey === 'min_steal'
-                        ? `${state.min_steal + 5} CXP Floor`
+                        ? `${state.min_steal + (track.step_value || 30)} CXP Floor`
                         : `${state.cooldown_minutes - 5}m Cooldown`
                   const canAfford = !isMaxed && state.cxp >= nextCost
 

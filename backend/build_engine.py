@@ -53,7 +53,7 @@ def building_upgrade_cost(btype: str, target_level: int) -> tuple[int, int]:
     bdef = BUILDING_BY_KEY[btype]
     if target_level <= 1:
         return int(bdef["base_cxp_cost"]), int(bdef["base_alloy_cost"])
-    scale = 1.52 ** (target_level - 1)
+    scale = 1.30 ** (target_level - 1)
     cxp = int(round(bdef["base_cxp_cost"] * scale / 10.0) * 10)
     alloy = int(round(bdef["base_alloy_cost"] * scale / 5.0) * 5)
     return max(50, cxp), max(20, alloy)
@@ -61,10 +61,15 @@ def building_upgrade_cost(btype: str, target_level: int) -> tuple[int, int]:
 
 def tech_upgrade_cost(tech_key: str, next_level: int) -> tuple[int, int]:
     tdef = TECH_BY_KEY[tech_key]
-    scale = 1.65 ** max(0, next_level - 1)
+    scale = 1.42 ** max(0, next_level - 1)
     cxp = int(round(tdef["base_cxp_cost"] * scale / 10.0) * 10)
     alloy = int(round(tdef["base_alloy_cost"] * scale / 5.0) * 5)
     return max(100, cxp), max(40, alloy)
+
+
+def compute_peace_shield_cost(vault_cap_cxp: int) -> int:
+    """Scale 12h Peace Shield cost dynamically with the city's Vault CXP capacity (400..3,500 CXP)."""
+    return min(3500, 400 + int(round(max(0, int(vault_cap_cxp)) * 0.06 / 10.0) * 10))
 
 
 def compute_city_metrics(
@@ -117,10 +122,10 @@ def compute_city_metrics(
                 sym_pairs.append([[r, c], [r, mc]])
 
     symmetry_pct = int(round((sym_tiles_count / total_tiles) * 100)) if total_tiles > 0 else 0
-    # Base bilateral symmetry bonus per symmetric tile: +30%, amplified by Tech + Symmetry Monuments
-    sym_tile_bonus = 0.30 + up["symmetry_amp"] * 0.06 + min(0.40, monument_sym_boost)
+    # Base bilateral symmetry bonus per symmetric tile: +15%, amplified by Tech + Symmetry Monuments
+    sym_tile_bonus = 0.15 + up["symmetry_amp"] * 0.025 + min(0.15, monument_sym_boost)
 
-    raw_cxp_hr = 12.0  # Base Nexus Core passive CXP/hr
+    raw_cxp_hr = 32.0  # Base Nexus Core passive CXP/hr
     raw_alloy_hr = 18.0  # Base Nexus Core passive Alloy/hr
     raw_defense = 25.0  # Base Nexus Core defense
 
@@ -129,7 +134,8 @@ def compute_city_metrics(
     for (r, c), t in sorted(tile_map.items()):
         bdef = BUILDING_BY_KEY[t["type"]]
         lvl = t["level"]
-        lvl_mult = 1.0 + 0.45 * (lvl - 1)
+        cxp_lvl_mult = 1.0 + 0.14 * (lvl - 1)
+        alloy_lvl_mult = 1.0 + 0.35 * (lvl - 1)
 
         ed = int(round(bdef["energy_delta"] * (1.0 + 0.30 * (lvl - 1))))
         if ed >= 0:
@@ -137,7 +143,7 @@ def compute_city_metrics(
         else:
             energy_used += abs(ed)
 
-        total_pop += int(round(bdef["pop_delta"] * lvl_mult))
+        total_pop += int(round(bdef["pop_delta"] * alloy_lvl_mult))
         drone_cap += int(bdef["drone_cap"] * (1 + (lvl - 1) // 2))
 
         # Orthogonal adjacency synergy check
@@ -147,10 +153,11 @@ def compute_city_metrics(
             if nb and nb["type"] in bdef["synergy_with"]:
                 synergy_hits += 1
 
-        tile_mult = 1.0 + (0.18 * synergy_hits) + (sym_tile_bonus if t["is_symmetric"] else 0.0)
-        tile_cxp = bdef["cxp_per_hr"] * lvl_mult * tile_mult
-        tile_alloy = bdef["alloy_per_hr"] * lvl_mult * tile_mult
-        tile_def = bdef["defense"] * lvl_mult * (1.0 + (0.20 if t["is_symmetric"] else 0.0))
+        cxp_tile_mult = 1.0 + min(0.24, 0.06 * synergy_hits) + (sym_tile_bonus if t["is_symmetric"] else 0.0)
+        alloy_tile_mult = 1.0 + (0.14 * synergy_hits) + (sym_tile_bonus if t["is_symmetric"] else 0.0)
+        tile_cxp = bdef["cxp_per_hr"] * cxp_lvl_mult * cxp_tile_mult
+        tile_alloy = bdef["alloy_per_hr"] * alloy_lvl_mult * alloy_tile_mult
+        tile_def = bdef["defense"] * alloy_lvl_mult * (1.0 + (0.20 if t["is_symmetric"] else 0.0))
 
         raw_cxp_hr += tile_cxp
         raw_alloy_hr += tile_alloy
@@ -173,18 +180,18 @@ def compute_city_metrics(
     # Energy Efficiency & Overclock
     energy_net = energy_prod - energy_used
     if energy_net >= 25:
-        efficiency = 1.20  # Overclocked!
+        efficiency = 1.10  # Overclocked!
     elif energy_net >= 0:
-        efficiency = 1.0 + (energy_net / 25.0) * 0.15
+        efficiency = 1.0 + (energy_net / 25.0) * 0.08
     else:
         ratio = energy_prod / max(1, energy_used)
         efficiency = max(0.45, ratio)
 
-    # Population commerce multiplier (up to +45%)
-    pop_mult = 1.0 + min(0.45, total_pop / 500.0)
+    # Population commerce multiplier (up to +15%)
+    pop_mult = 1.0 + min(0.15, total_pop / 1200.0)
 
     # Tech multipliers
-    cxp_per_hr = raw_cxp_hr * efficiency * pop_mult * (1.0 + 0.12 * up["harvest_yield"])
+    cxp_per_hr = raw_cxp_hr * efficiency * pop_mult * (1.0 + 0.04 * up["harvest_yield"])
     alloy_per_hr = raw_alloy_hr * efficiency * (1.0 + 0.15 * up["alloy_refining"])
     defense_power = int(round(raw_defense * (1.0 + 0.14 * up["aegis_grid"])))
 

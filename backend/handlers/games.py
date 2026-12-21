@@ -564,7 +564,7 @@ async def settle_and_announce_expired_quiz_if_any(bot) -> int:
         safe_q = html.escape(expired_q["question_text"])
         _, formatted_answers = _format_answers_html(expired_q.get("answer_text") or "")
         prize_returned = int(exp_res["prize_returned"] or 0)
-        collected_paid = int(exp_res["collected_paid"] or 0)
+        guessers_refunded = int(exp_res.get("guessers_refunded_cxp") or 0)
         guess_count = int(exp_res["guess_count"] or 0)
 
         exp_msg = (
@@ -573,7 +573,7 @@ async def settle_and_announce_expired_quiz_if_any(bot) -> int:
             f"💬 <b>Question:</b> {safe_q}\n"
             f"🔑 <b>Correct Answer(s):</b> {formatted_answers}\n"
             f"↩️ <b>Prize Refunded:</b> <code>+{prize_returned:,} CXP</code> returned to <b>{safe_asker}</b>\n"
-            f"🏦 <b>Paid Guesses:</b> <code>+{collected_paid:,} CXP</code> ({guess_count} guess(es)) paid to <b>{safe_asker}</b>"
+            f"🎟️ <b>Guess Fees Refunded:</b> <code>{guessers_refunded:,} CXP</code> returned across <code>{guess_count}</code> guess(es)"
         )
 
         if bot is not None:
@@ -595,7 +595,7 @@ async def settle_and_announce_expired_quiz_if_any(bot) -> int:
                         f"❓ {safe_q}\n"
                         f"🔑 <b>Answer(s) Revealed:</b> {formatted_answers}\n"
                         f"↩️ <b>Prize Refunded:</b> <code>+{prize_returned:,} CXP</code>\n"
-                        f"🏦 <b>Guess Fees Paid:</b> <code>+{collected_paid:,} CXP</code> ({guess_count} guess(es))"
+                        f"🎟️ <b>Guess Fees:</b> <code>{guessers_refunded:,} CXP</code> refunded to guessers ({guess_count} guess(es))"
                     ),
                     parse_mode=ParseMode.HTML,
                 )
@@ -629,7 +629,7 @@ async def announce_quiz_cancelled_to_group(
     safe_q = html.escape(cancelled_q["question_text"])
     _, formatted_answers = _format_answers_html(cancelled_q.get("answer_text") or "")
     prize_returned = int(cancel_res["prize_returned"] or 0)
-    collected_paid = int(cancel_res["collected_paid"] or 0)
+    guessers_refunded = int(cancel_res.get("guessers_refunded_cxp") or 0)
     guess_count = int(cancel_res["guess_count"] or 0)
 
     cancel_msg = (
@@ -638,7 +638,7 @@ async def announce_quiz_cancelled_to_group(
         f"💬 <b>Question:</b> {safe_q}\n"
         f"🔑 <b>Correct Answer(s):</b> {formatted_answers}\n"
         f"↩️ <b>Prize Returned:</b> <code>+{prize_returned:,} CXP</code> refunded to <b>{safe_asker}</b>.\n"
-        f"🏦 <b>Paid Guesses:</b> <code>+{collected_paid:,} CXP</code> ({guess_count} guess(es)) paid to <b>{safe_asker}</b>."
+        f"🎟️ <b>Guess Fees Refunded:</b> <code>{guessers_refunded:,} CXP</code> returned across <code>{guess_count}</code> guess(es)."
     )
 
     if bot is not None:
@@ -1045,6 +1045,14 @@ async def receive_prize_amount(update: Update, context: CallbackContext) -> int:
         )
         return Q_STATE_PRIZE
 
+    if prize > 50000:
+        await update.message.reply_text(
+            f"❌ The maximum Quiz Show prize is <code>50,000 CXP</code>.\n\n"
+            f"Please enter an amount between <code>1</code> and <code>{min(50000, current_cxp):,}</code> (or /cancel to abort):",
+            parse_mode=ParseMode.HTML,
+        )
+        return Q_STATE_PRIZE
+
     if prize > current_cxp:
         await update.message.reply_text(
             f"❌ You cannot offer a prize of <code>{prize:,} CXP</code> because you only have "
@@ -1055,11 +1063,12 @@ async def receive_prize_amount(update: Update, context: CallbackContext) -> int:
         return Q_STATE_PRIZE
 
     context.user_data["question_draft"]["prize_cxp"] = prize
+    max_guess_cost = min(2500, max(25, prize // 4))
 
     await update.message.reply_text(
         f"✅ <b>Prize set to <code>{prize:,} CXP</code>! (Step 4/4)</b>\n\n"
         f"How much <b>CXP</b> should players pay <b>per guess</b> to try answering?\n"
-        f"<i>(All CXP paid for guesses goes to you! Enter a whole number ≥ 0, e.g. <code>25</code>, or /cancel to abort)</i>",
+        f"<i>(95% of guess fees go to you when answered; refunded to guessers if unanswered! Enter <code>0</code> to <code>{max_guess_cost:,}</code>, or /cancel to abort)</i>",
         parse_mode=ParseMode.HTML,
     )
     return Q_STATE_COST
@@ -1083,6 +1092,14 @@ async def receive_guess_cost(update: Update, context: CallbackContext) -> int:
         return Q_STATE_COST
 
     draft = context.user_data["question_draft"]
+    max_guess_cost = min(2500, max(25, int(draft["prize_cxp"]) // 4))
+    if cost > max_guess_cost:
+        await update.message.reply_text(
+            f"❌ Guess price cannot exceed <code>{max_guess_cost:,} CXP</code> for a <code>{draft['prize_cxp']:,} CXP</code> prize "
+            f"(max 25% of prize, up to 2,500 CXP). Please enter <code>0</code>–<code>{max_guess_cost:,}</code> (or /cancel to abort):",
+            parse_mode=ParseMode.HTML,
+        )
+        return Q_STATE_COST
     draft["guess_cost"] = cost
 
     keyboard = InlineKeyboardMarkup(
@@ -1615,10 +1632,11 @@ async def cancel_question_cmd(update: Update, context: CallbackContext):
     _, formatted_answers = _format_answers_html(cancelled_q.get("answer_text") or "")
 
     if chat_type == "private":
+        guessers_refunded = int(res.get("guessers_refunded_cxp") or 0)
         await update.message.reply_text(
             f"✅ Cancelled the active Quiz Show question!\n"
             f"🔑 <b>Revealed Answer(s):</b> {formatted_answers}\n"
-            f"↩️ <code>{prize_returned:,} CXP</code> prize refunded (plus <code>{collected_paid:,} CXP</code> from guesses).",
+            f"↩️ <code>{prize_returned:,} CXP</code> prize refunded to host (<code>{guessers_refunded:,} CXP</code> refunded to guessers).",
             parse_mode=ParseMode.HTML,
         )
         await announce_quiz_cancelled_to_group(

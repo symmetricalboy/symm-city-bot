@@ -32,6 +32,8 @@ from themes_catalog import APP_BACKGROUNDS_CATALOG, APP_THEMES_CATALOG
 from triad_catalog import (
     ALL_CARDS_LIST,
     CARDS_BY_KEY,
+    FOIL_SCRAP_MULTIPLIER,
+    FUSION_COST_BY_RARITY,
     PACK_CATALOG,
     RARITY_LABELS,
     SCRAP_CXP_BY_RARITY,
@@ -858,6 +860,8 @@ async def triad_bootstrap(auth_user: dict = Depends(get_authenticated_user)):
         "unlocked_app_bgs": bg_state["unlocked_app_bgs"],
         "story_chapters": story_chapters,
         "scrap_values": SCRAP_CXP_BY_RARITY,
+        "foil_scrap_mult": FOIL_SCRAP_MULTIPLIER,
+        "fusion_costs": FUSION_COST_BY_RARITY,
         "profile": {
             "user": init_res["user"],
             "level": calculate_level(int(init_res["user"].get("cxp") or 0)),
@@ -1019,6 +1023,11 @@ async def triad_fuse_cards(
     disp = auth_user.get("display_name") or f"User {uid}"
     res = await db.fuse_triad_duplicates(uid, body.card_key)
     if not res.get("ok"):
+        if res.get("reason") == "insufficient_cxp":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Not enough CXP to fuse! Need {int(res.get('required_cxp') or 0):,} CXP (you have {int(res.get('current_cxp') or 0):,} CXP).",
+            )
         reason_map = {
             "in_active_or_open_match": "Finish or cancel your open/active match before fusing cards.",
             "need_3_copies": "You need at least 3 copies of that card to Symmetrize-Fuse!",
@@ -1310,8 +1319,8 @@ async def triad_forfeit_match(
         )
         total_turns = int(state.get("total_turns_played") or 0)
 
-        # In PvP when >= 1 turn was played, enter `claiming` so the victor still picks their stolen card!
-        if m["mode"] == "pvp" and total_turns >= 1:
+        # In PvP when >= 5 turns were played, enter `claiming` so the victor still picks their stolen card!
+        if m["mode"] == "pvp" and total_turns >= 5:
             forfeit_side = "A" if uid == int(m["challenger_id"]) else "B"
             winner_side = "B" if forfeit_side == "A" else "A"
             winner_uid = (

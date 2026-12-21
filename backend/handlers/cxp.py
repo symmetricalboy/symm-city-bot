@@ -202,13 +202,22 @@ class MemoryCache:
 
 MESSAGE_AUTHOR_CACHE = MemoryCache(5000)
 RATE_LIMIT_CACHE = MemoryCache(5000)
+AI_RATE_LIMIT_CACHE = MemoryCache(5000)
 UNLINKED_WARNING_CACHE = MemoryCache(5000)
 
 MESSAGE_CXP = 250
-AI_CHAT_CXP = 250
-POSITIVE_REACTION_BASE = 100
-NEGATIVE_REACTION_BASE = -100
-REACTION_LEVEL_MULT_STEP = 0.15
+MESSAGE_CXP_TAPERED = 75
+MESSAGE_FULL_DAILY_CAP = 80
+
+AI_CHAT_CXP = 150
+AI_CHAT_DAILY_CAP = 20
+AI_CHAT_COOLDOWN_SECONDS = 60
+
+POSITIVE_REACTION_BASE = 60
+NEGATIVE_REACTION_BASE = -60
+REACTION_LEVEL_MULT_STEP = 0.04
+REACTION_MAX_BONUS_MULT = 1.5
+REACTION_DAILY_CAP = 40
 RATE_LIMIT_SECONDS = 60
 
 
@@ -477,19 +486,28 @@ async def _process_db_message_and_cxp(
             logger.debug("Memory engine notify skipped: %s", e)
 
     user_data = await db.get_user(user.id)
-    current_cxp = user_data.get("cxp", 0) if user_data else 0
+    if user_data and user_data.get("last_message_time"):
+        lmt = user_data["last_message_time"]
+        lmt_utc = lmt.replace(tzinfo=timezone.utc) if lmt.tzinfo is None else lmt.astimezone(timezone.utc)
+        if (datetime.now(timezone.utc) - lmt_utc).total_seconds() < (RATE_LIMIT_SECONDS - 2):
+            return
+
+    msgs_today = await db.count_user_category_events_today(user.id, "message")
+    award_amt = MESSAGE_CXP if msgs_today < MESSAGE_FULL_DAILY_CAP else MESSAGE_CXP_TAPERED
+
+    current_cxp = (user_data.get("cxp", 0) if user_data else 0) or 0
     old_level = calculate_level(current_cxp)
     success = await db.update_user_cxp(
         user.id,
-        MESSAGE_CXP,
+        award_amt,
         update_timestamp=True,
         category="message",
         sub_type="chat",
         reference_id=msg_id,
-        metadata={"chat_id": chat_id},
+        metadata={"chat_id": chat_id, "tapered": msgs_today >= MESSAGE_FULL_DAILY_CAP},
     )
     if success:
-        new_level = calculate_level(current_cxp + MESSAGE_CXP)
+        new_level = calculate_level(current_cxp + award_amt)
         if new_level > old_level:
             await _announce_level_up(context, user, new_level)
         try:
@@ -677,19 +695,28 @@ async def award_chat_message_cxp_if_eligible(
     await db.update_user_display_name(user_id, display_name, username)
 
     user_data = await db.get_user(user_id)
+    if user_data and user_data.get("last_message_time"):
+        lmt = user_data["last_message_time"]
+        lmt_utc = lmt.replace(tzinfo=timezone.utc) if lmt.tzinfo is None else lmt.astimezone(timezone.utc)
+        if (datetime.now(timezone.utc) - lmt_utc).total_seconds() < (RATE_LIMIT_SECONDS - 2):
+            return False
+
+    msgs_today = await db.count_user_category_events_today(user_id, "message")
+    award_amt = MESSAGE_CXP if msgs_today < MESSAGE_FULL_DAILY_CAP else MESSAGE_CXP_TAPERED
+
     current_cxp = (user_data.get("cxp", 0) if user_data else 0) or 0
     old_level = calculate_level(current_cxp)
     success = await db.update_user_cxp(
         user_id,
-        MESSAGE_CXP,
+        award_amt,
         update_timestamp=True,
         category="message",
         sub_type="chat",
         reference_id=msg_id,
-        metadata={"chat_id": chat_id},
+        metadata={"chat_id": chat_id, "tapered": msgs_today >= MESSAGE_FULL_DAILY_CAP},
     )
     if success:
-        new_level = calculate_level(current_cxp + MESSAGE_CXP)
+        new_level = calculate_level(current_cxp + award_amt)
         if new_level > old_level and tg_user is not None:
             await _announce_level_up(context, tg_user, new_level)
         try:
@@ -767,7 +794,10 @@ async def evaluate_reaction(update: Update, context: CallbackContext):
         return
 
     reactor_level = calculate_level(reactor_data.get("cxp", 0))
-    multiplier = 1.0 + (max(0, reactor_level - 1) * REACTION_LEVEL_MULT_STEP)
+    multiplier = 1.0 + min(
+        REACTION_MAX_BONUS_MULT,
+        max(0, reactor_level - 1) * REACTION_LEVEL_MULT_STEP,
+    )
 
     # Calculate difference in emojis
     old_emojis = []
@@ -786,17 +816,42 @@ async def evaluate_reaction(update: Update, context: CallbackContext):
     removed = [e for e in old_emojis if e not in new_emojis]
 
     total_delta = 0
-    for e in added:
-        if e in NORMALIZED_POSITIVE:
-            total_delta += POSITIVE_REACTION_BASE * multiplier
-        elif e in NORMALIZED_NEGATIVE:
-            total_delta += NEGATIVE_REACTION_BASE * multiplier
-
+    # 1. Removals strictly reverse the exact delta originally recorded for that reaction
     for e in removed:
-        if e in NORMALIZED_POSITIVE:
-            total_delta -= POSITIVE_REACTION_BASE * multiplier
-        elif e in NORMALIZED_NEGATIVE:
-            total_delta -= NEGATIVE_REACTION_BASE * multiplier
+        if e in NORMALIZED_POSITIVE or e in NORMALIZED_NEGATIVE:
+            orig_delta = await db.pop_reaction_grant(
+                chat_id=reaction_update.chat.id,
+                message_id=reaction_update.message_id,
+                reactor_id=reactor_id,
+                emoji=e,
+            )
+            total_delta -= orig_delta
+
+    # 2. Additions respect the daily per-reactor cap & store exact delta
+    if added:
+        given_today = await db.count_user_category_events_today(
+            reactor_id, "reaction", as_counterparty=True
+        )
+        for e in added:
+            if given_today >= REACTION_DAILY_CAP:
+                break
+            if e in NORMALIZED_POSITIVE:
+                d = int(round(POSITIVE_REACTION_BASE * multiplier))
+            elif e in NORMALIZED_NEGATIVE:
+                d = int(round(NEGATIVE_REACTION_BASE * multiplier))
+            else:
+                continue
+            stored = await db.put_reaction_grant(
+                chat_id=reaction_update.chat.id,
+                message_id=reaction_update.message_id,
+                reactor_id=reactor_id,
+                emoji=e,
+                author_id=author_id,
+                delta_cxp=d,
+            )
+            if stored:
+                total_delta += d
+                given_today += 1
 
     if total_delta != 0:
         total_delta = int(round(total_delta))
@@ -2066,7 +2121,7 @@ async def steal_cxp_cmd(update: Update, context: CallbackContext):
     res = await db.attempt_steal(
         thief_id=user_id,
         target_user_id=target_user_id,
-        target_fee_cxp=50,
+        target_fee_cxp=125,
     )
 
     if not res.get("ok"):
@@ -2095,7 +2150,7 @@ async def steal_cxp_cmd(update: Update, context: CallbackContext):
                 chat_id=chat_id,
                 message_thread_id=thread_id,
                 text=(
-                    f"❌ Targeted steals cost <code>50 CXP</code> (you currently have <code>{cur_c:,} CXP</code>). "
+                    f"❌ Targeted steals cost <code>125 CXP</code> (you currently have <code>{cur_c:,} CXP</code>). "
                     f"Use plain <code>/steal</code> for a free random heist!"
                 ),
                 parse_mode=ParseMode.HTML,
@@ -2105,14 +2160,14 @@ async def steal_cxp_cmd(update: Update, context: CallbackContext):
             await context.bot.send_message(
                 chat_id=chat_id,
                 message_thread_id=thread_id,
-                text=f"❌ <b>{t_disp}</b> doesn't have at least <code>1 CXP</code> to steal! <i>(No 50 CXP targeting fee charged.)</i>",
+                text=f"❌ <b>{t_disp}</b> doesn't have at least <code>1 CXP</code> to steal! <i>(No 125 CXP targeting fee charged.)</i>",
                 parse_mode=ParseMode.HTML,
             )
         elif reason == "target_not_found":
             await context.bot.send_message(
                 chat_id=chat_id,
                 message_thread_id=thread_id,
-                text="❌ That user isn't in the CXP database yet! <i>(No 50 CXP targeting fee charged.)</i>",
+                text="❌ That user isn't in the CXP database yet! <i>(No 125 CXP targeting fee charged.)</i>",
                 parse_mode=ParseMode.HTML,
             )
         elif reason == "no_valid_target":

@@ -403,57 +403,67 @@ RARITY_LABELS: dict[int, str] = {
     5: "Legendary",
 }
 
-# Boosted Card Selling / Scrap Values (over 2x the original 45/140/420/1100/2800!)
+# Calibrated Card Scrap Values & Fusion Fees (strictly scrap-negative vs all packs & fusions)
 SCRAP_CXP_BY_RARITY: dict[int, int] = {
     0: 0,
-    1: 95,
-    2: 265,
-    3: 780,
-    4: 2100,
-    5: 5200,
+    1: 55,
+    2: 150,
+    3: 420,
+    4: 1100,
+    5: 2800,
+}
+
+FOIL_SCRAP_MULTIPLIER: float = 1.4
+
+FUSION_COST_BY_RARITY: dict[int, int] = {
+    1: 150,
+    2: 350,
+    3: 750,
+    4: 1500,
+    5: 3000,
 }
 
 PACK_CATALOG: dict[str, dict[str, Any]] = {
     "street": {
         "pack_type": "street",
         "name": "Street Pack",
-        "cost_cxp": 900,
+        "cost_cxp": 800,
         "card_count": 3,
         "series_filter": None,
         "description": "3 cards (S1 & S2) • Guaranteed at least 1× Uncommon (★2+)!",
         "guaranteed_min_rarities": [2],
         "slot_weights": {1: 70.0, 2: 23.0, 3: 6.0, 4: 1.0, 5: 0.0},
     },
-    "bluesky": {
-        "pack_type": "bluesky",
-        "name": "Bluesky Chronicles Pack",
-        "cost_cxp": 2200,
-        "card_count": 5,
-        "series_filter": 2,
-        "description": "5 Season-2 Bluesky cards (#129–#256) • Guaranteed 1× Rare (★3+) & 8% Foil chance!",
-        "guaranteed_min_rarities": [3],
-        "slot_weights": {1: 38.0, 2: 36.0, 3: 18.0, 4: 6.5, 5: 1.5},
-    },
     "harmonic": {
         "pack_type": "harmonic",
         "name": "Harmonic Pack",
-        "cost_cxp": 2400,
+        "cost_cxp": 2200,
         "card_count": 5,
         "series_filter": None,
         "description": "5 cards across all 256 • Guaranteed 1× Rare (★3+) with Legendary chance!",
         "guaranteed_min_rarities": [3],
-        "slot_weights": {1: 40.0, 2: 36.0, 3: 17.0, 4: 5.5, 5: 1.5},
+        "slot_weights": {1: 44.0, 2: 36.0, 3: 14.5, 4: 4.3, 5: 1.2},
+    },
+    "bluesky": {
+        "pack_type": "bluesky",
+        "name": "Bluesky Chronicles Pack",
+        "cost_cxp": 2500,
+        "card_count": 5,
+        "series_filter": 2,
+        "description": "5 Season-2 Bluesky cards (#129–#256) • Guaranteed 1× Rare (★3+) & 9% Foil chance!",
+        "guaranteed_min_rarities": [3],
+        "slot_weights": {1: 38.0, 2: 36.0, 3: 18.0, 4: 6.5, 5: 1.5},
     },
     "vault": {
         "pack_type": "vault",
         "name": "Pure Symmetry Vault",
-        "cost_cxp": 9000,
+        "cost_cxp": 7200,
         "card_count": 5,
         "series_filter": None,
-        "description": "5 elite cards • Guaranteed 1× Epic (★4+) & 1× Rare (★3+) + 10-Vault ★5 Pity!",
+        "description": "5 elite cards • Guaranteed 1× Epic (★4+) & 1× Rare (★3+) + 8-Vault ★5 Pity!",
         "guaranteed_min_rarities": [4, 3],
-        "slot_weights": {1: 0.0, 2: 18.0, 3: 52.0, 4: 24.0, 5: 6.0},
-        "pity_threshold": 10,
+        "slot_weights": {1: 0.0, 2: 15.0, 3: 50.0, 4: 27.0, 5: 8.0},
+        "pity_threshold": 8,
     },
 }
 
@@ -917,7 +927,7 @@ TRIAD_STORY_CHAPTERS: list[dict[str, Any]] = [
                 "foil_indices": [2, 3],
                 "first_clear_cxp": 2600,
                 "replay_cxp": 750,
-                "first_clear_card": ("symm_239", False),
+                "first_clear_card": ("symm_241", False),
             },
         ],
     },
@@ -995,7 +1005,7 @@ TRIAD_STORY_CHAPTERS: list[dict[str, Any]] = [
                 "foil_indices": [0, 1, 4],
                 "first_clear_cxp": 3200,
                 "replay_cxp": 900,
-                "first_clear_card": ("symm_240", False),
+                "first_clear_card": ("symm_108", False),
             },
         ],
     },
@@ -1073,7 +1083,7 @@ TRIAD_STORY_CHAPTERS: list[dict[str, Any]] = [
                 "foil_indices": [0, 1, 2],
                 "first_clear_cxp": 3800,
                 "replay_cxp": 1000,
-                "first_clear_card": ("symm_116", False),
+                "first_clear_card": ("symm_118", False),
             },
         ],
     },
@@ -1151,7 +1161,7 @@ TRIAD_STORY_CHAPTERS: list[dict[str, Any]] = [
                 "foil_indices": [0, 1, 2, 3, 4],
                 "first_clear_cxp": 5500,
                 "replay_cxp": 1400,
-                "first_clear_card": ("symm_256", True),
+                "first_clear_card": ("symm_128", True),
             },
         ],
     },
@@ -1203,7 +1213,7 @@ def roll_pack_cards(
     weights_map: dict[int, float] = cfg["slot_weights"]
     guarantees: list[int] = list(cfg["guaranteed_min_rarities"])
     series_filter: int | None = cfg.get("series_filter")
-    foil_prob = 0.12 if pack_type == "vault" else (0.08 if pack_type == "bluesky" else 0.06)
+    foil_prob = 0.14 if pack_type == "vault" else (0.09 if pack_type == "bluesky" else 0.06)
 
     pool_by_rarity = SEASON2_BY_RARITY if series_filter == 2 else CARDS_BY_RARITY
 
