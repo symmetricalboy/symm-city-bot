@@ -26,8 +26,9 @@
   --enemy-color: var(--enemy-dark);
   --gold-color: var(--gold-dark);
   --btn-primary-fg: #04111f;
-  --scrollbar-thumb: color-mix(in srgb, var(--accent) 42%, #1e293b);
+  --scrollbar-thumb: color-mix(in srgb, var(--accent) 55%, #475569);
   --scrollbar-track: var(--app-bg);
+  --scrollbar-track-subtle: transparent;
 
   --app-bg: #080b14;
   --card-bg: rgba(16, 23, 41, 0.88);
@@ -6512,7 +6513,6 @@ html[data-motion-paused='true'] .cyber-view-enter {
   gap: 0.55rem;
   max-block-size: 55dvh;
   overflow-y: auto;
-  padding-inline-end: 0.12rem;
 }
 
 @media (max-width: 370px) {
@@ -7417,7 +7417,8 @@ html[data-motion-paused='true'] .cyber-view-enter {
     border-inline-end: 1px solid var(--card-border);
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track-subtle);
     z-index: 30;
   }
 
@@ -9563,7 +9564,8 @@ html[data-motion-paused='true'] .symm-pixel-wordmark::after {
   gap: 0.48rem;
   max-block-size: 23rem;
   overflow-y: auto;
-  padding-inline-end: 0.2rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track-subtle);
 }
 
 .build-catalog-card {
@@ -10446,9 +10448,11 @@ html[data-motion-paused='true'] .bg-preview-stage > div {
   min-block-size: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track-subtle);
   padding: 0.95rem 1.1rem 1.1rem;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 0.75rem;
 }
@@ -10716,9 +10720,53 @@ html[data-motion-paused='true'] .bg-preview-stage > div {
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-  padding-inline-end: 0.2rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track-subtle);
   align-content: start;
+}
+
+@supports not (scrollbar-color: auto) {
+  .cyber-dialog-body,
+  .bento-scroll-body,
+  .slots-paytable-inner,
+  .build-catalog-list,
+  .memory-shelves-scroll,
+  .target-member-scroll,
+  .desktop-nav-rail {
+    scrollbar-width: auto;
+  }
+
+  .cyber-dialog-body::-webkit-scrollbar,
+  .bento-scroll-body::-webkit-scrollbar,
+  .slots-paytable-inner::-webkit-scrollbar,
+  .build-catalog-list::-webkit-scrollbar,
+  .memory-shelves-scroll::-webkit-scrollbar,
+  .target-member-scroll::-webkit-scrollbar,
+  .desktop-nav-rail::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .cyber-dialog-body::-webkit-scrollbar-thumb,
+  .bento-scroll-body::-webkit-scrollbar-thumb,
+  .slots-paytable-inner::-webkit-scrollbar-thumb,
+  .build-catalog-list::-webkit-scrollbar-thumb,
+  .memory-shelves-scroll::-webkit-scrollbar-thumb,
+  .target-member-scroll::-webkit-scrollbar-thumb,
+  .desktop-nav-rail::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+
+  .cyber-dialog-body::-webkit-scrollbar-track,
+  .bento-scroll-body::-webkit-scrollbar-track,
+  .slots-paytable-inner::-webkit-scrollbar-track,
+  .build-catalog-list::-webkit-scrollbar-track,
+  .memory-shelves-scroll::-webkit-scrollbar-track,
+  .target-member-scroll::-webkit-scrollbar-track,
+  .desktop-nav-rail::-webkit-scrollbar-track {
+    background: var(--scrollbar-track-subtle);
+  }
 }
 
 .bento-scroll-body.is-xy-scroll {
@@ -10976,7 +11024,6 @@ html[data-motion-paused='true'] .bg-preview-stage > div {
       max-block-size: none;
       overflow-y: auto;
       overscroll-behavior: contain;
-      scrollbar-gutter: stable;
     }
   }
 }
