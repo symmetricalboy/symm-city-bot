@@ -353,6 +353,8 @@ export function App() {
   const appViewRef = useRef<AppView>(appView)
   appViewRef.current = appView
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const hamburgerBtnRef = useRef<HTMLButtonElement | null>(null)
+  const navDrawerRef = useRef<HTMLElement | null>(null)
 
   const [triadTab, setTriadTab] = useState<TriadTab>(getInitialTriadTab)
   const [triadPlayMode, setTriadPlayMode] = useState<'pvp' | 'practice'>('pvp')
@@ -632,8 +634,18 @@ export function App() {
 
   useEffect(() => {
     if (!mobileNavOpen) return
+    const firstTarget = navDrawerRef.current?.querySelector<HTMLElement>(
+      '[aria-current="page"], button, a',
+    )
+    firstTarget?.focus({ preventScroll: true })
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileNavOpen(false)
+      if (e.key === 'Escape') {
+        setMobileNavOpen(false)
+        requestAnimationFrame(() => {
+          hamburgerBtnRef.current?.focus({ preventScroll: true })
+        })
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -746,6 +758,7 @@ export function App() {
           data.active_match &&
           ['active', 'claiming'].includes(data.active_match.status)
         ) {
+          setMobileNavOpen(false)
           setAppView('triad')
           setTriadTab('arena')
         }
@@ -1836,17 +1849,22 @@ export function App() {
         <CyberBackgroundCanvas bgKey={effectiveDocumentBg} paused={motionPaused} />
       </div>
 
-      {/* Mobile Slide-Out Sidebar Backdrop */}
+      {/* Slide-Out Navigation Drawer Backdrop (Mobile & Desktop) */}
       <div
         className={`mobile-nav-backdrop ${mobileNavOpen ? 'is-open' : ''}`}
         aria-hidden="true"
         onClick={() => setMobileNavOpen(false)}
       />
 
-      {/* Unified Navigation Sidebar (permanent rail >= 960px on Web; slide-out drawer on mobile) */}
+      {/* Unified Slide-Out Navigation Drawer (Mobile & Desktop) */}
       <aside
+        ref={navDrawerRef}
+        id="primary-nav-drawer"
         className={`desktop-nav-rail ${mobileNavOpen ? 'is-drawer-open' : ''}`}
+        role={mobileNavOpen ? 'dialog' : undefined}
+        aria-modal={mobileNavOpen ? true : undefined}
         aria-label="Primary navigation"
+        inert={!mobileNavOpen}
       >
         <div className="sidebar-top-row">
           <button
@@ -2009,20 +2027,22 @@ export function App() {
         )}
       </aside>
 
-      <div className="miniapp-workspace-col">
-        {/* Clean Minimal Top Header (Hamburger + symm.city on mobile; symm.city on desktop) */}
+      <div className="miniapp-workspace-col" inert={mobileNavOpen}>
+        {/* Clean Minimal Top Header (Hamburger + symm.city on Mobile & Desktop) */}
         {!isFullScreenDuel && (
           <header className="hud-header">
             <div className="hud-header-inner">
               <div className="hud-identity">
                 <button
+                  ref={hamburgerBtnRef}
                   type="button"
                   className="hud-hamburger-btn"
                   aria-label="Open navigation menu"
                   aria-expanded={mobileNavOpen}
+                  aria-controls="primary-nav-drawer"
                   onClick={() => {
                     triggerHaptic('select')
-                    setMobileNavOpen(true)
+                    setMobileNavOpen((open) => !open)
                   }}
                 >
                   <CyberIcon name="menu" size={22} />
