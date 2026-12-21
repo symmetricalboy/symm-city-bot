@@ -12,10 +12,15 @@ Uses:
 
 import asyncio
 import base64
+import io
 import json
 import logging
+import mimetypes
 import os
+import posixpath
+import zipfile
 from typing import Any, Awaitable, Callable
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 from google import genai
@@ -276,6 +281,405 @@ def extract_interaction_text(interaction: Any) -> str:
     return joined if len(joined) >= len(out_clean) else out_clean
 
 
+def extract_interaction_citations(interaction: Any, max_citations: int = 5) -> list[dict[str, str]]:
+    """
+    Extract deduplicated `url_citation` source links (`{"title": ..., "url": ...}`)
+    from `model_output` content annotations produced by `google_search` or `url_context`.
+    """
+    citations: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    for step in getattr(interaction, "steps", None) or []:
+        if getattr(step, "type", None) != "model_output":
+            continue
+        for item in getattr(step, "content", None) or []:
+            if getattr(item, "type", None) != "text":
+                continue
+            for ann in getattr(item, "annotations", None) or []:
+                ann_type = (
+                    ann.get("type")
+                    if isinstance(ann, dict)
+                    else getattr(ann, "type", None)
+                )
+                if ann_type != "url_citation":
+                    continue
+                raw_url = (
+                    ann.get("url")
+                    if isinstance(ann, dict)
+                    else getattr(ann, "url", None)
+                ) or ""
+                url = str(raw_url).strip()
+                if not (url.startswith("http://") or url.startswith("https://")):
+                    continue
+                if url in seen_urls:
+                    continue
+                seen_urls.add(url)
+                raw_title = (
+                    ann.get("title")
+                    if isinstance(ann, dict)
+                    else getattr(ann, "title", None)
+                ) or ""
+                title = str(raw_title).strip()
+                if not title:
+                    try:
+                        title = (urlparse(url).netloc or url).lstrip("www.")
+                    except Exception:
+                        title = url
+                citations.append({"title": title[:80], "url": url})
+                if len(citations) >= max_citations:
+                    return citations
+    return citations
+
+
+# Native rich binary document MIME types supported directly by Interactions `DocumentContent`
+NATIVE_DOCUMENT_MIMES: dict[str, str] = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".doc": "application/msword",
+    ".odt": "application/vnd.oasis.opendocument.text",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".xls": "application/vnd.ms-excel",
+    ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".ppt": "application/vnd.ms-powerpoint",
+    ".odp": "application/vnd.oasis.opendocument.presentation",
+}
+
+NATIVE_DOCUMENT_MIME_SET: set[str] = set(NATIVE_DOCUMENT_MIMES.values())
+
+NATIVE_AUDIO_MIMES: dict[str, str] = {
+    ".mp3": "audio/mp3",
+    ".wav": "audio/wav",
+    ".ogg": "audio/ogg",
+    ".oga": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".m4a": "audio/mp4",
+    ".aac": "audio/aac",
+    ".flac": "audio/flac",
+}
+
+TEXT_FILE_EXTENSIONS: set[str] = {
+    ".txt",
+    ".text",
+    ".md",
+    ".markdown",
+    ".rst",
+    ".json",
+    ".jsonl",
+    ".ndjson",
+    ".geojson",
+    ".csv",
+    ".tsv",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".ini",
+    ".cfg",
+    ".conf",
+    ".env",
+    ".properties",
+    ".xml",
+    ".svg",
+    ".html",
+    ".htm",
+    ".xhtml",
+    ".css",
+    ".scss",
+    ".less",
+    ".js",
+    ".mjs",
+    ".cjs",
+    ".ts",
+    ".tsx",
+    ".jsx",
+    ".vue",
+    ".svelte",
+    ".py",
+    ".pyi",
+    ".ipynb",
+    ".sql",
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".fish",
+    ".ps1",
+    ".bat",
+    ".cmd",
+    ".rs",
+    ".go",
+    ".java",
+    ".kt",
+    ".kts",
+    ".c",
+    ".h",
+    ".cpp",
+    ".hpp",
+    ".cc",
+    ".cs",
+    ".php",
+    ".rb",
+    ".swift",
+    ".dart",
+    ".lua",
+    ".r",
+    ".pl",
+    ".graphql",
+    ".gql",
+    ".proto",
+    ".glsl",
+    ".wgsl",
+    ".frag",
+    ".vert",
+    ".log",
+    ".out",
+    ".diff",
+    ".patch",
+    ".ics",
+    ".vcf",
+    ".srt",
+    ".vtt",
+    ".tex",
+    ".bib",
+}
+
+MAX_INLINE_TEXT_CHARS = 220_000
+
+
+def _try_decode_text_bytes(raw: bytes) -> str | None:
+    """Attempt lossless/clean text decoding for UTF-8, UTF-16 BOM, or Latin-1 text files (rejecting binary NULs)."""
+    if not raw:
+        return ""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            return raw.decode("utf-16")
+        except Exception:
+            pass
+    if b"\x00" in raw[:8192]:
+        return None
+    for enc in ("utf-8-sig", "utf-8"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    # Check if mostly printable Latin-1 / CP1252 text
+    sample = raw[:8192]
+    non_ctrl = sum(1 for b in sample if b >= 32 or b in (9, 10, 13))
+    if sample and (non_ctrl / len(sample)) >= 0.94:
+        return raw.decode("latin-1", errors="replace")
+    return None
+
+
+def _extract_zip_preview(raw: bytes, file_name: str) -> str:
+    """Safely inspect a `.zip` archive and extract readable text/JSON/code file previews with zip-bomb bounds."""
+    lines: list[str] = [f"ZIP Archive Listing for `{file_name}` ({len(raw):,} bytes):"]
+    extracted_blocks: list[str] = []
+    total_chars = 0
+    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+        infos = zf.infolist()
+        lines.append(f"Total entries: {len(infos)}")
+        for info in infos[:60]:
+            flag = "/" if info.is_dir() else f" ({info.file_size:,} bytes)"
+            lines.append(f"  - {info.filename}{flag}")
+        if len(infos) > 60:
+            lines.append(f"  ... (+{len(infos) - 60} more entries)")
+
+        files_read = 0
+        for info in infos:
+            if info.is_dir() or files_read >= 20 or total_chars >= 150_000:
+                continue
+            if info.file_size > 250_000:
+                continue
+            ext = posixpath.splitext(info.filename.lower())[1]
+            base = posixpath.basename(info.filename.lower())
+            if ext in TEXT_FILE_EXTENSIONS or base in {"dockerfile", "makefile", "readme", "license"} or not ext:
+                try:
+                    entry_bytes = zf.read(info)
+                except Exception:
+                    continue
+                decoded = _try_decode_text_bytes(entry_bytes)
+                if decoded is None:
+                    continue
+                files_read += 1
+                remain = max(4_000, 160_000 - total_chars)
+                snippet = decoded[:remain]
+                trunc = " [truncated]" if len(decoded) > remain else ""
+                extracted_blocks.append(
+                    f"\n--- ZIP ENTRY: {info.filename} ({info.file_size:,} bytes){trunc} ---\n{snippet}"
+                )
+                total_chars += len(snippet)
+
+    return "\n".join(lines + extracted_blocks)
+
+
+def parse_chat_file_payload(
+    raw_bytes: bytes,
+    file_name: str | None = None,
+    mime_type: str | None = None,
+    *,
+    max_text_chars: int = MAX_INLINE_TEXT_CHARS,
+) -> dict[str, Any]:
+    """
+    Convert raw bytes of a Telegram chat file into an Interactions-ready representation:
+      - `kind="text"`: UTF-8 text/JSON/CSV/code/markdown/log/SVG/ZIP contents ready to inline
+      - `kind="document"`: Native Gemini `DocumentContent` (`application/pdf`, Word, Excel, PowerPoint)
+      - `kind="audio"`: Native Gemini `AudioContent` (`audio/mp3`, `audio/wav`, `audio/ogg`, etc.)
+      - `kind="binary"`: Unsupported raw binary summary (size + filename + MIME)
+    """
+    fname = (file_name or "attachment").strip() or "attachment"
+    lower_name = fname.lower()
+    ext = os.path.splitext(lower_name)[1]
+    raw_mime = (mime_type or "").split(";")[0].strip().lower()
+    guessed_mime = (mimetypes.guess_type(fname)[0] or "").lower()
+    eff_mime = raw_mime if raw_mime and raw_mime != "application/octet-stream" else (guessed_mime or raw_mime or "application/octet-stream")
+    size_bytes = len(raw_bytes)
+
+    # 1. ZIP archives -> safe directory listing + inline text/code extraction
+    if ext == ".zip" or eff_mime in ("application/zip", "application/x-zip-compressed"):
+        try:
+            zip_text = _extract_zip_preview(raw_bytes, fname)
+            return {
+                "kind": "text",
+                "file_name": fname,
+                "mime_type": "application/zip",
+                "size_bytes": size_bytes,
+                "truncated": len(zip_text) >= max_text_chars,
+                "text": zip_text[:max_text_chars],
+            }
+        except Exception as ze:
+            logger.debug("ZIP preview fallback for %s: %s", fname, ze)
+
+    # 2. Native rich binary documents (PDF, DOCX/DOC/ODT, XLSX/XLS/ODS, PPTX/PPT/ODP)
+    native_doc_mime = NATIVE_DOCUMENT_MIMES.get(ext) or (
+        eff_mime if eff_mime in NATIVE_DOCUMENT_MIME_SET else None
+    )
+    if native_doc_mime and size_bytes <= 45 * 1024 * 1024:
+        return {
+            "kind": "document",
+            "file_name": fname,
+            "mime_type": native_doc_mime,
+            "size_bytes": size_bytes,
+            "content_block": {
+                "type": "document",
+                "data": base64.b64encode(raw_bytes).decode("ascii"),
+                "mime_type": native_doc_mime,
+            },
+        }
+
+    # 3. Native audio files (MP3, WAV, OGG/voice, M4A, FLAC)
+    native_audio_mime = NATIVE_AUDIO_MIMES.get(ext) or (
+        eff_mime if eff_mime.startswith("audio/") else None
+    )
+    if native_audio_mime and size_bytes <= 25 * 1024 * 1024:
+        return {
+            "kind": "audio",
+            "file_name": fname,
+            "mime_type": native_audio_mime,
+            "size_bytes": size_bytes,
+            "content_block": {
+                "type": "audio",
+                "data": base64.b64encode(raw_bytes).decode("ascii"),
+                "mime_type": native_audio_mime,
+            },
+        }
+
+    # 4. Text / JSON / CSV / Markdown / Code / Config / Log / XML / HTML / SVG (or any valid UTF-8 file)
+    is_known_text = (
+        ext in TEXT_FILE_EXTENSIONS
+        or eff_mime.startswith("text/")
+        or eff_mime in (
+            "application/json",
+            "application/ld+json",
+            "application/x-ndjson",
+            "application/xml",
+            "application/javascript",
+            "application/typescript",
+            "application/x-yaml",
+            "application/toml",
+            "application/sql",
+            "image/svg+xml",
+        )
+    )
+    decoded = _try_decode_text_bytes(raw_bytes)
+    if decoded is not None or is_known_text:
+        text_body = decoded if decoded is not None else raw_bytes.decode("utf-8", errors="replace")
+        # For `.ipynb` Jupyter notebooks, keep raw JSON or compact huge base64 output blobs if massive
+        truncated = len(text_body) > max_text_chars
+        sliced = text_body[:max_text_chars]
+        return {
+            "kind": "text",
+            "file_name": fname,
+            "mime_type": eff_mime,
+            "size_bytes": size_bytes,
+            "total_chars": len(text_body),
+            "truncated": truncated,
+            "text": sliced,
+        }
+
+    # 5. Fallback metadata for non-text binary executables/blobs
+    return {
+        "kind": "binary",
+        "file_name": fname,
+        "mime_type": eff_mime,
+        "size_bytes": size_bytes,
+        "text": (
+            f"[Binary file `{fname}` ({eff_mime}, {size_bytes:,} bytes) — "
+            f"this binary format cannot be decoded as UTF-8 text or PDF/Office/Audio.]"
+        ),
+    }
+
+
+def format_inline_file_text_block(parsed_file: dict[str, Any]) -> str:
+    """Format a `kind=='text'` (or `too_large` / `binary`) parsed file dict for direct model reading."""
+    fname = parsed_file.get("file_name") or "attachment"
+    mime = parsed_file.get("mime_type") or "text/plain"
+    sz = int(parsed_file.get("size_bytes") or 0)
+    trunc_note = (
+        f" [Showing first {len(parsed_file.get('text') or ''):,} of {int(parsed_file.get('total_chars') or 0):,} chars]"
+        if parsed_file.get("truncated")
+        else ""
+    )
+    body = parsed_file.get("text") or ""
+    return (
+        f"=== ATTACHED FILE: {fname} ({mime}, {sz:,} bytes){trunc_note} ===\n"
+        f"{body}\n"
+        f"=== END OF FILE: {fname} ==="
+    )
+
+
+async def analyze_native_file_payload(
+    prompt: str,
+    parsed_file: dict[str, Any],
+    *,
+    thinking_level: str = "high",
+    model: str = GEMINI_CHAT_MODEL,
+) -> str:
+    """Inspect a native `document` (PDF/Office) or `audio` block with `gemini-helium` for `read_chat_file`."""
+    norm_model = _normalize_model_id(model)
+    fname = parsed_file.get("file_name") or "attachment"
+    block = parsed_file.get("content_block")
+    if not block:
+        return format_inline_file_text_block(parsed_file)
+
+    content: list[dict[str, Any]] = [
+        {
+            "type": "text",
+            "text": f"File name: {fname} ({parsed_file.get('mime_type')}, {int(parsed_file.get('size_bytes') or 0):,} bytes)\nTask: {prompt}",
+        },
+        block,
+    ]
+    _, _, text = await _create_chat_interaction_with_fallback(
+        {
+            "model": norm_model,
+            "input": [{"type": "user_input", "content": content}],
+            "store": False,
+            "generation_config": {"thinking_level": thinking_level},
+        },
+        start_model=norm_model,
+        base_timeout_sec=150.0,
+        require_text_only=True,
+    )
+    return text
+
+
 def _decode_image_part(img_obj: Any) -> tuple[bytes | None, str]:
     """Decode an `ImageContent` object's `data` field (`str` base64 or `bytes`) to `(bytes, mime_type)`."""
     if not img_obj:
@@ -519,12 +923,14 @@ async def generate_or_edit_image_bytes(
     *,
     reference_images: list[tuple[bytes, str]] | None = None,
     aspect_ratio: str | None = None,
+    use_google_search: bool = True,
     thinking_level: str = "high",
     model: str = GEMINI_IMAGE_MODEL,
 ) -> dict[str, Any]:
     """
     Generate a new image or edit/combine up to 14 reference images using
-    `gemini-nano-banana-3` (Nano Banana 3) at `thinking_level="high"` via the GA Interactions API.
+    `gemini-nano-banana-3` (Nano Banana 3) at `thinking_level="high"` via the GA Interactions API,
+    with optional Google Search grounding (`tools=[{"type": "google_search"}]`).
     """
     content_blocks: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
     for img_bytes, mime_type in (reference_images or [])[:14]:
@@ -544,19 +950,37 @@ async def generate_or_edit_image_bytes(
             "thinking_level": thinking_level,
         },
     }
+    if use_google_search:
+        kwargs["tools"] = [{"type": "google_search"}]
     if aspect_ratio and aspect_ratio in VALID_ASPECT_RATIOS:
         kwargs["response_format"] = {
             "type": "image",
             "aspect_ratio": aspect_ratio,
         }
 
-    interaction = await _create_interaction_with_timeout(kwargs, timeout_sec=240.0)
+    try:
+        interaction = await _create_interaction_with_timeout(kwargs, timeout_sec=240.0)
+    except Exception as first_err:
+        if use_google_search and "tools" in kwargs:
+            logger.warning(
+                "Grounded Nano Banana 3 call failed (%s); retrying without google_search tool.",
+                first_err,
+            )
+            fallback_kwargs = {k: v for k, v in kwargs.items() if k != "tools"}
+            interaction = await _create_interaction_with_timeout(
+                fallback_kwargs, timeout_sec=240.0
+            )
+        else:
+            raise
+
     img_bytes, img_mime = extract_interaction_image(interaction)
     model_text = extract_interaction_text(interaction)
+    citations = extract_interaction_citations(interaction)
     return {
         "image_bytes": img_bytes,
         "mime_type": img_mime,
         "model_text": model_text,
+        "citations": citations,
     }
 
 
@@ -617,12 +1041,15 @@ async def run_agentic_interaction(
     tools: list[dict[str, Any]],
     tool_executor: Callable[[str, dict[str, Any]], Awaitable[Any]],
     input_images: list[tuple[bytes, str]] | None = None,
+    input_files: list[dict[str, Any]] | None = None,
+    citations_out: list[dict[str, str]] | None = None,
     thinking_level: str = "high",
     max_tool_rounds: int = 4,
     model: str = GEMINI_CHAT_MODEL,
 ) -> str:
     """
-    Execute an async multimodal-input + function-calling interaction in stateless mode (`store=False`)
+    Execute an async multimodal-input (text + images + files/documents/audio) + built-in web grounding
+    (`google_search`, `url_context`) + custom function-calling interaction in stateless mode (`store=False`)
     using `gemini-helium` (with retry & downward-only fallback to `gemini-3.5-flash-lite`).
     """
     if not get_gemini_client():
@@ -637,6 +1064,26 @@ async def run_agentic_interaction(
                 "mime_type": mime_type or "image/jpeg",
             }
         )
+    for parsed_file in (input_files or [])[:4]:
+        f_kind = parsed_file.get("kind")
+        if f_kind in ("document", "audio") and parsed_file.get("content_block"):
+            user_content.append(
+                {
+                    "type": "text",
+                    "text": (
+                        f"[Attached {f_kind} file below: `{parsed_file.get('file_name')}` "
+                        f"({parsed_file.get('mime_type')}, {int(parsed_file.get('size_bytes') or 0):,} bytes)]"
+                    ),
+                }
+            )
+            user_content.append(parsed_file["content_block"])
+        else:
+            user_content.append(
+                {
+                    "type": "text",
+                    "text": format_inline_file_text_block(parsed_file),
+                }
+            )
 
     history: list[dict[str, Any]] = [
         {
@@ -646,6 +1093,15 @@ async def run_agentic_interaction(
     ]
 
     active_model = _normalize_model_id(model)
+    seen_citation_urls: set[str] = set()
+
+    def _collect_citations(inter: Any) -> None:
+        if citations_out is None:
+            return
+        for cit in extract_interaction_citations(inter, max_citations=6):
+            if cit["url"] not in seen_citation_urls and len(citations_out) < 5:
+                seen_citation_urls.add(cit["url"])
+                citations_out.append(cit)
 
     for _round in range(max_tool_rounds):
         req_kwargs: dict[str, Any] = {
@@ -667,6 +1123,7 @@ async def run_agentic_interaction(
             require_text_or_tool=True,
             require_text_only=False,
         )
+        _collect_citations(interaction)
         steps = getattr(interaction, "steps", None) or []
 
         function_calls = [s for s in steps if getattr(s, "type", None) == "function_call"]
@@ -741,13 +1198,14 @@ async def run_agentic_interaction(
     if tools:
         synth_kwargs["tools"] = tools
 
-    _, _, final_text = await _create_chat_interaction_with_fallback(
+    synth_interaction, _, final_text = await _create_chat_interaction_with_fallback(
         synth_kwargs,
         start_model=active_model,
         base_timeout_sec=120.0,
         require_text_or_tool=True,
         require_text_only=True,
     )
+    _collect_citations(synth_interaction)
     return final_text
 
 

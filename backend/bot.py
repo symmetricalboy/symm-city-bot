@@ -343,9 +343,13 @@ def main() -> None:
     application.add_handler(CallbackQueryHandler(translate_callback, pattern=r"^tr_"))
 
     # Telegram does not emit a bot_command entity for punctuation commands like `/?`,
-    # so we define a dedicated filter for `/?` and exclude it from generic non-command handlers.
+    # and CommandHandler only inspects `message.text` (not `message.caption` on attached files/photos),
+    # so we define dedicated filters for `/?` and caption slash commands.
     ask_qmark_filter = filters.Regex(r"^/\?(?:@\w+)?(?:\s|$)") | filters.CaptionRegex(
         r"^/\?(?:@\w+)?(?:\s|$)"
+    )
+    ask_caption_cmd_filter = filters.CaptionRegex(
+        r"^/(?:ask|ai|chat|symm|bot)(?:@\w+)?(?:\s|$)"
     )
 
     # CXP Handlers
@@ -354,6 +358,7 @@ def main() -> None:
             filters.ALL
             & ~filters.COMMAND
             & ~ask_qmark_filter
+            & ~ask_caption_cmd_filter
             & ~filters.StatusUpdate.ALL,
             track_message_activity,
         ),
@@ -456,11 +461,13 @@ def main() -> None:
     application.add_handler(CommandHandler("kick", kick_cmd))
     application.add_handler(CommandHandler("ban", ban_cmd))
 
-    # AI Chat (/ask, /?, aliases, @bot mentions, and direct replies to anything the bot says)
+    # AI Chat (/ask, /?, aliases, file/photo caption commands, @bot mentions, and direct replies)
     application.add_handler(
         CommandHandler(["ask", "ai", "chat", "symm", "bot"], ask_cmd, block=False)
     )
-    application.add_handler(MessageHandler(ask_qmark_filter, ask_cmd, block=False))
+    application.add_handler(
+        MessageHandler(ask_qmark_filter | ask_caption_cmd_filter, ask_cmd, block=False)
+    )
     application.add_handler(
         MessageHandler(
             filters.ChatType.GROUPS
@@ -471,6 +478,7 @@ def main() -> None:
             )
             & ~filters.COMMAND
             & ~ask_qmark_filter
+            & ~ask_caption_cmd_filter
             & ~filters.StatusUpdate.ALL,
             reply_to_bot_cmd,
             block=False,

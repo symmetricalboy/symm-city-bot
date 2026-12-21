@@ -12,9 +12,9 @@ async def help_cmd(update: Update, context: CallbackContext):
         else bool(config.get("image_gen_enabled"))
     )
     ai_bullet = (
-        "• **AI Assistant & Image Studio**: Powered by Gemini Helium & Nano Banana 3 — chat with long-term community memory, analyze photos, or generate & edit images contextually (`/ask`, `/?`, `/ai`, `/chat`, mention `@symmcitybot`, or just reply to anything I say!).\n\n"
+        "• **AI Assistant & Image Studio**: Powered by Gemini Helium & Nano Banana 3 — live Google Search & URL webpage reading, full reading of files sent in chat (`.txt`, `.json`, `.pdf`, code, `.csv`, `.zip`, etc.), long-term community memory, photo analysis, and search-grounded image generation & editing (`/ask`, `/?`, `/ai`, `/chat`, mention `@symmcitybot`, or just reply to anything I say!).\n\n"
         if img_on
-        else "• **AI Assistant & Community Memory**: Powered by Gemini Helium — chat with long-term community memory, full chat archive search, and photo inspection (`/ask`, `/?`, `/ai`, `/chat`, mention `@symmcitybot`, or just reply to anything I say!).\n\n"
+        else "• **AI Assistant & Community Memory**: Powered by Gemini Helium — live Google Search & URL webpage reading, full reading of files sent in chat (`.txt`, `.json`, `.pdf`, code, `.csv`, `.zip`, etc.), long-term community memory, chat archive search, and photo inspection (`/ask`, `/?`, `/ai`, `/chat`, mention `@symmcitybot`, or just reply to anything I say!).\n\n"
     )
     msg = (
         "🏙️ **About symm.city Bot** 🤖\n\n"
@@ -70,9 +70,9 @@ async def commands_cmd(update: Update, context: CallbackContext):
         else bool(config.get("image_gen_enabled"))
     )
     ask_desc = (
-        "• `/ask <prompt>` (aliases: `/?`, `/ai`, `/chat`, `/symm`, `/bot`) — Chat with the AI assistant, search community memories, or generate & edit images contextually (you can also mention `@symmcitybot` or reply directly to anything the bot says!).\n"
+        "• `/ask <prompt>` (aliases: `/?`, `/ai`, `/chat`, `/symm`, `/bot`) — Chat with the AI assistant with live Google Search, URL reading, chat file reading (`.txt`, `.json`, `.pdf`, code, `.zip`, etc.), community memory, and search-grounded image generation & editing (you can also attach/reply to files or photos, mention `@symmcitybot`, or reply directly to anything the bot says!).\n"
         if img_on
-        else "• `/ask <prompt>` (aliases: `/?`, `/ai`, `/chat`, `/symm`, `/bot`) — Chat with the AI assistant backed by community memory and chat archive search (you can also mention `@symmcitybot` or reply directly to anything the bot says!).\n"
+        else "• `/ask <prompt>` (aliases: `/?`, `/ai`, `/chat`, `/symm`, `/bot`) — Chat with the AI assistant with live Google Search, URL reading, chat file reading (`.txt`, `.json`, `.pdf`, code, `.zip`, etc.), community memory, and chat archive search (you can also attach/reply to files or photos, mention `@symmcitybot`, or reply directly to anything the bot says!).\n"
     )
     msg = (
         "🌟 **symm.city Bot Commands & Shortcuts** 🌟\n\n"

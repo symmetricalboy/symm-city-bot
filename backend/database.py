@@ -190,6 +190,8 @@ class Database:
                 );
 
                 ALTER TABLE group_chat_messages ADD COLUMN IF NOT EXISTS media_file_id TEXT;
+                ALTER TABLE group_chat_messages ADD COLUMN IF NOT EXISTS media_file_name TEXT;
+                ALTER TABLE group_chat_messages ADD COLUMN IF NOT EXISTS media_mime_type VARCHAR(128);
 
                 CREATE INDEX IF NOT EXISTS idx_gcm_chat_created_desc
                     ON group_chat_messages (chat_id, created_at DESC, message_id DESC);
@@ -3637,6 +3639,8 @@ class Database:
         thread_id: int | None = None,
         media_type: str | None = None,
         media_file_id: str | None = None,
+        media_file_name: str | None = None,
+        media_mime_type: str | None = None,
         created_at: datetime | None = None,
         memory_digested: bool = False,
     ):
@@ -3651,21 +3655,26 @@ class Database:
         clean_uname = (sender_username or "").lstrip("@")[:255] or None
         clean_media = (media_type or "")[:64] or None
         clean_fid = (media_file_id or "").strip() or None
+        clean_fname = (media_file_name or "").strip()[:255] or None
+        clean_fmime = (media_mime_type or "").strip()[:128] or None
 
         async with self.pool.acquire() as conn:
             await conn.execute(
                 """
                 INSERT INTO group_chat_messages (
                     chat_id, message_id, thread_id, user_id, sender_name, sender_username,
-                    is_bot, reply_to_message_id, content, media_type, media_file_id, created_at, memory_digested
+                    is_bot, reply_to_message_id, content, media_type, media_file_id,
+                    media_file_name, media_mime_type, created_at, memory_digested
                 )
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
                 ON CONFLICT (chat_id, message_id) DO UPDATE
                 SET content = EXCLUDED.content,
                     sender_name = COALESCE(EXCLUDED.sender_name, group_chat_messages.sender_name),
                     sender_username = COALESCE(EXCLUDED.sender_username, group_chat_messages.sender_username),
                     media_type = COALESCE(EXCLUDED.media_type, group_chat_messages.media_type),
-                    media_file_id = COALESCE(EXCLUDED.media_file_id, group_chat_messages.media_file_id)
+                    media_file_id = COALESCE(EXCLUDED.media_file_id, group_chat_messages.media_file_id),
+                    media_file_name = COALESCE(EXCLUDED.media_file_name, group_chat_messages.media_file_name),
+                    media_mime_type = COALESCE(EXCLUDED.media_mime_type, group_chat_messages.media_mime_type)
                 """,
                 chat_id,
                 message_id,
@@ -3678,6 +3687,8 @@ class Database:
                 content,
                 clean_media,
                 clean_fid,
+                clean_fname,
+                clean_fmime,
                 created_at,
                 memory_digested,
             )
@@ -3715,6 +3726,14 @@ class Database:
                 FROM group_chat_messages
                 WHERE chat_id = $1
                   AND media_file_id IS NOT NULL
+                  AND (
+                      COALESCE(media_type, 'photo') IN ('photo', 'sticker', 'animation', 'video')
+                      OR (
+                          media_type = 'document'
+                          AND COALESCE(media_mime_type, '') LIKE 'image/%'
+                          AND COALESCE(media_mime_type, '') <> 'image/svg+xml'
+                      )
+                  )
                 ORDER BY created_at DESC, message_id DESC
                 LIMIT 1
                 """,
@@ -3723,6 +3742,51 @@ class Database:
             if row and row["media_file_id"]:
                 return int(row["message_id"]), str(row["media_file_id"])
             return None
+
+    async def get_message_file_records(
+        self, chat_id: int, message_ids: list[int]
+    ) -> dict[int, dict]:
+        """Look up stored file attachment metadata (`media_file_id`, `media_file_name`, `media_mime_type`, `media_type`) for specific `message_id`s."""
+        if not self.pool or not message_ids:
+            return {}
+        async with self.pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT message_id, media_type, media_file_id, media_file_name, media_mime_type
+                FROM group_chat_messages
+                WHERE chat_id = $1
+                  AND message_id = ANY($2::bigint[])
+                  AND media_file_id IS NOT NULL
+                """,
+                chat_id,
+                [int(m) for m in message_ids],
+            )
+            return {int(r["message_id"]): dict(r) for r in rows}
+
+    async def get_latest_group_file_record(
+        self, chat_id: int
+    ) -> dict | None:
+        """Return the most recent non-image file/audio attachment record in `chat_id`."""
+        if not self.pool:
+            return None
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT message_id, media_type, media_file_id, media_file_name, media_mime_type
+                FROM group_chat_messages
+                WHERE chat_id = $1
+                  AND media_file_id IS NOT NULL
+                  AND media_type IN ('document', 'audio', 'voice')
+                  AND (
+                      COALESCE(media_mime_type, '') NOT LIKE 'image/%'
+                      OR COALESCE(media_mime_type, '') = 'image/svg+xml'
+                  )
+                ORDER BY created_at DESC, message_id DESC
+                LIMIT 1
+                """,
+                chat_id,
+            )
+            return dict(row) if row else None
 
     async def get_recent_group_messages(
         self,
@@ -3744,7 +3808,8 @@ class Database:
                 rows = await conn.fetch(
                     """
                     SELECT message_id, thread_id, user_id, sender_name, sender_username,
-                           is_bot, reply_to_message_id, content, media_type, media_file_id, created_at
+                           is_bot, reply_to_message_id, content, media_type, media_file_id,
+                           media_file_name, media_mime_type, created_at
                     FROM group_chat_messages
                     WHERE chat_id = $1
                       AND NOT (
@@ -3794,7 +3859,8 @@ class Database:
                 rows = await conn.fetch(
                     """
                     SELECT message_id, thread_id, user_id, sender_name, sender_username,
-                           is_bot, reply_to_message_id, content, media_type, media_file_id, created_at
+                           is_bot, reply_to_message_id, content, media_type, media_file_id,
+                           media_file_name, media_mime_type, created_at
                     FROM group_chat_messages
                     WHERE chat_id = $1
                     ORDER BY created_at DESC, message_id DESC

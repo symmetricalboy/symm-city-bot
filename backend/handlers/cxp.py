@@ -386,8 +386,10 @@ def extract_image_file_id(message) -> str | None:
         if thumb and getattr(thumb, "file_id", None):
             return thumb.file_id
     doc = getattr(message, "document", None)
-    if doc and (getattr(doc, "mime_type", None) or "").lower().startswith("image/"):
-        return getattr(doc, "file_id", None)
+    if doc:
+        doc_mime = (getattr(doc, "mime_type", None) or "").lower()
+        if doc_mime.startswith("image/") and doc_mime != "image/svg+xml":
+            return getattr(doc, "file_id", None)
     sticker = getattr(message, "sticker", None)
     if sticker:
         if not getattr(sticker, "is_animated", False) and not getattr(sticker, "is_video", False):
@@ -396,6 +398,64 @@ def extract_image_file_id(message) -> str | None:
         if thumb and getattr(thumb, "file_id", None):
             return thumb.file_id
     return None
+
+
+def extract_file_attachment_info(message) -> dict | None:
+    """
+    Extract metadata for a downloadable non-raster-image file (`document`, `audio`, or `voice`)
+    attached to a Telegram message so the AI bot can download and read `.txt`, `.json`, `.pdf`,
+    `.csv`, `.md`, code, `.zip`, Office docs, `.svg`, and audio attachments.
+    """
+    if not message:
+        return None
+    doc = getattr(message, "document", None)
+    if doc and getattr(doc, "file_id", None):
+        doc_mime = (getattr(doc, "mime_type", None) or "").lower()
+        if not (doc_mime.startswith("image/") and doc_mime != "image/svg+xml"):
+            return {
+                "file_id": doc.file_id,
+                "file_name": getattr(doc, "file_name", None) or "document",
+                "mime_type": doc_mime or "application/octet-stream",
+                "file_size": int(getattr(doc, "file_size", 0) or 0),
+                "media_type": "document",
+            }
+    audio = getattr(message, "audio", None)
+    if audio and getattr(audio, "file_id", None):
+        return {
+            "file_id": audio.file_id,
+            "file_name": getattr(audio, "file_name", None)
+            or getattr(audio, "title", None)
+            or "audio.mp3",
+            "mime_type": (getattr(audio, "mime_type", None) or "audio/mp3").lower(),
+            "file_size": int(getattr(audio, "file_size", 0) or 0),
+            "media_type": "audio",
+        }
+    voice = getattr(message, "voice", None)
+    if voice and getattr(voice, "file_id", None):
+        return {
+            "file_id": voice.file_id,
+            "file_name": "voice_message.ogg",
+            "mime_type": (getattr(voice, "mime_type", None) or "audio/ogg").lower(),
+            "file_size": int(getattr(voice, "file_size", 0) or 0),
+            "media_type": "voice",
+        }
+    return None
+
+
+def extract_message_hidden_urls(message) -> list[str]:
+    """Extract target URLs from Telegram `text_link` entities / caption_entities not visible in plain text."""
+    if not message:
+        return []
+    raw_txt = (getattr(message, "text", None) or getattr(message, "caption", None) or "")
+    urls: list[str] = []
+    seen: set[str] = set()
+    for ent_list_attr in ("entities", "caption_entities"):
+        for ent in getattr(message, ent_list_attr, None) or []:
+            ent_url = getattr(ent, "url", None)
+            if ent_url and ent_url not in seen and ent_url not in raw_txt:
+                seen.add(ent_url)
+                urls.append(ent_url)
+    return urls
 
 
 async def _archive_group_message_only(
@@ -410,6 +470,8 @@ async def _archive_group_message_only(
     thread_id: int | None = None,
     media_type: str | None = None,
     media_file_id: str | None = None,
+    media_file_name: str | None = None,
+    media_mime_type: str | None = None,
     created_at: datetime | None = None,
 ):
     """Record a rate-limited message in `messages` and `group_chat_messages` without awarding CXP."""
@@ -427,6 +489,8 @@ async def _archive_group_message_only(
             thread_id=thread_id,
             media_type=media_type,
             media_file_id=media_file_id,
+            media_file_name=media_file_name,
+            media_mime_type=media_mime_type,
             created_at=created_at,
         )
         try:
@@ -448,6 +512,8 @@ async def _process_db_message_and_cxp(
     thread_id: int | None = None,
     media_type: str | None = None,
     media_file_id: str | None = None,
+    media_file_name: str | None = None,
+    media_mime_type: str | None = None,
     created_at: datetime | None = None,
 ):
     """Background task to save the message, archive for AI memory, and award CXP without blocking the chat."""
@@ -476,6 +542,8 @@ async def _process_db_message_and_cxp(
             thread_id=thread_id,
             media_type=media_type,
             media_file_id=media_file_id,
+            media_file_name=media_file_name,
+            media_mime_type=media_mime_type,
             created_at=created_at,
         )
         try:
@@ -611,6 +679,16 @@ async def track_message_activity(update: Update, context: CallbackContext):
         update.message, is_forum=is_forum
     )
     media_file_id = extract_image_file_id(update.message)
+    file_info = extract_file_attachment_info(update.message)
+    media_file_name = None
+    media_mime_type = None
+    if file_info:
+        media_file_id = media_file_id or file_info["file_id"]
+        media_file_name = file_info["file_name"]
+        media_mime_type = file_info["mime_type"]
+    elif getattr(update.message, "document", None):
+        media_file_name = getattr(update.message.document, "file_name", None)
+        media_mime_type = getattr(update.message.document, "mime_type", None)
     msg_thread_id = getattr(update.message, "message_thread_id", None)
     msg_date = getattr(update.message, "date", None)
 
@@ -642,6 +720,8 @@ async def track_message_activity(update: Update, context: CallbackContext):
                 thread_id=msg_thread_id,
                 media_type=media_type,
                 media_file_id=media_file_id,
+                media_file_name=media_file_name,
+                media_mime_type=media_mime_type,
                 created_at=msg_date,
             )
         )
@@ -662,6 +742,8 @@ async def track_message_activity(update: Update, context: CallbackContext):
             thread_id=msg_thread_id,
             media_type=media_type,
             media_file_id=media_file_id,
+            media_file_name=media_file_name,
+            media_mime_type=media_mime_type,
             created_at=msg_date,
         )
     )

@@ -18,8 +18,10 @@ from typing import Any, Awaitable, Callable
 from ai_library import get_relevant_context
 from database import db
 from gemini_service import (
+    analyze_native_file_payload,
     describe_images,
     embed_texts,
+    format_inline_file_text_block,
     generate_json,
     generate_or_edit_image_bytes,
     get_gemini_client,
@@ -405,7 +407,7 @@ READONLY_DB_SCHEMA_SUMMARY = (
     "users(user_id, cxp, last_message_time, last_gamble_time, last_steal_time, is_admin, is_blacklisted, display_name, username, location), "
     "user_daily_cxp(user_id, date, cxp_gained), "
     "cxp_history(id, user_id, delta_cxp, balance_after, category, sub_type, counterparty_id, reference_id, metadata, created_at), "
-    "group_chat_messages(chat_id, message_id, thread_id, user_id, sender_name, sender_username, is_bot, reply_to_message_id, content, media_type, created_at), "
+    "group_chat_messages(chat_id, message_id, thread_id, user_id, sender_name, sender_username, is_bot, reply_to_message_id, content, media_type, media_file_name, media_mime_type, created_at), "
     "user_memory_profiles(user_id, canonical_name, username, known_aliases, bio_summary, personality_and_style, interests, notable_facts, updated_at), "
     "memory_documents(id, scope, category, subject_user_id, subject_name, title, summary, content, importance_score, updated_at), "
     "questions(id, asker_id, asker_name, question_text, prize_cxp, guess_cost, collected_cxp, guess_count, status, winner_id, created_at, closed_at), "
@@ -426,9 +428,11 @@ READONLY_DB_SCHEMA_SUMMARY = (
 
 
 # ---------------------------------------------------------------------------
-# Tool Declarations for `/ask` Agentic Retrieval, Memory, & Nano Banana 3 Studio
+# Tool Declarations for `/ask` Agentic Retrieval, Web Grounding, Files, & Nano Banana 3 Studio
 # ---------------------------------------------------------------------------
 ASK_TOOLS: list[dict[str, Any]] = [
+    {"type": "google_search"},
+    {"type": "url_context"},
     {
         "type": "function",
         "name": "search_chat_history",
@@ -541,7 +545,8 @@ ASK_TOOLS: list[dict[str, Any]] = [
         "name": "generate_or_edit_image",
         "description": (
             "Contextually generate a brand-new static image from a description OR edit/remix/combine one or more "
-            "existing images using Nano Banana 3 (`gemini-nano-banana-3`). Call this whenever the user "
+            "existing images using Nano Banana 3 (`gemini-nano-banana-3`) with live Google Search grounding for "
+            "up-to-date real-world subjects, weather, news, scores, or designs. Call this whenever the user "
             "asks to draw, create, render, visualize, meme-ify, edit, modify, restyle, swap, add/remove elements, "
             "or transform an attached, replied-to, or recently posted image. "
             "Do NOT call this if the user is merely asking a factual question about an image (use vision instead), "
@@ -602,6 +607,29 @@ ASK_TOOLS: list[dict[str, Any]] = [
                 },
             },
             "required": ["question"],
+        },
+    },
+    {
+        "type": "function",
+        "name": "read_chat_file",
+        "description": (
+            "Download and read the full contents of an earlier file or document posted in group chat "
+            "(tagged `[file_msg_id=...]` in the floating chat window, or found via `search_chat_history`) — "
+            "including `.txt`, `.json`, `.csv`, `.md`, logs, source code, `.svg`, `.zip` archives, `.pdf`, "
+            "Word/Excel/PowerPoint documents, or audio/voice clips — when the user did not directly attach or reply to it."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "message_id": {
+                    "type": "integer",
+                    "description": "The message_id of the file message from `[file_msg_id=...]` or `search_chat_history` (omit to read the latest file uploaded in chat).",
+                },
+                "question": {
+                    "type": "string",
+                    "description": "Optional question or focus describing what to extract, summarize, or analyze from the file.",
+                },
+            },
         },
     },
     {
@@ -706,7 +734,20 @@ def _format_floating_window(messages: list[dict]) -> str:
         mid = m.get("message_id")
         reply_id = m.get("reply_to_message_id")
         reply_tag = f" ->#{reply_id}" if reply_id else ""
-        img_tag = f" [img_msg_id={mid}]" if m.get("media_file_id") else ""
+        media_tag = ""
+        if m.get("media_file_id"):
+            m_type = (m.get("media_type") or "").lower()
+            m_mime = (m.get("media_mime_type") or "").lower()
+            is_non_image_file = m_type in ("audio", "voice") or (
+                m_type == "document"
+                and bool(m.get("media_file_name") or m_mime)
+                and not (m_mime.startswith("image/") and m_mime != "image/svg+xml")
+            )
+            if is_non_image_file:
+                safe_fname = str(m.get("media_file_name") or m_type or "attachment").replace('"', "'")[:60]
+                media_tag = f' [file_msg_id={mid} file="{safe_fname}"]'
+            else:
+                media_tag = f" [img_msg_id={mid}]"
         bot_tag = "[BOT] " if m.get("is_bot") else ""
         sname = m.get("sender_name") or (
             f"@{m['sender_username']}" if m.get("sender_username") else f"User {m.get('user_id')}"
@@ -721,7 +762,7 @@ def _format_floating_window(messages: list[dict]) -> str:
         if len(text) > 420:
             text = text[:417] + "..."
         lines.append(
-            f"[{ts_str} #{mid}{reply_tag}]{img_tag} {bot_tag}{sname}{uname_part}: {text}"
+            f"[{ts_str} #{mid}{reply_tag}]{media_tag} {bot_tag}{sname}{uname_part}: {text}"
         )
     return "\n".join(lines)
 
@@ -1543,7 +1584,9 @@ class MemoryEngine:
         question: str,
         reply_context: dict | None = None,
         attached_images: list[tuple[bytes, str]] | None = None,
+        attached_files: list[dict[str, Any]] | None = None,
         fetch_message_image: Callable[[int], Awaitable[tuple[bytes, str] | None]] | None = None,
+        fetch_message_file: Callable[[int], Awaitable[dict[str, Any] | None]] | None = None,
         on_image_action: Callable[[], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         """
@@ -1712,6 +1755,7 @@ class MemoryEngine:
             "bytes": None,
             "mime": "image/png",
         }
+        web_citations: list[dict[str, str]] = []
 
         async def _execute_tool(fn_name: str, fn_args: dict[str, Any]) -> Any:
             if fn_name == "search_chat_history":
@@ -1932,6 +1976,45 @@ class MemoryEngine:
                 analysis = await describe_images(q_vis, [fetched], thinking_level="high")
                 return {"message_id": int(target_mid), "visual_analysis": analysis}
 
+            if fn_name == "read_chat_file":
+                if not fetch_message_file:
+                    return {"error": "File fetching unavailable in this context."}
+                target_mid = fn_args.get("message_id")
+                if not target_mid:
+                    latest_file = await db.get_latest_group_file_record(chat_id)
+                    if latest_file:
+                        target_mid = latest_file.get("message_id")
+                if not target_mid:
+                    return {"error": "No recent file attachment found in group chat."}
+                fetched_file = await fetch_message_file(int(target_mid))
+                if not fetched_file:
+                    return {"error": f"Message #{target_mid} has no downloadable file attachment."}
+                f_kind = fetched_file.get("kind")
+                if f_kind in ("document", "audio") and fetched_file.get("content_block"):
+                    q_file = (
+                        fn_args.get("question")
+                        or "Read this file thoroughly and summarize or extract all key contents and details."
+                    ).strip()
+                    analysis = await analyze_native_file_payload(
+                        q_file, fetched_file, thinking_level="high"
+                    )
+                    return {
+                        "message_id": int(target_mid),
+                        "file_name": fetched_file.get("file_name"),
+                        "mime_type": fetched_file.get("mime_type"),
+                        "size_bytes": fetched_file.get("size_bytes"),
+                        "analysis": analysis,
+                    }
+                return {
+                    "message_id": int(target_mid),
+                    "file_name": fetched_file.get("file_name"),
+                    "mime_type": fetched_file.get("mime_type"),
+                    "size_bytes": fetched_file.get("size_bytes"),
+                    "truncated": bool(fetched_file.get("truncated")),
+                    "total_chars": fetched_file.get("total_chars"),
+                    "content": fetched_file.get("text") or format_inline_file_text_block(fetched_file),
+                }
+
             if fn_name == "get_mini_app_insights":
                 dom = (fn_args.get("domain") or "all").strip().lower()
                 q_mem = (fn_args.get("member") or "").strip()
@@ -2058,18 +2141,27 @@ class MemoryEngine:
 
             return {"error": f"Unknown tool: {fn_name}"}
 
+        media_notes: list[str] = []
         if attached_images:
             if image_gen_enabled:
-                attached_note = (
-                    f"\n[Media Context: {len(attached_images)} image(s) attached directly to your vision input "
-                    f"and ready for `generate_or_edit_image` (`use_attached_or_replied_images=true`) if editing!]\n"
+                media_notes.append(
+                    f"[Media Context: {len(attached_images)} image(s) attached directly to your vision input "
+                    f"and ready for `generate_or_edit_image` (`use_attached_or_replied_images=true`) if editing!]"
                 )
             else:
-                attached_note = (
-                    f"\n[Media Context: {len(attached_images)} image(s) attached directly to your vision input!]\n"
+                media_notes.append(
+                    f"[Media Context: {len(attached_images)} image(s) attached directly to your vision input!]"
                 )
-        else:
-            attached_note = ""
+        if attached_files:
+            file_descs = ", ".join(
+                f"{f.get('file_name') or 'attachment'} ({f.get('mime_type') or 'unknown'}, {int(f.get('size_bytes') or 0):,} bytes)"
+                for f in attached_files
+            )
+            media_notes.append(
+                f"[File Context: {len(attached_files)} file(s) attached & already loaded directly into your input below: {file_descs}. "
+                f"Read and analyze the actual file contents provided below!]"
+            )
+        attached_note = ("\n" + "\n".join(media_notes) + "\n") if media_notes else ""
 
         if image_gen_enabled:
             media_policy_block = """IMAGE & VISION STUDIO (NANO BANANA 3):
@@ -2103,6 +2195,11 @@ PERSONA & VIBE:
 - Whenever someone asks about an older conversation, specific quote, first message, or a member detail not already shown below, proactively call `search_chat_history` or `get_member_memories` before answering.
 - You have FULL READ-ONLY visibility across ALL database tables via `get_mini_app_insights` and `query_database_readonly`! Whenever someone asks about Mini App activity outside chat (Symm Triad cards/duels/story progress, Symm Slots bets/jackpots, CXP Clicker, Stealing upgrades/shields/traps, Curio Gift Shop collections/gifts, Achievements, CXP rankings, or stats), call `get_mini_app_insights` and/or `query_database_readonly` to give exact, insightful numbers! (You can read all tables, never modify them, and never spoil active unguessed trivia answers.)
 - Whenever someone shares a new durable personal fact or asks you to remember something, call `remember_fact` so it persists forever.
+
+LIVE WEB SEARCH, URL READING, & CHAT FILE READING:
+- **Live Google Search (`google_search`)**: You have live Google Search grounding! Proactively use `google_search` whenever someone asks about up-to-date external facts, current events, breaking news, weather, live scores, recent software/hardware/game releases, prices, or general web lookups. Do NOT waste web searches on internal `symm.city` members, chat lore, or Mini App stats — use your memory and database tools for those.
+- **URL Webpage Reading (`url_context`)**: Whenever a user shares a URL or replies to a message containing a link, use `url_context` to read and analyze the actual webpage directly.
+- **Full Chat File & Document Reading**: Whenever a user attaches or replies to a file (`.txt`, `.json`, `.csv`, `.md`, source code, `.svg`, `.zip`, `.pdf`, Word/Excel/PowerPoint, or audio/voice), its actual contents are included directly in your input — read and analyze the real contents (never say you can only see the filename!). If the user asks about an earlier file posted in chat (`[file_msg_id=...]`), call `read_chat_file` to inspect its full contents.
 
 {media_policy_block}
 
@@ -2158,6 +2255,8 @@ OUTPUT FORMATTING RULES (STRICT):
                 tools=active_tools,
                 tool_executor=_execute_tool,
                 input_images=attached_images,
+                input_files=attached_files,
+                citations_out=web_citations,
                 thinking_level="high",
                 max_tool_rounds=5,
             )
@@ -2176,6 +2275,33 @@ OUTPUT FORMATTING RULES (STRICT):
             cleaned_html = html.escape(
                 "I drew a blank on that one — try asking me again in a sec!"
             )
+
+        if web_citations and not generated_image["bytes"]:
+            citation_links: list[str] = []
+            seen_labels: set[str] = set()
+            for cit in web_citations:
+                c_url = (cit.get("url") or "").strip()
+                if not c_url or c_url in cleaned_html or html.escape(c_url, quote=True) in cleaned_html:
+                    continue
+                c_title = (cit.get("title") or c_url).strip()
+                if len(c_title) > 42:
+                    c_title = c_title[:39].rstrip() + "..."
+                norm_label = c_title.lower()
+                if norm_label in seen_labels:
+                    continue
+                seen_labels.add(norm_label)
+                safe_href = html.escape(c_url, quote=True)
+                safe_label = html.escape(c_title)
+                citation_links.append(f'<a href="{safe_href}">{safe_label}</a>')
+                if len(citation_links) >= 4:
+                    break
+            if citation_links:
+                footer_html = "\n\n🌐 <b>Sources:</b> " + " • ".join(citation_links)
+                visible_len = len(
+                    html.unescape(re.sub(r"<[^>]+>", "", f"{cleaned_html}{footer_html}"))
+                )
+                if visible_len <= 3950:
+                    cleaned_html = f"{cleaned_html}{footer_html}"
 
         return {
             "text": cleaned_html,

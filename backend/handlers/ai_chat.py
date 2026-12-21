@@ -3,14 +3,15 @@ import html
 import io
 import logging
 import re
+from datetime import datetime
 from PIL import Image
-from telegram import Update
+from telegram import LinkPreviewOptions, Update
 from telegram.constants import ChatAction, MessageLimit, ParseMode
 from telegram.error import BadRequest
 from telegram.ext import CallbackContext
 
 from database import db
-from gemini_service import get_gemini_client
+from gemini_service import get_gemini_client, parse_chat_file_payload
 from handlers.cxp import (
     AI_CHAT_COOLDOWN_SECONDS,
     AI_CHAT_CXP,
@@ -20,7 +21,9 @@ from handlers.cxp import (
     _extract_message_content_and_media,
     award_chat_message_cxp_if_eligible,
     calculate_level,
+    extract_file_attachment_info,
     extract_image_file_id,
+    extract_message_hidden_urls,
 )
 from memory_engine import memory_engine
 
@@ -92,6 +95,52 @@ async def _download_telegram_image(bot, file_id: str | None) -> tuple[bytes, str
         return None
 
 
+TELEGRAM_BOT_DOWNLOAD_LIMIT_BYTES = 20 * 1024 * 1024
+
+
+async def _download_telegram_file(bot, file_info: dict | None) -> dict | None:
+    """
+    Download a non-image Telegram file attachment (`.txt`, `.json`, `.pdf`, `.csv`, `.md`, code,
+    `.zip`, Office docs, `.svg`, audio/voice) and parse it for Gemini Interactions input.
+    """
+    if not bot or not file_info or not file_info.get("file_id"):
+        return None
+    file_id = file_info["file_id"]
+    file_name = file_info.get("file_name") or "attachment"
+    mime_type = file_info.get("mime_type") or "application/octet-stream"
+    declared_size = int(file_info.get("file_size") or 0)
+
+    if declared_size > TELEGRAM_BOT_DOWNLOAD_LIMIT_BYTES:
+        return {
+            "kind": "too_large",
+            "file_name": file_name,
+            "mime_type": mime_type,
+            "size_bytes": declared_size,
+            "text": (
+                f"[File `{file_name}` is {declared_size:,} bytes, which exceeds Telegram's "
+                f"20 MB Bot API download limit. Ask the user to send a smaller excerpt or `.zip` under 20 MB.]"
+            ),
+        }
+
+    try:
+        tg_file = await asyncio.wait_for(bot.get_file(file_id), timeout=15.0)
+        raw = bytes(
+            await asyncio.wait_for(tg_file.download_as_bytearray(), timeout=30.0)
+        )
+        if not raw:
+            return None
+        return await asyncio.to_thread(
+            parse_chat_file_payload, raw, file_name, mime_type
+        )
+    except Exception as e:
+        logger.warning("Failed downloading Telegram file %s (%s): %s", file_name, file_id, e)
+        return {
+            "kind": "error",
+            "file_name": file_name,
+            "mime_type": mime_type,
+            "size_bytes": declared_size,
+            "text": f"[Could not download `{file_name}` from Telegram: {e}]",
+        }
 def _is_implicit_topic_root(update: Update, reply) -> bool:
     """Return True if `reply` is merely Telegram's implicit forum topic root rather than an explicit user reply."""
     if getattr(reply, "forum_topic_created", None) is not None:
@@ -106,7 +155,7 @@ def _is_implicit_topic_root(update: Update, reply) -> bool:
 
 
 def _extract_reply_context(update: Update, bot_id: int | None = None) -> dict | None:
-    """Extract metadata & text of a replied-to message (ignoring implicit forum topic roots)."""
+    """Extract metadata, text, hidden hyperlink URLs, & image/file attachments of a replied-to message."""
     msg = update.message
     if not msg or not msg.reply_to_message:
         return None
@@ -117,6 +166,10 @@ def _extract_reply_context(update: Update, bot_id: int | None = None) -> dict | 
 
     is_forum = bool(getattr(update.effective_chat, "is_forum", False))
     reply_text, _, _ = _extract_message_content_and_media(reply, is_forum=is_forum)
+    hidden_urls = extract_message_hidden_urls(reply)
+    if hidden_urls:
+        links_str = " ".join(hidden_urls)
+        reply_text = f"{reply_text} [Links: {links_str}]".strip()
 
     author_id = None
     author_name = "Unknown"
@@ -143,6 +196,7 @@ def _extract_reply_context(update: Update, bot_id: int | None = None) -> dict | 
         "text": reply_text,
         "is_self_bot": is_self_bot,
         "image_file_id": extract_image_file_id(reply),
+        "file_attachment": extract_file_attachment_info(reply),
     }
 
 
@@ -260,6 +314,32 @@ async def _run_ask_flow(
             if dl:
                 attached_images.append(dl)
 
+        # Gather any directly attached non-image file (`.txt`, `.json`, `.pdf`, `.csv`, code, `.zip`, etc.)
+        attached_files: list[dict] = []
+        seen_doc_fids: set[str] = set()
+
+        msg_file_info = extract_file_attachment_info(update.message)
+        if msg_file_info and msg_file_info["file_id"] not in seen_doc_fids:
+            seen_doc_fids.add(msg_file_info["file_id"])
+            dl_file = await _download_telegram_file(context.bot, msg_file_info)
+            if dl_file:
+                attached_files.append(dl_file)
+
+        reply_file_info = reply_ctx.get("file_attachment") if reply_ctx else None
+        if reply_file_info and reply_file_info["file_id"] not in seen_doc_fids:
+            seen_doc_fids.add(reply_file_info["file_id"])
+            dl_file = await _download_telegram_file(context.bot, reply_file_info)
+            if dl_file:
+                attached_files.append(dl_file)
+
+        # Append any hidden `text_link` entity URLs on the user's own message so `url_context` sees them
+        own_hidden_urls = extract_message_hidden_urls(update.message)
+        effective_question = (
+            f"{question}\n[Referenced URLs: {' '.join(own_hidden_urls)}]"
+            if own_hidden_urls
+            else question
+        )
+
         async def _fetch_chat_msg_image(target_msg_id: int) -> tuple[bytes, str] | None:
             fid_map = await db.get_message_media_file_ids(chat_id, [target_msg_id])
             fid = fid_map.get(int(target_msg_id))
@@ -267,16 +347,34 @@ async def _run_ask_flow(
                 return None
             return await _download_telegram_image(context.bot, fid)
 
+        async def _fetch_chat_msg_file(target_msg_id: int) -> dict | None:
+            rec_map = await db.get_message_file_records(chat_id, [target_msg_id])
+            rec = rec_map.get(int(target_msg_id))
+            if not rec or not rec.get("media_file_id"):
+                return None
+            return await _download_telegram_file(
+                context.bot,
+                {
+                    "file_id": rec["media_file_id"],
+                    "file_name": rec.get("media_file_name") or "attachment",
+                    "mime_type": rec.get("media_mime_type") or "application/octet-stream",
+                    "file_size": 0,
+                    "media_type": rec.get("media_type") or "document",
+                },
+            )
+
         ai_res = await asyncio.wait_for(
             memory_engine.answer_ask_query(
                 chat_id=chat_id,
                 asker_id=asker_id,
                 asker_name=asker_name,
                 asker_username=asker_username,
-                question=question,
+                question=effective_question,
                 reply_context=reply_ctx,
                 attached_images=attached_images if attached_images else None,
+                attached_files=attached_files if attached_files else None,
                 fetch_message_image=_fetch_chat_msg_image,
+                fetch_message_file=_fetch_chat_msg_file,
                 on_image_action=_switch_to_upload_photo,
             ),
             timeout=360.0,
@@ -301,7 +399,8 @@ async def _run_ask_flow(
             except Exception:
                 pass
 
-            if len(answer_text) <= MessageLimit.CAPTION_LENGTH:
+            visible_caption_len = len(html.unescape(re.sub(r"<[^>]+>", "", answer_text)))
+            if visible_caption_len <= MessageLimit.CAPTION_LENGTH:
                 try:
                     sent_msg = await context.bot.send_photo(
                         chat_id=chat_id,
@@ -332,11 +431,18 @@ async def _run_ask_flow(
                     reply_to_message_id=update.message.message_id,
                 )
                 try:
+                    visible_follow = html.unescape(re.sub(r"<[^>]+>", "", answer_text))
+                    follow_html = (
+                        answer_text
+                        if len(visible_follow) <= 4000
+                        else html.escape(visible_follow[:3997] + "...")
+                    )
                     await context.bot.send_message(
                         chat_id=chat_id,
                         message_thread_id=send_thread_id,
-                        text=answer_text[:3900],
+                        text=follow_html,
                         parse_mode=ParseMode.HTML,
+                        link_preview_options=LinkPreviewOptions(is_disabled=True),
                         reply_to_message_id=sent_msg.message_id,
                     )
                 except BadRequest:
@@ -345,11 +451,13 @@ async def _run_ask_flow(
                         chat_id=chat_id,
                         message_thread_id=send_thread_id,
                         text=plain_fallback[:3900],
+                        link_preview_options=LinkPreviewOptions(is_disabled=True),
                         reply_to_message_id=sent_msg.message_id,
                     )
         else:
-            if len(answer_text) > 3900:
-                answer_text = answer_text[:3897] + "..."
+            visible_text = html.unescape(re.sub(r"<[^>]+>", "", answer_text))
+            if len(visible_text) > 4000:
+                answer_text = html.escape(visible_text[:3997] + "...")
 
             try:
                 sent_msg = await context.bot.send_message(
@@ -357,6 +465,7 @@ async def _run_ask_flow(
                     message_thread_id=send_thread_id,
                     text=answer_text,
                     parse_mode=ParseMode.HTML,
+                    link_preview_options=LinkPreviewOptions(is_disabled=True),
                     reply_to_message_id=update.message.message_id,
                 )
             except BadRequest as html_err:
@@ -366,15 +475,19 @@ async def _run_ask_flow(
                     chat_id=chat_id,
                     message_thread_id=send_thread_id,
                     text=plain_fallback[:3900],
+                    link_preview_options=LinkPreviewOptions(is_disabled=True),
                     reply_to_message_id=update.message.message_id,
                 )
 
-        # Archive both the user's message and the bot's response (including any Telegram image file_id)
-        # into `group_chat_messages` so multi-turn follow-ups & image edits flow seamlessly!
+        # Archive both the user's message and the bot's response (including any Telegram image/file file_id)
+        # into `group_chat_messages` so multi-turn follow-ups, file reads, & image edits flow seamlessly!
         try:
             config = await db.get_config()
             main_group_id = config.get("main_group_id") if config else None
             if main_group_id and chat_id == main_group_id:
+                archive_fid = msg_fid or (msg_file_info["file_id"] if msg_file_info else None)
+                archive_fname = msg_file_info["file_name"] if msg_file_info else None
+                archive_fmime = msg_file_info["mime_type"] if msg_file_info else None
                 await db.record_group_chat_message(
                     chat_id=chat_id,
                     message_id=update.message.message_id,
@@ -386,7 +499,9 @@ async def _run_ask_flow(
                     reply_to_message_id=reply_ctx["message_id"] if reply_ctx else None,
                     thread_id=thread_id,
                     media_type=media_type or ("photo" if msg_fid else None),
-                    media_file_id=msg_fid,
+                    media_file_id=archive_fid,
+                    media_file_name=archive_fname,
+                    media_mime_type=archive_fmime,
                     created_at=update.message.date,
                 )
                 plain_bot_reply = html.unescape(re.sub(r"<[^>]+>", "", answer_text)).strip()
@@ -525,8 +640,13 @@ async def ask_cmd(update: Update, context: CallbackContext):
         extract_image_file_id(update.message)
         or (reply_ctx and reply_ctx.get("image_file_id"))
     )
+    direct_file = extract_file_attachment_info(update.message) or (
+        reply_ctx.get("file_attachment") if reply_ctx else None
+    )
 
-    if not question and reply_ctx and reply_ctx.get("text"):
+    if not question and direct_file:
+        question = f"Read the attached file `{direct_file['file_name']}` and summarize or explain what's inside!"
+    elif not question and reply_ctx and reply_ctx.get("text"):
         question = reply_ctx["text"]
     elif not question and has_direct_image:
         question = "Take a look at this image and tell me what you notice!"
@@ -601,10 +721,11 @@ async def reply_to_bot_cmd(update: Update, context: CallbackContext):
 
     is_forum = bool(getattr(update.effective_chat, "is_forum", False))
     content, media_type, _ = _extract_message_content_and_media(msg, is_forum=is_forum)
-    if not content:
+    msg_file_info = extract_file_attachment_info(msg)
+    if not content and not msg_file_info:
         return
 
-    cleaned_question = content
+    cleaned_question = raw_body or content
     if is_bot_mentioned and bot_username:
         cleaned_question = re.sub(
             rf"@{re.escape(bot_username)}\b\s*[,:-]?\s*",
@@ -612,7 +733,11 @@ async def reply_to_bot_cmd(update: Update, context: CallbackContext):
             cleaned_question,
             count=1,
             flags=re.IGNORECASE,
-        ).strip() or content
+        ).strip()
+    if not cleaned_question and msg_file_info:
+        cleaned_question = f"Read the attached file `{msg_file_info['file_name']}` and summarize or explain what's inside!"
+    elif not cleaned_question:
+        cleaned_question = content
 
     reply_ctx = _extract_reply_context(update, bot_id=bot_id)
     await _run_ask_flow(
