@@ -13,14 +13,16 @@ Uses:
 import asyncio
 import base64
 import io
+import ipaddress
 import json
 import logging
 import mimetypes
 import os
 import posixpath
+import re
 import zipfile
 from typing import Any, Awaitable, Callable
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 from dotenv import load_dotenv
 from google import genai
@@ -1001,6 +1003,7 @@ async def generate_json(
     *,
     system_instruction: str | None = None,
     use_web_grounding: bool = False,
+    citations_out: list[dict[str, str]] | None = None,
     thinking_level: str = "high",
     model: str = GEMINI_CHAT_MODEL,
 ) -> Any:
@@ -1028,13 +1031,19 @@ async def generate_json(
         kwargs["tools"] = [{"type": "google_search"}, {"type": "url_context"}]
 
     try:
-        _, _, parsed = await _create_chat_interaction_with_fallback(
+        inter, _, parsed = await _create_chat_interaction_with_fallback(
             kwargs,
             start_model=norm_model,
             base_timeout_sec=150.0 if use_web_grounding else 120.0,
             require_text_only=True,
             validator=_parse_json_response_text,
         )
+        if citations_out is not None:
+            existing_urls = {c.get("url") for c in citations_out}
+            for cit in extract_interaction_citations(inter, max_citations=6):
+                if cit["url"] not in existing_urls:
+                    existing_urls.add(cit["url"])
+                    citations_out.append(cit)
         return parsed
     except Exception as first_err:
         if use_web_grounding and "tools" in kwargs:
@@ -1052,6 +1061,429 @@ async def generate_json(
             )
             return parsed
         raise
+
+
+_GITHUB_RESERVED_OWNERS = {
+    "about",
+    "explore",
+    "features",
+    "gist",
+    "login",
+    "marketplace",
+    "notifications",
+    "orgs",
+    "pricing",
+    "pulls",
+    "search",
+    "settings",
+    "signup",
+    "sponsors",
+    "topics",
+    "trending",
+    "users",
+}
+
+
+def _sanitize_public_web_url(raw_url: str) -> str | None:
+    """
+    Validate and normalize a public `http(s)://` URL for subagent `url_context` hops.
+    Rejects private/loopback/link-local hosts, embedded credentials, and non-HTTP schemes.
+    """
+    cleaned = (raw_url or "").strip().strip("<>\"'` ")
+    if not cleaned or len(cleaned) > 2048:
+        return None
+    try:
+        parsed = urlparse(cleaned)
+    except Exception:
+        return None
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("http", "https"):
+        return None
+    if parsed.username is not None or parsed.password is not None:
+        return None
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host or "." not in host:
+        return None
+    if host in ("localhost", "0.0.0.0") or host.endswith(
+        (".local", ".internal", ".localhost", ".arpa")
+    ):
+        return None
+    try:
+        ip = ipaddress.ip_address(host)
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_reserved
+            or ip.is_multicast
+            or ip.is_unspecified
+        ):
+            return None
+    except ValueError:
+        pass
+    return urlunparse(
+        (scheme, parsed.netloc, parsed.path or "/", parsed.params, parsed.query, "")
+    )
+
+
+def _translate_url_for_crawler_and_citation(clean_url: str) -> tuple[str, dict[str, str]]:
+    """
+    Map known crawler-restricted HTML routes (such as GitHub `/tree/*`, `/commits/*`, `/blob/*`,
+    `/commit/*`, which `github.com/robots.txt` blocks for `url_context`) to their public
+    `api.github.com` / `raw.githubusercontent.com` equivalents while preserving a friendly
+    human-facing citation URL and title.
+    """
+    parsed = urlparse(clean_url)
+    host = (parsed.hostname or "").lower()
+    path = (parsed.path or "").rstrip("/")
+
+    # 1. Human `github.com/{owner}/{repo}/...` routes -> crawlable API/raw routes
+    if host in ("github.com", "www.github.com"):
+        m = re.match(r"^/([^/]+)/([^/]+)(/.*)?$", path)
+        if m:
+            owner, raw_repo, rest = m.group(1), m.group(2), m.group(3) or ""
+            if owner.lower() not in _GITHUB_RESERVED_OWNERS:
+                repo = raw_repo[:-4] if raw_repo.endswith(".git") else raw_repo
+                m_blob = re.match(r"^/(?:blob|raw)/([^/]+)/(.+)$", rest)
+                if m_blob:
+                    ref, fpath = m_blob.group(1), m_blob.group(2)
+                    crawl = f"https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{fpath}"
+                    disp = f"https://github.com/{owner}/{repo}/blob/{ref}/{fpath}"
+                    return crawl, {"title": f"{repo}/{posixpath.basename(fpath)}", "url": disp}
+
+                m_tree_path = re.match(r"^/tree/([^/]+)/(.+)$", rest)
+                if m_tree_path:
+                    ref, dpath = m_tree_path.group(1), m_tree_path.group(2)
+                    crawl = f"https://api.github.com/repos/{owner}/{repo}/contents/{dpath}?ref={ref}"
+                    return crawl, {"title": f"{repo}/{dpath}", "url": clean_url}
+
+                m_tree_root = re.match(r"^/tree/([^/]+)$", rest)
+                if m_tree_root:
+                    ref = m_tree_root.group(1)
+                    crawl = f"https://api.github.com/repos/{owner}/{repo}/contents?ref={ref}"
+                    return crawl, {"title": f"{owner}/{repo} ({ref})", "url": clean_url}
+
+                m_commits_path = re.match(r"^/commits/([^/]+)/(.+)$", rest)
+                if m_commits_path:
+                    ref, cpath = m_commits_path.group(1), m_commits_path.group(2)
+                    ref_clean = ref[:-5] if ref.endswith(".atom") else ref
+                    crawl = f"https://api.github.com/repos/{owner}/{repo}/commits?sha={ref_clean}&path={cpath}&per_page=15"
+                    disp = f"https://github.com/{owner}/{repo}/commits/{ref_clean}/{cpath}"
+                    return crawl, {"title": f"{repo} commits ({cpath})", "url": disp}
+
+                m_commits_ref = re.match(r"^/commits(?:/([^/]+))?$", rest)
+                if m_commits_ref:
+                    ref = m_commits_ref.group(1) or ""
+                    ref_clean = ref[:-5] if ref.endswith(".atom") else ref
+                    sha_q = f"sha={ref_clean}&" if ref_clean else ""
+                    crawl = f"https://api.github.com/repos/{owner}/{repo}/commits?{sha_q}per_page=15"
+                    disp = (
+                        f"https://github.com/{owner}/{repo}/commits/{ref_clean}"
+                        if ref_clean
+                        else f"https://github.com/{owner}/{repo}/commits"
+                    )
+                    return crawl, {"title": f"{owner}/{repo} commits", "url": disp}
+
+                m_commit = re.match(r"^/commit/([0-9a-fA-F]{7,40})(?:\.(?:patch|diff))?$", rest)
+                if m_commit:
+                    sha = m_commit.group(1)
+                    crawl = f"https://api.github.com/repos/{owner}/{repo}/commits/{sha}"
+                    disp = f"https://github.com/{owner}/{repo}/commit/{sha}"
+                    return crawl, {"title": f"{repo}@{sha[:7]}", "url": disp}
+
+                m_pull = re.match(r"^/pull/(\d+)(?:/files)?$", rest)
+                if m_pull:
+                    pr_num = m_pull.group(1)
+                    suffix = "/files" if rest.endswith("/files") else ""
+                    crawl = f"https://api.github.com/repos/{owner}/{repo}/pulls/{pr_num}{suffix}"
+                    return crawl, {"title": f"{repo} PR #{pr_num}", "url": clean_url}
+
+                m_issue = re.match(r"^/issues/(\d+)$", rest)
+                if m_issue:
+                    iss_num = m_issue.group(1)
+                    crawl = f"https://api.github.com/repos/{owner}/{repo}/issues/{iss_num}"
+                    return crawl, {"title": f"{repo} #{iss_num}", "url": clean_url}
+
+                if not rest:
+                    return clean_url, {"title": f"github.com/{owner}/{repo}", "url": clean_url}
+
+    # 2. Subagent-emitted `api.github.com` or `raw.githubusercontent.com` -> human GitHub citation URL
+    if host == "api.github.com":
+        m_api_commit = re.match(r"^/repos/([^/]+)/([^/]+)/commits/([0-9a-fA-F]{7,40})$", path)
+        if m_api_commit:
+            owner, repo, sha = m_api_commit.group(1), m_api_commit.group(2), m_api_commit.group(3)
+            return clean_url, {
+                "title": f"{repo}@{sha[:7]}",
+                "url": f"https://github.com/{owner}/{repo}/commit/{sha}",
+            }
+        m_api_compare = re.match(r"^/repos/([^/]+)/([^/]+)/compare/(.+)$", path)
+        if m_api_compare:
+            owner, repo, spec = (
+                m_api_compare.group(1),
+                m_api_compare.group(2),
+                m_api_compare.group(3),
+            )
+            return clean_url, {
+                "title": f"{repo} diff",
+                "url": f"https://github.com/{owner}/{repo}/compare/{spec}",
+            }
+        m_api_commits = re.match(r"^/repos/([^/]+)/([^/]+)/commits$", path)
+        if m_api_commits:
+            owner, repo = m_api_commits.group(1), m_api_commits.group(2)
+            return clean_url, {
+                "title": f"{owner}/{repo} commits",
+                "url": f"https://github.com/{owner}/{repo}/commits",
+            }
+        m_api_contents = re.match(r"^/repos/([^/]+)/([^/]+)/contents(?:/(.+))?$", path)
+        if m_api_contents:
+            owner, repo, cpath = (
+                m_api_contents.group(1),
+                m_api_contents.group(2),
+                m_api_contents.group(3) or "",
+            )
+            disp = (
+                f"https://github.com/{owner}/{repo}/tree/main/{cpath}"
+                if cpath
+                else f"https://github.com/{owner}/{repo}"
+            )
+            lbl = f"{repo}/{cpath}" if cpath else f"{owner}/{repo}"
+            return clean_url, {"title": lbl, "url": disp}
+
+    if host == "raw.githubusercontent.com":
+        m_raw = re.match(r"^/([^/]+)/([^/]+)/([^/]+)/(.+)$", path)
+        if m_raw:
+            owner, repo, ref, fpath = (
+                m_raw.group(1),
+                m_raw.group(2),
+                m_raw.group(3),
+                m_raw.group(4),
+            )
+            return clean_url, {
+                "title": f"{repo}/{posixpath.basename(fpath)}",
+                "url": f"https://github.com/{owner}/{repo}/blob/{ref}/{fpath}",
+            }
+
+    short_host = host.lstrip("www.")
+    tail = posixpath.basename(path) if path and path != "/" else ""
+    label = f"{short_host}/{tail}" if tail and len(tail) <= 28 else short_host
+    return clean_url, {"title": label[:60], "url": clean_url}
+
+
+URL_EXPLORER_HOP_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "hop_findings": {
+            "type": "string",
+            "description": (
+                "Thorough factual findings extracted from the URL(s) inspected in this hop "
+                "(include exact quotes, numbers, commit SHAs, file paths, diffs, or details relevant to the goal)."
+            ),
+        },
+        "is_complete": {
+            "type": "boolean",
+            "description": (
+                "True once the research goal is fully answered or no promising deeper links exist; "
+                "False if deeper sub-URLs found on or derived from these pages must be explored in the next subagent hop."
+            ),
+        },
+        "next_urls": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": (
+                "Up to 4 full https:// (or http://) URLs to inspect in the next subagent hop when is_complete is false. "
+                "Empty array when is_complete is true."
+            ),
+        },
+        "next_hop_reason": {
+            "type": "string",
+            "description": "Concise instruction for what the next subagent hop should look for in next_urls.",
+        },
+    },
+    "required": ["hop_findings", "is_complete", "next_urls", "next_hop_reason"],
+}
+
+URL_EXPLORER_SYSTEM_PROMPT = """You are an isolated **Chained Web & URL Context Subagent** running on `gemini-helium`.
+
+HOW YOUR MULTI-HOP CHAIN WORKS:
+1. In THIS hop, use `url_context` to read ONLY the explicit URL(s) listed under `URLS TO INSPECT IN THIS HOP` (you may also use `google_search` if a page is unreachable or needs a quick search lookup).
+2. Extract specific, concrete facts, code, diffs, numbers, commit SHAs, headings, and quotes directly relevant to `RESEARCH GOAL` into `hop_findings`.
+3. Do NOT attempt to call `url_context` on unprovided sub-URLs inside the current hop! Instead, whenever answering `RESEARCH GOAL` requires following deeper links found on the page (or deterministic sub-URLs derived from the page), set `is_complete = false` and output up to 4 full `https://...` URLs in `next_urls`. The orchestrator will immediately spawn the next subagent hop with those `next_urls` explicitly placed in its prompt so `url_context` can read them cleanly!
+4. Once `RESEARCH GOAL` is thoroughly answered, set `is_complete = true` and `next_urls = []`.
+
+GITHUB REPOSITORY NAVIGATION TIP:
+- `github.com/robots.txt` blocks crawlers on HTML routes like `/tree/*`, `/commits/*`, and `/commit/*`, whereas GitHub's public REST API and Raw endpoints work cleanly in `url_context`!
+- Whenever exploring deeper into `https://github.com/{owner}/{repo}`, prefer requesting:
+  • Directory listing: `https://api.github.com/repos/{owner}/{repo}/contents/{path}` (or `/contents` for root)
+  • Recent commits: `https://api.github.com/repos/{owner}/{repo}/commits?per_page=15` (or `&path={file_path}`)
+  • Specific commit diff & changed files: `https://api.github.com/repos/{owner}/{repo}/commits/{sha}`
+  • Full raw file source: `https://raw.githubusercontent.com/{owner}/{repo}/{branch_or_sha}/{file_path}`
+"""
+
+
+async def explore_urls_chained(
+    *,
+    goal: str,
+    seed_urls: list[str],
+    max_hops: int = 4,
+    max_urls_per_hop: int = 4,
+    max_total_urls: int = 12,
+    citations_out: list[dict[str, str]] | None = None,
+    thinking_level: str = "high",
+    model: str = GEMINI_CHAT_MODEL,
+) -> dict[str, Any]:
+    """
+    Run a bounded chain of isolated `gemini-helium` URL-Context subagents (`Hop 1 -> Hop 2 -> ...`).
+    Each hop places its target URLs explicitly in `user_input` so `url_context` is authorized to
+    read deeper linked/derived sub-pages without carrying any private user/DB context.
+    """
+    clean_goal = (goal or "").strip()[:1500]
+    if not clean_goal:
+        return {"ok": False, "error": "Empty research goal."}
+
+    clamped_hops = min(5, max(1, int(max_hops or 4)))
+    clamped_per_hop = min(5, max(1, int(max_urls_per_hop or 4)))
+    clamped_total = min(16, max(1, int(max_total_urls or 12)))
+
+    visited_crawl_urls: set[str] = set()
+    collected_citations: list[dict[str, str]] = []
+    seen_cit_urls: set[str] = set()
+
+    def _record_citation(cit: dict[str, str]) -> None:
+        u = (cit.get("url") or "").strip()
+        if u and u not in seen_cit_urls:
+            seen_cit_urls.add(u)
+            collected_citations.append({"title": (cit.get("title") or u)[:80], "url": u})
+
+    current_candidates: list[str] = list(seed_urls or [])
+    current_focus = ""
+    hop_trail: list[dict[str, Any]] = []
+
+    for hop_num in range(1, clamped_hops + 1):
+        if len(visited_crawl_urls) >= clamped_total:
+            break
+
+        hop_crawl_urls: list[str] = []
+        hop_display_urls: list[str] = []
+        for raw_u in current_candidates:
+            if len(hop_crawl_urls) >= clamped_per_hop or (
+                len(visited_crawl_urls) + len(hop_crawl_urls)
+            ) >= clamped_total:
+                break
+            sanitized = _sanitize_public_web_url(raw_u)
+            if not sanitized:
+                continue
+            crawl_u, cit_info = _translate_url_for_crawler_and_citation(sanitized)
+            if crawl_u in visited_crawl_urls:
+                continue
+            visited_crawl_urls.add(crawl_u)
+            hop_crawl_urls.append(crawl_u)
+            hop_display_urls.append(cit_info["url"])
+            _record_citation(cit_info)
+
+        if not hop_crawl_urls:
+            break
+
+        prior_block = ""
+        if hop_trail:
+            prior_lines = [
+                f"• Hop {h['hop']} ({', '.join(h['urls'])}):\n  {h['findings'][:1800]}"
+                for h in hop_trail
+            ]
+            prior_block = "\n\nPRIOR HOP FINDINGS:\n" + "\n".join(prior_lines)
+
+        visited_block = "\n".join(f"- {u}" for u in sorted(visited_crawl_urls))
+        inspect_block = "\n".join(f"- {u}" for u in hop_crawl_urls)
+        focus_line = f"\nHOP FOCUS: {current_focus}" if current_focus else ""
+        final_hop_note = (
+            "\nNOTE: This is the final hop budget — set `is_complete = true` and synthesize all findings gathered."
+            if hop_num == clamped_hops or len(visited_crawl_urls) >= clamped_total
+            else ""
+        )
+
+        hop_prompt = (
+            f"RESEARCH GOAL: {clean_goal}\n"
+            f"CURRENT HOP: {hop_num} of {clamped_hops}{focus_line}{final_hop_note}"
+            f"{prior_block}\n\n"
+            f"ALREADY VISITED URLS (do not request these again):\n{visited_block}\n\n"
+            f"URLS TO INSPECT IN THIS HOP:\n{inspect_block}"
+        )
+
+        hop_model_citations: list[dict[str, str]] = []
+        try:
+            hop_res = await generate_json(
+                hop_prompt,
+                URL_EXPLORER_HOP_SCHEMA,
+                system_instruction=URL_EXPLORER_SYSTEM_PROMPT,
+                use_web_grounding=True,
+                citations_out=hop_model_citations,
+                thinking_level=thinking_level,
+                model=model,
+            )
+        except Exception as exc:
+            logger.warning("URL explorer subagent hop %d failed: %s", hop_num, exc)
+            hop_trail.append(
+                {
+                    "hop": hop_num,
+                    "urls": hop_display_urls,
+                    "crawl_urls": hop_crawl_urls,
+                    "findings": f"(Subagent hop {hop_num} encountered an error: {exc})",
+                }
+            )
+            break
+
+        for mc in hop_model_citations:
+            san_mc = _sanitize_public_web_url(mc.get("url") or "")
+            if san_mc and urlparse(san_mc).hostname in (
+                "api.github.com",
+                "raw.githubusercontent.com",
+            ):
+                _, mapped_mc = _translate_url_for_crawler_and_citation(san_mc)
+                _record_citation(mapped_mc)
+            else:
+                _record_citation(mc)
+
+        if not isinstance(hop_res, dict):
+            break
+
+        findings_text = (hop_res.get("hop_findings") or "").strip()
+        hop_trail.append(
+            {
+                "hop": hop_num,
+                "urls": hop_display_urls,
+                "crawl_urls": hop_crawl_urls,
+                "findings": findings_text,
+            }
+        )
+
+        if bool(hop_res.get("is_complete")) or hop_num >= clamped_hops:
+            break
+
+        next_raw = hop_res.get("next_urls") or []
+        if not isinstance(next_raw, list) or not next_raw:
+            break
+        current_candidates = [str(u) for u in next_raw if str(u).strip()]
+        current_focus = str(hop_res.get("next_hop_reason") or "").strip()[:300]
+
+    if not hop_trail:
+        return {
+            "ok": False,
+            "error": "No valid public HTTP/HTTPS URLs were provided to explore.",
+        }
+
+    if citations_out is not None:
+        existing = {c.get("url") for c in citations_out}
+        for cit in collected_citations:
+            if cit["url"] not in existing and len(citations_out) < 6:
+                existing.add(cit["url"])
+                citations_out.append(cit)
+
+    return {
+        "ok": True,
+        "hops_executed": len(hop_trail),
+        "total_urls_inspected": len(visited_crawl_urls),
+        "hops": hop_trail,
+        "sources": collected_citations[:6],
+    }
 
 
 async def run_agentic_interaction(

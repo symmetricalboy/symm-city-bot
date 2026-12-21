@@ -22,6 +22,7 @@ from gemini_service import (
     analyze_native_file_payload,
     describe_images,
     embed_texts,
+    explore_urls_chained,
     format_inline_file_text_block,
     generate_json,
     generate_or_edit_image_bytes,
@@ -435,6 +436,41 @@ READONLY_DB_SCHEMA_SUMMARY = (
 ASK_TOOLS: list[dict[str, Any]] = [
     {"type": "google_search"},
     {"type": "url_context"},
+    {
+        "type": "function",
+        "name": "explore_web_links",
+        "description": (
+            "Spawn a chained series of isolated URL-Context subagents (`Hop 1 -> Hop 2 -> Hop 3 -> ...`) "
+            "to deeply navigate a website, GitHub repository (directory trees, commit history, specific commit diffs, "
+            "raw source files, PRs/issues), documentation site, or multi-page article! "
+            "Because single-turn `url_context` only reads the literal URL in the user's message and cannot follow nested "
+            "or derived sub-URLs (and `github.com/robots.txt` blocks HTML `/tree/*` and `/commits/*`), call `explore_web_links` "
+            "whenever answering requires following links found on a page, auditing commits/diffs/files inside a repo URL, "
+            "or inspecting sub-pages!"
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "seed_urls": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "1 to 4 starting public https:// (or http://) URLs to begin exploring from.",
+                },
+                "goal": {
+                    "type": "string",
+                    "description": (
+                        "Clear, self-contained public research objective describing exactly what to find, trace, "
+                        "audit, or extract across the starting URL(s) and their deeper sub-links (do not include private member chat data)."
+                    ),
+                },
+                "max_hops": {
+                    "type": "integer",
+                    "description": "Maximum subagent navigation hops (1 to 5, default 4).",
+                },
+            },
+            "required": ["seed_urls", "goal"],
+        },
+    },
     {
         "type": "function",
         "name": "search_chat_history",
@@ -1965,6 +2001,20 @@ class MemoryEngine:
         web_citations: list[dict[str, str]] = []
 
         async def _execute_tool(fn_name: str, fn_args: dict[str, Any]) -> Any:
+            if fn_name == "explore_web_links":
+                raw_seeds = fn_args.get("seed_urls") or []
+                if isinstance(raw_seeds, str):
+                    raw_seeds = [raw_seeds]
+                goal_str = (fn_args.get("goal") or clean_q).strip()
+                hops_val = int(fn_args.get("max_hops") or 4)
+                return await explore_urls_chained(
+                    goal=goal_str,
+                    seed_urls=[str(u) for u in raw_seeds if str(u).strip()],
+                    max_hops=hops_val,
+                    citations_out=web_citations,
+                    thinking_level="high",
+                )
+
             if fn_name == "search_chat_history":
                 hits = await db.search_group_chat_messages(
                     chat_id=chat_id,
@@ -2403,9 +2453,11 @@ PERSONA & VIBE:
 - You have FULL READ-ONLY visibility across ALL database tables via `get_mini_app_insights` and `query_database_readonly`! Whenever someone asks about Mini App activity outside chat (Symm Triad cards/duels/story progress, Symm Slots bets/jackpots, CXP Clicker, Stealing upgrades/shields/traps, Curio Gift Shop collections/gifts, Achievements, CXP rankings, or stats), call `get_mini_app_insights` and/or `query_database_readonly` to give exact, insightful numbers! (You can read all tables, never modify them, and never spoil active unguessed trivia answers.)
 - Whenever someone shares a new durable personal fact or asks you to remember something, call `remember_fact` so it persists forever.
 
-LIVE WEB SEARCH, URL READING, & CHAT FILE READING:
+LIVE WEB SEARCH, MULTI-HOP URL SUBAGENTS, & CHAT FILE READING:
 - **Live Google Search (`google_search`)**: You have live Google Search grounding! Proactively use `google_search` whenever someone asks about up-to-date external facts, current events, breaking news, weather, live scores, recent software/hardware/game releases, prices, or general web lookups. Do NOT waste web searches on internal `symm.city` members, chat lore, or Mini App stats — use your memory and database tools for those.
-- **URL Webpage Reading (`url_context`)**: Whenever a user shares a URL or replies to a message containing a link, use `url_context` to read and analyze the actual webpage directly.
+- **URL Webpage Reading (`url_context`) & Multi-Hop Subagent Navigation (`explore_web_links`)**:
+  • For reading a single direct webpage URL in the user's prompt, `url_context` works immediately.
+  • Whenever a user shares a root/repo/docs/index URL (like `https://github.com/owner/repo`) and asks about sub-pages, directory trees, recent commits, specific diffs, source files, or linked pages — OR whenever `url_context` sees links on a page that require deeper navigation (or hits a `robots.txt` block on GitHub `/tree/*` or `/commits/*`) — call `explore_web_links`! It spawns chained isolated subagents where each hop authorizes deeper discovered/derived URLs (including `api.github.com` & `raw.githubusercontent.com`) until the answer is found. Never tell the user you can't follow sub-URLs without using `explore_web_links`!
 - **Full Chat File & Document Reading**: Whenever a user attaches or replies to a file (`.txt`, `.json`, `.csv`, `.md`, source code, `.svg`, `.zip`, `.pdf`, Word/Excel/PowerPoint, or audio/voice), its actual contents are included directly in your input — read and analyze the real contents (never say you can only see the filename!). If the user asks about an earlier file posted in chat (`[file_msg_id=...]`), call `read_chat_file` to inspect its full contents.
 
 {media_policy_block}
