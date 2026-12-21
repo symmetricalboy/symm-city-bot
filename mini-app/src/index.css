@@ -12499,7 +12499,7 @@ html[data-motion-paused='true'] .bg-preview-stage > div {
 /* Tablet & Desktop: full Home/Games proportions on every button */
 @media (min-width: 640px) {
   .slots-hub-sub-card {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr);
     gap: 0.95rem;
     padding-inline: 1.15rem;
   }
@@ -12512,45 +12512,55 @@ html[data-motion-paused='true'] .bg-preview-stage > div {
   .slots-hub-sub-card .menu-card-title {
     font-size: 1.15rem;
   }
+}
 
-  .main-scroll-area .slots-hub-sub-card .menu-card-arrow {
-    display: grid;
-    inline-size: calc(var(--menu-card-h, 4.55rem) * 0.48);
-    block-size: calc(var(--menu-card-h, 4.55rem) * 0.48);
+/* Generous inner whitespace for Upgrade, Customize, Leaderboard, and Guide lists */
+.slots-subpage-scroll {
+  padding-block: 0.85rem 1.25rem !important;
+  padding-inline: 0.9rem !important;
+}
+
+@media (min-width: 640px) {
+  .slots-subpage-scroll {
+    padding-block: 1rem 1.45rem !important;
+    padding-inline: 1.25rem !important;
   }
 }
 
-/* Customize category segmented tabs */
+/* Customize category segmented tabs (taller & more prominent) */
 .slots-customize-tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.42rem;
-  margin-block-start: 0.65rem;
+  gap: 0.55rem;
+  margin-block-start: 0.8rem;
 }
 
 .slots-customize-tab {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.35rem;
-  padding-block: 0.5rem;
-  padding-inline: 0.55rem;
-  border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  background: rgba(15, 23, 42, 0.55);
+  gap: 0.48rem;
+  min-block-size: 3.15rem;
+  padding-block: 0.72rem;
+  padding-inline: 0.75rem;
+  border-radius: 12px;
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.62);
   color: var(--text-muted, #94a3b8);
-  font-size: 0.78rem;
-  font-weight: 700;
+  font-size: 0.86rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
   cursor: pointer;
   transition:
     border-color 0.16s ease,
     background-color 0.16s ease,
     color 0.16s ease,
+    box-shadow 0.16s ease,
     transform 0.12s ease;
 }
 
 .slots-customize-tab:hover {
-  border-color: rgba(56, 189, 248, 0.48);
+  border-color: rgba(56, 189, 248, 0.55);
   color: #f8fafc;
 }
 
@@ -12560,10 +12570,12 @@ html[data-motion-paused='true'] .bg-preview-stage > div {
 }
 
 .slots-customize-tab.is-active {
-  border-color: rgba(56, 189, 248, 0.72);
-  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.82);
+  background: rgba(56, 189, 248, 0.2);
   color: #f8fafc;
-  box-shadow: 0 0 14px rgba(56, 189, 248, 0.18);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.28),
+    0 0 18px rgba(56, 189, 248, 0.22);
 }
 
 /* Reel Art-Style Theme Preview Strip */

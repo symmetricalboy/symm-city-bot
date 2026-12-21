@@ -1970,10 +1970,7 @@ export function SlotsGameView({
                   secondaryColor="var(--menu-card-accent)"
                 />
               </span>
-              <span className="menu-card-title">Upgrades</span>
-              <span className="menu-card-arrow" aria-hidden="true">
-                →
-              </span>
+              <span className="menu-card-title">Upgrade</span>
             </button>
 
             <button
@@ -1994,9 +1991,6 @@ export function SlotsGameView({
                 />
               </span>
               <span className="menu-card-title">Customize</span>
-              <span className="menu-card-arrow" aria-hidden="true">
-                →
-              </span>
             </button>
 
             <button
@@ -2017,9 +2011,6 @@ export function SlotsGameView({
                 />
               </span>
               <span className="menu-card-title">Leaderboard</span>
-              <span className="menu-card-arrow" aria-hidden="true">
-                →
-              </span>
             </button>
 
             <button
@@ -2039,10 +2030,7 @@ export function SlotsGameView({
                   secondaryColor="var(--menu-card-accent)"
                 />
               </span>
-              <span className="menu-card-title">How to Play</span>
-              <span className="menu-card-arrow" aria-hidden="true">
-                →
-              </span>
+              <span className="menu-card-title">Guide</span>
             </button>
           </div>
         </div>
@@ -2663,10 +2651,7 @@ export function SlotsGameView({
                   <button
                     type="button"
                     className="slots-spin-btn is-empty-spins"
-                    onClick={() => {
-                      triggerHaptic('select')
-                      onNavigateSubTab('upgrades')
-                    }}
+                    disabled
                   >
                     <span className="slots-spin-gloss" aria-hidden="true" />
                     <span className="slots-spin-main-label">RECHARGING</span>
@@ -2709,17 +2694,14 @@ export function SlotsGameView({
           <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
             <div className="bento-card-header">
               <div className="row-between">
-                <div>
-                  <span className="pill-badge">Permanent Machine Upgrades</span>
-                  <h2 className="section-heading icon-inline-row">
-                    <CyberIcon name="bolt" size={20} />
-                    <span>Upgrade Symm Slots</span>
-                  </h2>
-                </div>
+                <h2 className="section-heading icon-inline-row">
+                  <CyberIcon name="bolt" size={20} />
+                  <span>Upgrade</span>
+                </h2>
               </div>
             </div>
 
-            <div className="bento-scroll-body">
+            <div className="bento-scroll-body slots-subpage-scroll">
               <div className="clicker-upgrades-list">
                 {(['regen', 'bank', 'juice', 'luck', 'raid'] as const).map(
                   (trackKey) => {
@@ -2812,7 +2794,7 @@ export function SlotsGameView({
               <div className="row-between">
                 <h2 className="section-heading icon-inline-row">
                   <CyberIcon name="palette" size={20} />
-                  <span>Customize Slots</span>
+                  <span>Customize</span>
                 </h2>
                 <span className="pill-badge">
                   {customizeCategory === 'cabinets'
@@ -2839,7 +2821,7 @@ export function SlotsGameView({
                     setCustomizeCategory('cabinets')
                   }}
                 >
-                  <CyberIcon name="palette" size={14} />
+                  <CyberIcon name="slot-cabinet" size={19} />
                   <span>Cabinets ({catalog.skins.length})</span>
                 </button>
                 <button
@@ -2854,7 +2836,7 @@ export function SlotsGameView({
                     setCustomizeCategory('reels')
                   }}
                 >
-                  <CyberIcon name="slots" size={14} />
+                  <CyberIcon name="slot-reels" size={19} />
                   <span>Reels ({reelThemesList.length})</span>
                 </button>
                 <button
@@ -2869,13 +2851,13 @@ export function SlotsGameView({
                     setCustomizeCategory('sounds')
                   }}
                 >
-                  <CyberIcon name="speaker" size={14} />
+                  <CyberIcon name="speaker" size={19} />
                   <span>Sounds ({sfxPacksList.length})</span>
                 </button>
               </div>
             </div>
 
-            <div className="bento-scroll-body">
+            <div className="bento-scroll-body slots-subpage-scroll">
               {customizeCategory === 'cabinets' && (
                 <div className="cosmetic-grid">
                   {catalog.skins.map((sk) => {
@@ -3083,7 +3065,7 @@ export function SlotsGameView({
                 <div className="row-between">
                   <h2 className="section-heading icon-inline-row">
                     <CyberIcon name="trophy" size={20} />
-                    <span>Symm Slots Leaderboard</span>
+                    <span>Leaderboard</span>
                   </h2>
                   <span className="pill-badge">
                     {boot.leaderboard.length} Rollers
@@ -3095,7 +3077,7 @@ export function SlotsGameView({
                   No spins recorded yet — pull the lever to take #1!
                 </p>
               ) : (
-                <div className="leaderboard-list bento-scroll-body">
+                <div className="leaderboard-list bento-scroll-body slots-subpage-scroll">
                   {boot.leaderboard.map((row, idx) => (
                     <div
                       key={row.user_id}
@@ -3169,12 +3151,12 @@ export function SlotsGameView({
               <div className="row-between">
                 <h2 className="section-heading icon-inline-row">
                   <CyberIcon name="info" size={20} />
-                  <span>How to Play</span>
+                  <span>Guide</span>
                 </h2>
               </div>
             </div>
 
-            <div className="bento-scroll-body">
+            <div className="bento-scroll-body slots-subpage-scroll">
               <div className="slots-howto-stack">
                 <article className="slots-howto-card">
                   <h3>Basic Rules</h3>

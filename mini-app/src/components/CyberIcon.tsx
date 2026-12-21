@@ -77,6 +77,8 @@ export type CyberIconName =
   | 'cards'
   | 'packs'
   | 'palette'
+  | 'slot-cabinet'
+  | 'slot-reels'
   | 'recycle'
   | 'fusion'
   | 'dice'
@@ -428,11 +430,29 @@ function renderVectorGlyph(
     case 'palette':
       return (
         <>
-          <path d="M12 3a9 9 0 1 0 0 18 2 2 0 0 0 2-2v-.8a1.7 1.7 0 0 1 1.7-1.7H17a4 4 0 0 0 4-4C21 6.8 16.9 3 12 3Z" stroke={grad} strokeWidth="1.9" />
-          <circle cx="8" cy="10" r="1.3" fill="#38bdf8" />
-          <circle cx="12" cy="7.5" r="1.3" fill="#f472b6" />
-          <circle cx="16" cy="10" r="1.3" fill="#fbbf24" />
-          <circle cx="8.8" cy="14.3" r="1.3" fill="#34d399" />
+          <path d="M12 3a9 9 0 1 0 0 18 2 2 0 0 0 2-2v-.8a1.7 1.7 0 0 1 1.7-1.7H17a4 4 0 0 0 4-4C21 6.8 16.9 3 12 3Z" stroke={grad} strokeWidth="1.9" fill="currentColor" fillOpacity="0.14" />
+          <circle cx="8" cy="10" r="1.2" fill={c1} />
+          <circle cx="12" cy="7.5" r="1.2" fill={c1} />
+          <circle cx="16" cy="10" r="1.2" fill={c1} />
+          <circle cx="8.8" cy="14.3" r="1.2" fill={c1} />
+        </>
+      )
+    case 'slot-cabinet':
+      return (
+        <>
+          <path d="M5 9.5a5.5 5.5 0 0 1 11 0V20a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 5 20V9.5Z" stroke={grad} strokeWidth="1.9" fill="currentColor" fillOpacity="0.14" />
+          <rect x="7.2" y="9.8" width="6.6" height="4.8" rx="1" stroke={c1} strokeWidth="1.6" />
+          <path d="M7.5 18h6" stroke={c1} strokeWidth="1.7" strokeLinecap="round" />
+          <path d="M16 14.5h2.4a1.4 1.4 0 0 0 1.4-1.4V9.3" stroke={c1} strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="19.8" cy="7.5" r="1.7" stroke={grad} strokeWidth="1.7" fill="currentColor" fillOpacity="0.22" />
+        </>
+      )
+    case 'slot-reels':
+      return (
+        <>
+          <rect x="2.5" y="5.5" width="19" height="13" rx="2.5" stroke={grad} strokeWidth="1.9" fill="currentColor" fillOpacity="0.14" />
+          <path d="M8.8 5.5v13M15.2 5.5v13" stroke={c1} strokeWidth="1.5" />
+          <path d="M4.5 9.8h2.6l-1.4 4.4M10.7 9.8h2.6l-1.4 4.4M16.9 9.8h2.6l-1.4 4.4" stroke={c1} strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
         </>
       )
     case 'recycle':
