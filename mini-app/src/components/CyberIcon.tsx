@@ -778,11 +778,10 @@ function renderVectorGlyph(
     case 'nav-slots':
       return (
         <>
-          <rect x="3.5" y="6" width="14.5" height="12.5" rx="2.2" stroke={grad} strokeWidth="1.9" />
-          <path d="M8.3 6v12.5M13.2 6v12.5" stroke={c1} strokeWidth="1.6" />
-          <path d="M18 11h2.5V7.5" stroke={c1} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-          <circle cx="20.5" cy="6.2" r="1.4" fill={c1} />
-          <path d="M5.6 12.2h1.2M10.2 12.2h1.2M14.8 12.2h1.2" stroke={grad} strokeWidth="2" strokeLinecap="round" />
+          <circle cx="7.8" cy="16.6" r="3.3" stroke={grad} strokeWidth="1.9" />
+          <circle cx="16.2" cy="15.4" r="3.3" stroke={grad} strokeWidth="1.9" />
+          <path d="M8.5 13.4c.8-4 2.5-7 5-8.9M15.8 12.1c-.4-3-1.2-5.4-2.3-7.6" stroke={c1} strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M13.5 4.5c2.4-.5 4.5.3 5.5 2-2 .7-4 .2-5.5-2Z" stroke={c1} strokeWidth="1.7" strokeLinejoin="round" />
         </>
       )
     case 'nav-build':
@@ -796,8 +795,10 @@ function renderVectorGlyph(
     case 'nav-triad':
       return (
         <>
-          <rect x="4" y="4" width="16" height="16" rx="2.2" stroke={grad} strokeWidth="1.9" />
-          <path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16" stroke={c1} strokeWidth="1.5" />
+          <rect x="5" y="3" width="14" height="18" rx="2.2" stroke={grad} strokeWidth="1.9" />
+          <path d="M12 8.2l3.1 3.8-3.1 3.8-3.1-3.8L12 8.2Z" stroke={c1} strokeWidth="1.8" strokeLinejoin="round" />
+          <circle cx="8" cy="6.2" r="0.85" fill={c1} />
+          <circle cx="16" cy="17.8" r="0.85" fill={c1} />
         </>
       )
     case 'nav-clicker':
