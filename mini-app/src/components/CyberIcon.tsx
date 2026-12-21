@@ -27,6 +27,19 @@ export type CyberIconName =
   | 'pack-vault'
   | 'memories'
   | 'telegram-portal'
+  // Minimalist Hub & Sidebar Navigation Line Icons
+  | 'nav-games'
+  | 'nav-store'
+  | 'nav-profiles'
+  | 'nav-memories'
+  | 'nav-stats'
+  | 'nav-chat'
+  | 'nav-slots'
+  | 'nav-build'
+  | 'nav-triad'
+  | 'nav-clicker'
+  | 'nav-heist'
+  | 'nav-quiz'
   // Bespoke Neon Cyberpunk Vector Icons
   | 'dossiers'
   | 'external-link'
@@ -710,6 +723,104 @@ function renderVectorGlyph(
         <>
           <path d="M9 20H5.8A1.8 1.8 0 0 1 4 18.2V5.8A1.8 1.8 0 0 1 5.8 4H9" stroke={c1} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
           <path d="M15.5 16.5L20 12l-4.5-4.5M20 12H9.5" stroke={grad} strokeWidth="1.95" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )
+    case 'nav-games':
+      return (
+        <>
+          <path d="M6.5 7.5h11a4 4 0 0 1 3.9 4.8l-.8 3.6a2.6 2.6 0 0 1-4.3 1.4l-1.9-1.7H9.6l-1.9 1.7a2.6 2.6 0 0 1-4.3-1.4l-.8-3.6A4 4 0 0 1 6.5 7.5Z" stroke={grad} strokeWidth="1.9" strokeLinejoin="round" />
+          <path d="M7.5 10.5v3M6 12h3" stroke={c1} strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="15.8" cy="11" r="1" fill={c1} />
+          <circle cx="17.8" cy="12.8" r="1" fill={c1} />
+        </>
+      )
+    case 'nav-store':
+      return (
+        <>
+          <path d="M5.5 9h13l-1 10.5a1.6 1.6 0 0 1-1.6 1.5H8.1a1.6 1.6 0 0 1-1.6-1.5L5.5 9Z" stroke={grad} strokeWidth="1.9" strokeLinejoin="round" />
+          <path d="M8.8 9V6.8a3.2 3.2 0 0 1 6.4 0V9" stroke={c1} strokeWidth="1.9" strokeLinecap="round" />
+        </>
+      )
+    case 'nav-profiles':
+      return (
+        <>
+          <circle cx="12" cy="8.2" r="3.8" stroke={grad} strokeWidth="1.9" />
+          <path d="M4.8 20c1.4-3.6 4.1-5.3 7.2-5.3s5.8 1.7 7.2 5.3" stroke={c1} strokeWidth="1.9" strokeLinecap="round" />
+        </>
+      )
+    case 'nav-memories':
+      return (
+        <>
+          <circle cx="12" cy="12" r="2.6" stroke={grad} strokeWidth="1.9" />
+          <circle cx="5.5" cy="7.5" r="1.7" stroke={c1} strokeWidth="1.7" />
+          <circle cx="18.5" cy="7.5" r="1.7" stroke={c1} strokeWidth="1.7" />
+          <circle cx="6.5" cy="17.5" r="1.7" stroke={c1} strokeWidth="1.7" />
+          <circle cx="17.5" cy="17.5" r="1.7" stroke={c1} strokeWidth="1.7" />
+          <path d="M9.8 10.5L7 8.6M14.2 10.5L17 8.6M10.1 13.8L7.7 16.2M13.9 13.8l2.4 2.4" stroke={c1} strokeWidth="1.65" strokeLinecap="round" />
+        </>
+      )
+    case 'nav-stats':
+      return (
+        <>
+          <path d="M4 19.5h16" stroke={c1} strokeWidth="1.9" strokeLinecap="round" />
+          <rect x="5.5" y="12.5" width="3" height="7" rx="0.8" stroke={grad} strokeWidth="1.8" />
+          <rect x="10.5" y="8.5" width="3" height="11" rx="0.8" stroke={grad} strokeWidth="1.8" />
+          <rect x="15.5" y="4.5" width="3" height="15" rx="0.8" stroke={grad} strokeWidth="1.8" />
+        </>
+      )
+    case 'nav-chat':
+      return (
+        <>
+          <path d="M21 4.2L3.2 11.1l5.9 2.3 2.4 6.2 2.8-3.4 4.1 2.7L21 4.2Z" stroke={grad} strokeWidth="1.85" strokeLinejoin="round" />
+          <path d="M9.1 13.4L20.6 4.6" stroke={c1} strokeWidth="1.7" strokeLinecap="round" />
+        </>
+      )
+    case 'nav-slots':
+      return (
+        <>
+          <rect x="3.5" y="6" width="14.5" height="12.5" rx="2.2" stroke={grad} strokeWidth="1.9" />
+          <path d="M8.3 6v12.5M13.2 6v12.5" stroke={c1} strokeWidth="1.6" />
+          <path d="M18 11h2.5V7.5" stroke={c1} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="20.5" cy="6.2" r="1.4" fill={c1} />
+          <path d="M5.6 12.2h1.2M10.2 12.2h1.2M14.8 12.2h1.2" stroke={grad} strokeWidth="2" strokeLinecap="round" />
+        </>
+      )
+    case 'nav-build':
+      return (
+        <>
+          <path d="M3 20h18" stroke={c1} strokeWidth="1.9" strokeLinecap="round" />
+          <path d="M5 20V10.5h4.5V20M9.5 20V5h5v15M14.5 20v-7.5H19V20" stroke={grad} strokeWidth="1.85" strokeLinejoin="round" />
+          <path d="M12 5V3" stroke={c1} strokeWidth="1.8" strokeLinecap="round" />
+        </>
+      )
+    case 'nav-triad':
+      return (
+        <>
+          <rect x="4" y="4" width="16" height="16" rx="2.2" stroke={grad} strokeWidth="1.9" />
+          <path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16" stroke={c1} strokeWidth="1.5" />
+        </>
+      )
+    case 'nav-clicker':
+      return (
+        <>
+          <path d="M6.5 4.5l4.2 14.5 2.4-4.8 4.8-2.4L6.5 4.5Z" stroke={grad} strokeWidth="1.9" strokeLinejoin="round" />
+          <path d="M14.2 14.2l4.3 4.3" stroke={c1} strokeWidth="1.9" strokeLinecap="round" />
+        </>
+      )
+    case 'nav-heist':
+      return (
+        <>
+          <path d="M12 3.5l7.5 3.2v5.4c0 4.5-3.1 7.7-7.5 9.1-4.4-1.4-7.5-4.6-7.5-9.1V6.7L12 3.5Z" stroke={grad} strokeWidth="1.9" strokeLinejoin="round" />
+          <circle cx="12" cy="11.2" r="2.1" stroke={c1} strokeWidth="1.7" />
+          <path d="M12 13.3v2.5" stroke={c1} strokeWidth="1.8" strokeLinecap="round" />
+        </>
+      )
+    case 'nav-quiz':
+      return (
+        <>
+          <circle cx="12" cy="12" r="8.5" stroke={grad} strokeWidth="1.9" />
+          <path d="M9.6 9.5a2.5 2.5 0 0 1 4.9.7c0 1.6-2.5 2-2.5 3.6" stroke={c1} strokeWidth="1.9" strokeLinecap="round" />
+          <circle cx="12" cy="16.8" r="1.05" fill={c1} />
         </>
       )
     case 'user':

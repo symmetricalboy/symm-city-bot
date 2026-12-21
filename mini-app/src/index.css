@@ -8412,6 +8412,7 @@ html[data-motion-paused='true'] .cyber-view-enter {
   inline-size: 3.1rem;
   block-size: 3.1rem;
   border-radius: 0.85rem;
+  color: var(--menu-card-accent);
   background: color-mix(in srgb, var(--menu-card-accent) 16%, rgba(6, 10, 22, 0.72));
   border: 1px solid color-mix(in srgb, var(--menu-card-accent) 44%, transparent);
   box-shadow: 0 0 18px color-mix(in srgb, var(--menu-card-accent) 24%, transparent);
@@ -8420,8 +8421,8 @@ html[data-motion-paused='true'] .cyber-view-enter {
 }
 
 .menu-card-icon-orb > * {
-  max-inline-size: 80%;
-  max-block-size: 80%;
+  max-inline-size: 62%;
+  max-block-size: 62%;
 }
 
 .menu-card-title {

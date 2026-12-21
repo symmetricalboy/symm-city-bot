@@ -1901,7 +1901,7 @@ export function App() {
               navigateTo('games')
             }}
           >
-            <CyberIcon name="games" size={24} />
+            <CyberIcon name="nav-games" size={24} />
             <span>Games</span>
           </button>
 
@@ -1915,7 +1915,7 @@ export function App() {
               navigateTo('shop')
             }}
           >
-            <CyberIcon name="shop" size={24} />
+            <CyberIcon name="nav-store" size={24} />
             <span>Store</span>
           </button>
 
@@ -1931,7 +1931,7 @@ export function App() {
               navigateTo('profile')
             }}
           >
-            <CyberIcon name="profile" size={24} />
+            <CyberIcon name="nav-profiles" size={24} />
             <span>Profiles</span>
           </button>
 
@@ -1945,7 +1945,7 @@ export function App() {
               navigateTo('memories')
             }}
           >
-            <CyberIcon name="memories" size={24} />
+            <CyberIcon name="nav-memories" size={24} />
             <span>Memories</span>
           </button>
 
@@ -1959,7 +1959,7 @@ export function App() {
               navigateTo('stats')
             }}
           >
-            <CyberIcon name="graphs" size={24} />
+            <CyberIcon name="nav-stats" size={24} />
             <span>Statistics</span>
           </button>
 
@@ -1978,7 +1978,7 @@ export function App() {
               }
             }}
           >
-            <CyberIcon name="telegram-portal" size={24} />
+            <CyberIcon name="nav-chat" size={24} />
             <span>Chat</span>
           </a>
         </nav>
@@ -2239,7 +2239,12 @@ export function App() {
                     }}
                   >
                     <span className="menu-card-icon-orb" aria-hidden="true">
-                      <CyberIcon name="games" size={48} />
+                      <CyberIcon
+                        name="nav-games"
+                        size={32}
+                        color="var(--menu-card-accent)"
+                        secondaryColor="var(--menu-card-accent)"
+                      />
                     </span>
                     <span className="menu-card-title">Games</span>
                     <span className="menu-card-arrow" aria-hidden="true">
@@ -2260,7 +2265,12 @@ export function App() {
                     }}
                   >
                     <span className="menu-card-icon-orb" aria-hidden="true">
-                      <CyberIcon name="shop" size={48} />
+                      <CyberIcon
+                        name="nav-store"
+                        size={32}
+                        color="var(--menu-card-accent)"
+                        secondaryColor="var(--menu-card-accent)"
+                      />
                     </span>
                     <span className="menu-card-title">Store</span>
                     <span className="menu-card-arrow" aria-hidden="true">
@@ -2282,7 +2292,12 @@ export function App() {
                     }}
                   >
                     <span className="menu-card-icon-orb" aria-hidden="true">
-                      <CyberIcon name="profile" size={48} />
+                      <CyberIcon
+                        name="nav-profiles"
+                        size={32}
+                        color="var(--menu-card-accent)"
+                        secondaryColor="var(--menu-card-accent)"
+                      />
                     </span>
                     <span className="menu-card-title">Profiles</span>
                     <span className="menu-card-arrow" aria-hidden="true">
@@ -2302,7 +2317,12 @@ export function App() {
                     }}
                   >
                     <span className="menu-card-icon-orb" aria-hidden="true">
-                      <CyberIcon name="memories" size={48} />
+                      <CyberIcon
+                        name="nav-memories"
+                        size={32}
+                        color="var(--menu-card-accent)"
+                        secondaryColor="var(--menu-card-accent)"
+                      />
                     </span>
                     <span className="menu-card-title">Memories</span>
                     <span className="menu-card-arrow" aria-hidden="true">
@@ -2323,7 +2343,12 @@ export function App() {
                     }}
                   >
                     <span className="menu-card-icon-orb" aria-hidden="true">
-                      <CyberIcon name="graphs" size={48} />
+                      <CyberIcon
+                        name="nav-stats"
+                        size={32}
+                        color="var(--menu-card-accent)"
+                        secondaryColor="var(--menu-card-accent)"
+                      />
                     </span>
                     <span className="menu-card-title">Statistics</span>
                     <span className="menu-card-arrow" aria-hidden="true">
@@ -2348,7 +2373,12 @@ export function App() {
                     }}
                   >
                     <span className="menu-card-icon-orb" aria-hidden="true">
-                      <CyberIcon name="telegram-portal" size={48} />
+                      <CyberIcon
+                        name="nav-chat"
+                        size={32}
+                        color="var(--menu-card-accent)"
+                        secondaryColor="var(--menu-card-accent)"
+                      />
                     </span>
                     <span className="menu-card-title">Chat</span>
                     <span className="menu-card-arrow" aria-hidden="true">
@@ -2375,7 +2405,12 @@ export function App() {
                   }}
                 >
                   <span className="menu-card-icon-orb" aria-hidden="true">
-                    <CyberIcon name="slots" size={48} />
+                    <CyberIcon
+                      name="nav-slots"
+                      size={32}
+                      color="var(--menu-card-accent)"
+                      secondaryColor="var(--menu-card-accent)"
+                    />
                   </span>
                   <span className="menu-card-title">Slots</span>
                   <span className="menu-card-arrow" aria-hidden="true">
@@ -2396,7 +2431,12 @@ export function App() {
                   }}
                 >
                   <span className="menu-card-icon-orb" aria-hidden="true">
-                    <CyberIcon name="build" size={48} />
+                    <CyberIcon
+                      name="nav-build"
+                      size={32}
+                      color="var(--menu-card-accent)"
+                      secondaryColor="var(--menu-card-accent)"
+                    />
                   </span>
                   <span className="menu-card-title">Build</span>
                   <span className="menu-card-arrow" aria-hidden="true">
@@ -2417,7 +2457,12 @@ export function App() {
                   }}
                 >
                   <span className="menu-card-icon-orb" aria-hidden="true">
-                    <CyberIcon name="triad" size={48} />
+                    <CyberIcon
+                      name="nav-triad"
+                      size={32}
+                      color="var(--menu-card-accent)"
+                      secondaryColor="var(--menu-card-accent)"
+                    />
                   </span>
                   <span className="menu-card-title">Triad</span>
                   <span className="menu-card-arrow" aria-hidden="true">
@@ -2438,7 +2483,12 @@ export function App() {
                   }}
                 >
                   <span className="menu-card-icon-orb" aria-hidden="true">
-                    <CyberIcon name="clicker" size={48} />
+                    <CyberIcon
+                      name="nav-clicker"
+                      size={32}
+                      color="var(--menu-card-accent)"
+                      secondaryColor="var(--menu-card-accent)"
+                    />
                   </span>
                   <span className="menu-card-title">Clicker</span>
                   <span className="menu-card-arrow" aria-hidden="true">
@@ -2459,7 +2509,12 @@ export function App() {
                   }}
                 >
                   <span className="menu-card-icon-orb" aria-hidden="true">
-                    <CyberIcon name="steal" size={48} />
+                    <CyberIcon
+                      name="nav-heist"
+                      size={32}
+                      color="var(--menu-card-accent)"
+                      secondaryColor="var(--menu-card-accent)"
+                    />
                   </span>
                   <span className="menu-card-title">Heist</span>
                   <span className="menu-card-arrow" aria-hidden="true">
@@ -2480,7 +2535,12 @@ export function App() {
                   }}
                 >
                   <span className="menu-card-icon-orb" aria-hidden="true">
-                    <CyberIcon name="quiz" size={48} />
+                    <CyberIcon
+                      name="nav-quiz"
+                      size={32}
+                      color="var(--menu-card-accent)"
+                      secondaryColor="var(--menu-card-accent)"
+                    />
                   </span>
                   <span className="menu-card-title">Quiz</span>
                   <span className="menu-card-arrow" aria-hidden="true">
