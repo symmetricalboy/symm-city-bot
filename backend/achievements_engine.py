@@ -40,7 +40,7 @@ ACHIEVEMENT_CATEGORIES: list[dict[str, str]] = [
     {"key": "triad", "label": "Symm Triad", "icon": "🃏"},
     {"key": "slots", "label": "Symm Slots", "icon": "🎰"},
     {"key": "clicker", "label": "CXP Clicker", "icon": "🔘"},
-    {"key": "build", "label": "Build", "icon": "🏙️"},
+    {"key": "build", "label": "Districts", "icon": "🏙️"},
     {"key": "steal", "label": "Steal & Traps", "icon": "🥷"},
     {"key": "trivia", "label": "Quiz Show", "icon": "🎙️"},
     {"key": "social", "label": "Gifts & Curios", "icon": "🎁"},
@@ -209,18 +209,18 @@ _RAW_ACHIEVEMENTS: list[tuple[str, str, str, str, str, str, int, int, str]] = [
     ("cmd_ping_1", "commands", "Pong!", "🏓", "bronze", "cmd_ping", 1, 100, "Test the bot's reflexes with /ping."),
 
     # =====================================================================
-    # 11. BUILD — NEON DISTRICT RTS & CITY-BUILDER (10)
+    # 11. DISTRICTS — NEON DISTRICT RTS, GOVERNANCE & CITY-BUILDER (10)
     # =====================================================================
-    ("build_buildings_8", "build", "District Founder", "🏙️", "bronze", "build_buildings", 8, 250, "Construct 8 buildings on your 6×6 Build grid."),
-    ("build_buildings_20", "build", "Skyline Architect", "🌆", "silver", "build_buildings", 20, 750, "Construct 20 buildings across your district."),
-    ("build_buildings_36", "build", "Full Megacity", "👑", "diamond", "build_buildings", 36, 5000, "Fill all 36 tiles of your Build grid!"),
-    ("build_sym_100", "build", "Bilateral Perfection", "⚖️", "silver", "build_sym_100", 1, 600, "Achieve 100% Bilateral Symmetry with at least 8 buildings."),
-    ("build_harvest_1k", "build", "City Treasurer", "💰", "bronze", "build_harvested", 1000, 300, "Harvest 1,000 total passive CXP from your City Vault."),
-    ("build_harvest_25k", "build", "Metropolis Magnate", "💎", "gold", "build_harvested", 25000, 2000, "Harvest 25,000 total passive CXP from your City Vault."),
-    ("build_raid_1", "build", "Drone Commander", "🚀", "bronze", "build_raid_wins", 1, 350, "Win your first tactical Drone Raid in Build."),
-    ("build_raid_10", "build", "Swarm Warlord", "⚔️", "gold", "build_raid_wins", 10, 1800, "Win 10 tactical Drone Raids in Build."),
+    ("build_buildings_8", "build", "District Founder", "🏙️", "bronze", "build_buildings", 8, 250, "Construct 8 structures on your 6×6 Districts grid."),
+    ("build_buildings_20", "build", "Skyline Architect", "🌆", "silver", "build_buildings", 20, 750, "Construct 20 structures across your district."),
+    ("build_buildings_36", "build", "Full Megacity", "👑", "diamond", "build_buildings", 36, 5000, "Fill all 36 tiles of your Districts grid!"),
+    ("build_sym_100", "build", "Bilateral Perfection", "⚖️", "silver", "build_sym_100", 1, 600, "Achieve 100% Axis Symmetry with at least 8 structures."),
+    ("build_harvest_1k", "build", "City Treasurer", "💰", "bronze", "build_harvested", 1000, 300, "Harvest 1,000 total passive CXP from your District Vault."),
+    ("build_harvest_25k", "build", "Metropolis Magnate", "💎", "gold", "build_harvested", 25000, 2000, "Harvest 25,000 total passive CXP from your District Vault."),
+    ("build_raid_1", "build", "Drone Commander", "🚀", "bronze", "build_raid_wins", 1, 350, "Win your first tactical Drone Raid in Districts."),
+    ("build_raid_10", "build", "Swarm Warlord", "⚔️", "gold", "build_raid_wins", 10, 1800, "Win 10 tactical Drone Raids in Districts."),
     ("build_def_3", "build", "Aegis Bastion", "🛡️", "silver", "build_defenses_won", 3, 900, "Repel 3 hostile Drone Raids against your district."),
-    ("build_style_3", "build", "Neon Urbanist", "🎨", "silver", "build_cosmetics", 3, 700, "Unlock 3 Grid Biomes or Nexus Core Skins in Build."),
+    ("build_style_3", "build", "Neon Urbanist", "🎨", "silver", "build_cosmetics", 3, 700, "Unlock 3 Grid Biomes or Nexus Core Skins in Districts."),
 ]
 
 ACHIEVEMENTS_CATALOG: list[dict[str, Any]] = [

@@ -882,6 +882,53 @@ export const buildApi = {
       body: JSON.stringify({ r, c }),
     }),
 
+  repair: (opts: { r?: number; c?: number; repairAll?: boolean }) =>
+    requestJson<{
+      ok: boolean
+      repaired_count: number
+      alloy_spent: number
+      state: BuildStatePayload
+    }>('/api/build/repair', {
+      method: 'POST',
+      body: JSON.stringify({
+        r: opts.r ?? null,
+        c: opts.c ?? null,
+        repair_all: Boolean(opts.repairAll),
+      }),
+    }),
+
+  research: (buildingKey: string) =>
+    requestJson<{
+      ok: boolean
+      building_key: string
+      building_name: string
+      state: BuildStatePayload
+    }>('/api/build/research', {
+      method: 'POST',
+      body: JSON.stringify({ building_key: buildingKey }),
+    }),
+
+  allocateProject: (projectKey: string) =>
+    requestJson<{
+      ok: boolean
+      project_key: string
+      new_level: number
+      state: BuildStatePayload
+    }>('/api/build/project', {
+      method: 'POST',
+      body: JSON.stringify({ project_key: projectKey }),
+    }),
+
+  boostTile: (r: number, c: number) =>
+    requestJson<{
+      ok: boolean
+      new_boost: number
+      state: BuildStatePayload
+    }>('/api/build/boost-tile', {
+      method: 'POST',
+      body: JSON.stringify({ r, c }),
+    }),
+
   harvest: () =>
     requestJson<{
       ok: boolean
@@ -907,7 +954,10 @@ export const buildApi = {
       state: BuildStatePayload
     }>('/api/build/shield', { method: 'POST' }),
 
-  raid: (targetUserId: number) =>
+  raid: (
+    targetUserId: number,
+    doctrine: 'siphon' | 'emp_blitz' | 'siege_breaker' = 'siphon',
+  ) =>
     requestJson<{
       ok: boolean
       defender_name: string
@@ -915,7 +965,7 @@ export const buildApi = {
       state: BuildStatePayload
     }>('/api/build/raid', {
       method: 'POST',
-      body: JSON.stringify({ target_user_id: targetUserId }),
+      body: JSON.stringify({ target_user_id: targetUserId, doctrine }),
     }),
 
   scout: (targetUserId: number) =>

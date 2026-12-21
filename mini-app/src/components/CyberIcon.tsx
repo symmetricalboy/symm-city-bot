@@ -81,6 +81,21 @@ export type CyberIconName =
   | 'slot-reels'
   | 'reel-juice'
   | 'chase-radar'
+  | 'district-build'
+  | 'district-govern'
+  | 'district-raid'
+  | 'res-alloy'
+  | 'res-data'
+  | 'res-plasma'
+  | 'res-energy'
+  | 'res-pop'
+  | 'stat-symmetry'
+  | 'stat-prosperity'
+  | 'stat-integrity'
+  | 'stat-research'
+  | 'drone-scout'
+  | 'drone-emp'
+  | 'drone-siege'
   | 'recycle'
   | 'fusion'
   | 'dice'
@@ -472,6 +487,122 @@ function renderVectorGlyph(
           <path d="M12 12l6.2-6.2" stroke={c1} strokeWidth="1.85" strokeLinecap="round" />
           <circle cx="12" cy="12" r="1.4" fill={c1} />
           <circle cx="15.8" cy="14.5" r="1.35" fill={c1} />
+        </>
+      )
+    case 'district-build':
+      return (
+        <>
+          <rect x="3" y="10" width="5" height="10.5" rx="1" stroke={grad} strokeWidth="1.8" fill="currentColor" fillOpacity="0.14" />
+          <rect x="16" y="10" width="5" height="10.5" rx="1" stroke={grad} strokeWidth="1.8" fill="currentColor" fillOpacity="0.14" />
+          <polygon points="12,3 15.2,7 15.2,20.5 8.8,20.5 8.8,7" stroke={c1} strokeWidth="1.85" fill="currentColor" fillOpacity="0.22" strokeLinejoin="round" />
+          <path d="M2 20.5h20" stroke={c1} strokeWidth="1.8" strokeLinecap="round" />
+        </>
+      )
+    case 'district-govern':
+      return (
+        <>
+          <polygon points="12,2.5 20.5,7.5 20.5,16.5 12,21.5 3.5,16.5 3.5,7.5" stroke={grad} strokeWidth="1.85" fill="currentColor" fillOpacity="0.14" strokeLinejoin="round" />
+          <circle cx="12" cy="12" r="3.2" stroke={c1} strokeWidth="1.75" />
+          <path d="M12 4.5v4.3M12 15.2v4.3M5.5 8.3l3.7 2.1M14.8 13.6l3.7 2.1M18.5 8.3l-3.7 2.1M9.2 13.6l-3.7 2.1" stroke={c1} strokeWidth="1.5" strokeLinecap="round" />
+        </>
+      )
+    case 'district-raid':
+      return (
+        <>
+          <path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" stroke={grad} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          <polygon points="12,5.5 18.5,17.5 12,14.5 5.5,17.5" stroke={c1} strokeWidth="1.85" fill="currentColor" fillOpacity="0.22" strokeLinejoin="round" />
+        </>
+      )
+    case 'res-alloy':
+      return (
+        <>
+          <polygon points="6.5,7.5 17.5,7.5 21,16.5 3,16.5" stroke={grad} strokeWidth="1.85" fill="currentColor" fillOpacity="0.18" strokeLinejoin="round" />
+          <path d="M6.5 7.5L9 12h6l2.5-4.5M9 12l-2 4.5M15 12l2 4.5" stroke={c1} strokeWidth="1.45" strokeLinejoin="round" />
+        </>
+      )
+    case 'res-data':
+      return (
+        <>
+          <polygon points="12,2.5 20,7.2 20,16.8 12,21.5 4,16.8 4,7.2" stroke={grad} strokeWidth="1.85" fill="currentColor" fillOpacity="0.15" strokeLinejoin="round" />
+          <path d="M12 2.5V12m0 0l8-4.8M12 12L4 7.2M12 12v9.5" stroke={c1} strokeWidth="1.5" strokeLinecap="round" />
+          <circle cx="12" cy="12" r="2" fill={c1} />
+        </>
+      )
+    case 'res-plasma':
+      return (
+        <>
+          <rect x="6" y="3" width="12" height="18" rx="6" stroke={grad} strokeWidth="1.85" fill="currentColor" fillOpacity="0.14" />
+          <circle cx="12" cy="12" r="3.4" stroke={c1} strokeWidth="1.7" fill="currentColor" fillOpacity="0.3" />
+          <path d="M8.5 7h7M8.5 17h7" stroke={c1} strokeWidth="1.4" strokeLinecap="round" />
+        </>
+      )
+    case 'res-energy':
+      return (
+        <>
+          <circle cx="12" cy="12" r="9.2" stroke={grad} strokeWidth="1.8" fill="currentColor" fillOpacity="0.12" />
+          <polygon points="13,5 7.5,12.5 11.8,12.5 10.8,19 16.5,11.5 12.2,11.5" stroke={c1} strokeWidth="1.65" fill="currentColor" fillOpacity="0.28" strokeLinejoin="round" />
+        </>
+      )
+    case 'res-pop':
+      return (
+        <>
+          <circle cx="9" cy="8.2" r="2.6" stroke={grad} strokeWidth="1.8" fill="currentColor" fillOpacity="0.16" />
+          <path d="M4.2 18.5a4.8 4.8 0 0 1 9.6 0" stroke={grad} strokeWidth="1.85" strokeLinecap="round" />
+          <circle cx="16.2" cy="9.2" r="2.1" stroke={c1} strokeWidth="1.6" />
+          <path d="M14.5 18.5a3.8 3.8 0 0 1 5.5-2.8" stroke={c1} strokeWidth="1.65" strokeLinecap="round" />
+        </>
+      )
+    case 'stat-symmetry':
+      return (
+        <>
+          <polygon points="12,2.5 21.5,12 12,21.5 2.5,12" stroke={grad} strokeWidth="1.85" fill="currentColor" fillOpacity="0.15" strokeLinejoin="round" />
+          <path d="M12 2.5v19M2.5 12h19" stroke={c1} strokeWidth="1.5" strokeLinecap="round" />
+          <polygon points="12,7.5 16.5,12 12,16.5 7.5,12" stroke={c1} strokeWidth="1.5" />
+        </>
+      )
+    case 'stat-prosperity':
+      return (
+        <>
+          <polygon points="12,2.2 14.6,8.6 21.5,9.4 16.2,14 17.8,20.8 12,17.2 6.2,20.8 7.8,14 2.5,9.4 9.4,8.6" stroke={grad} strokeWidth="1.8" fill="currentColor" fillOpacity="0.2" strokeLinejoin="round" />
+          <circle cx="12" cy="12.4" r="2.2" fill={c1} />
+        </>
+      )
+    case 'stat-integrity':
+      return (
+        <>
+          <path d="M12 2.8L19.5 6v5.8c0 4.8-3.2 8.2-7.5 9.7-4.3-1.5-7.5-4.9-7.5-9.7V6L12 2.8Z" stroke={grad} strokeWidth="1.85" fill="currentColor" fillOpacity="0.14" strokeLinejoin="round" />
+          <path d="M12 8.5v6M9 11.5h6" stroke={c1} strokeWidth="2" strokeLinecap="round" />
+        </>
+      )
+    case 'stat-research':
+      return (
+        <>
+          <ellipse cx="12" cy="12" rx="9.2" ry="4.2" transform="rotate(30 12 12)" stroke={grad} strokeWidth="1.7" />
+          <ellipse cx="12" cy="12" rx="9.2" ry="4.2" transform="rotate(-30 12 12)" stroke={c1} strokeWidth="1.7" />
+          <circle cx="12" cy="12" r="2.3" fill={c1} />
+        </>
+      )
+    case 'drone-scout':
+      return (
+        <>
+          <polygon points="12,3 20.5,18.5 12,15 3.5,18.5" stroke={grad} strokeWidth="1.85" fill="currentColor" fillOpacity="0.2" strokeLinejoin="round" />
+          <path d="M12 3v12" stroke={c1} strokeWidth="1.5" />
+        </>
+      )
+    case 'drone-emp':
+      return (
+        <>
+          <circle cx="12" cy="12" r="4.2" stroke={grad} strokeWidth="1.85" fill="currentColor" fillOpacity="0.22" />
+          <path d="M4.8 7.5a8.8 8.8 0 0 1 14.4 0M4.8 16.5a8.8 8.8 0 0 0 14.4 0" stroke={c1} strokeWidth="1.75" strokeLinecap="round" />
+          <circle cx="12" cy="12" r="1.5" fill={c1} />
+        </>
+      )
+    case 'drone-siege':
+      return (
+        <>
+          <polygon points="8,3.5 16,3.5 20.5,9 18.5,19.5 5.5,19.5 3.5,9" stroke={grad} strokeWidth="1.9" fill="currentColor" fillOpacity="0.2" strokeLinejoin="round" />
+          <rect x="8.5" y="9" width="7" height="4.5" rx="1" stroke={c1} strokeWidth="1.6" />
+          <path d="M8 19.5v2M16 19.5v2" stroke={c1} strokeWidth="2" strokeLinecap="round" />
         </>
       )
     case 'recycle':

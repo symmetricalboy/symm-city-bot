@@ -34,7 +34,7 @@ export const CATEGORY_META: Record<
   trivia: { label: 'Quiz Show', short: 'Quiz Show', iconName: 'quiz', color: '#34d399' },
   triad: { label: 'Symm Triad', short: 'Triad', iconName: 'triad', color: '#22d3ee' },
   clicker: { label: 'Clicker', short: 'Clicker', iconName: 'clicker', color: '#fb7185' },
-  build: { label: 'Build', short: 'Build', iconName: 'build', color: '#10b981' },
+  build: { label: 'Districts', short: 'Districts', iconName: 'district-build', color: '#10b981' },
   curio: { label: 'Store', short: 'Store', iconName: 'shop', color: '#e879f9' },
   achievement: { label: 'Achievement Bonuses', short: 'Achiev.', iconName: 'achievements', color: '#fde047' },
   give: { label: 'Member Gifts', short: 'Gifts', iconName: 'gift', color: '#f472b6' },

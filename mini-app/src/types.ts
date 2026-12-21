@@ -1803,19 +1803,63 @@ export interface AppBackgroundDef {
 export interface BuildBuildingDef {
   key: string
   name: string
-  category: 'power' | 'industry' | 'civic' | 'rts'
+  category: 'power' | 'industry' | 'civic' | 'science' | 'rts'
+  starter: boolean
+  research_tier: number
+  research_data_cost: number
+  research_alloy_cost: number
+  requires_research: string | null
   base_cxp_cost: number
   base_alloy_cost: number
   energy_delta: number
   alloy_per_hr: number
+  data_per_hr: number
+  plasma_per_hr: number
   cxp_per_hr: number
   pop_delta: number
   defense: number
   drone_cap: number
   symmetry_boost: number
+  repair_discount?: number
+  damage_shield?: number
   synergy_with: string[]
   accent: string
   tagline: string
+}
+
+export interface BuildGovernProjectDef {
+  key: string
+  name: string
+  max_level: number
+  base_alloy_cost: number
+  base_data_cost: number
+  base_plasma_cost: number
+  accent: string
+  effect_label: string
+  tagline: string
+  current_level: number
+  next_alloy_cost: number
+  next_data_cost: number
+  next_plasma_cost: number
+}
+
+export interface BuildRaidDoctrineDef {
+  key: 'siphon' | 'emp_blitz' | 'siege_breaker'
+  name: string
+  plasma_per_drone: number
+  base_plasma: number
+  data_cost: number
+  atk_mult: number
+  emp_mult: number
+  cxp_loot_mult: number
+  alloy_loot_mult: number
+  data_loot_mult: number
+  casualty_mult: number
+  structure_damage_mult: number
+  accent: string
+  tagline: string
+  launch_plasma_cost: number
+  launch_data_cost: number
 }
 
 export interface BuildDroneUnitDef {
@@ -1823,8 +1867,10 @@ export interface BuildDroneUnitDef {
   name: string
   cxp_cost: number
   alloy_cost: number
+  plasma_cost: number
   attack: number
   emp_power: number
+  siege_damage?: number
   loot_bonus: number
   accent: string
   tagline: string
@@ -1869,22 +1915,36 @@ export interface BuildTile {
   c: number
   type: string
   level: number
+  hp: number
+  boost: number
   is_symmetric: boolean
+  is_quad_symmetric: boolean
+  sym_axes: number
   synergy_hits: number
   cxp_per_hr: number
   alloy_per_hr: number
+  data_per_hr: number
+  plasma_per_hr: number
   defense: number
+  repair_cost_alloy: number
+  next_boost_data_cost: number
+  next_boost_plasma_cost: number
 }
 
 export interface BuildCityState {
   user_id: number
   city_name: string
   alloy: number
+  data_pts: number
+  plasma: number
   vault_cxp: number
   equipped_biome: string
   unlocked_biomes: string[]
   equipped_core: string
   unlocked_cores: string[]
+  unlocked_blueprints: string[]
+  projects: Record<string, number>
+  surge_seconds_remaining: number
   shield_seconds_remaining: number
   raid_cooldown_seconds: number
   raid_wins: number
@@ -1896,7 +1956,9 @@ export interface BuildCityState {
   tiles: BuildTile[]
   symmetry_pairs: number[][][]
   symmetry_pct: number
+  quad_symmetry_pct: number
   symmetry_bonus_pct: number
+  quad_symmetry_bonus_pct: number
   energy_prod: number
   energy_used: number
   energy_net: number
@@ -1904,8 +1966,12 @@ export interface BuildCityState {
   population: number
   cxp_per_hr: number
   alloy_per_hr: number
+  data_per_hr: number
+  plasma_per_hr: number
   vault_cap_cxp: number
   alloy_cap: number
+  data_cap: number
+  plasma_cap: number
   defense_power: number
   attack_power: number
   emp_power: number
@@ -1915,6 +1981,10 @@ export interface BuildCityState {
   prosperity_score: number
   district_level: number
   building_count: number
+  damaged_count: number
+  total_repair_alloy: number
+  repair_discount_pct: number
+  damage_shield_pct: number
   vault_shield_pct: number
 }
 
@@ -1927,8 +1997,11 @@ export interface BuildRaidTarget {
   prosperity_score: number
   defense_power: number
   symmetry_pct: number
+  quad_symmetry_pct?: number
+  damaged_count?: number
   est_vault_cxp: number
   est_alloy: number
+  est_data?: number
   equipped_biome: string
   shield_seconds_remaining: number
 }
@@ -1939,15 +2012,29 @@ export interface BuildRaidWave {
   detail: string
 }
 
+export interface BuildDamagedStructure {
+  r: number
+  c: number
+  type: string
+  name: string
+  hp_before: number
+  hp_after: number
+  hp_lost: number
+}
+
 export interface BuildRaidResult {
+  doctrine_key?: string
+  doctrine_name?: string
   attacker_won: boolean
   attacker_power: number
   defender_power: number
   cxp_looted: number
   victory_bonus_cxp: number
   alloy_looted: number
+  data_looted?: number
   salvage_alloy: number
   drones_lost: Record<'scout' | 'emp' | 'siege', number>
+  damaged_structures?: BuildDamagedStructure[]
   waves: BuildRaidWave[]
 }
 
@@ -1987,8 +2074,11 @@ export interface BuildStatePayload {
     grid_rows: number
     grid_cols: number
     max_building_level: number
+    max_tile_boost_level: number
     categories: Array<{ key: string; label: string; accent: string }>
     buildings: BuildBuildingDef[]
+    govern_projects: BuildGovernProjectDef[]
+    raid_doctrines: BuildRaidDoctrineDef[]
     drones: BuildDroneUnitDef[]
     tech_upgrades: BuildTechUpgradeDef[]
     biomes: BuildBiomeDef[]

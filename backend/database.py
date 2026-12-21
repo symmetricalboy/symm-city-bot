@@ -662,6 +662,12 @@ class Database:
                 CREATE INDEX IF NOT EXISTS idx_build_cities_prosperity
                     ON build_cities (prosperity_score DESC, total_cxp_harvested DESC);
 
+                ALTER TABLE build_cities ADD COLUMN IF NOT EXISTS data_pts DOUBLE PRECISION NOT NULL DEFAULT 120;
+                ALTER TABLE build_cities ADD COLUMN IF NOT EXISTS plasma DOUBLE PRECISION NOT NULL DEFAULT 90;
+                ALTER TABLE build_cities ADD COLUMN IF NOT EXISTS researched_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+                ALTER TABLE build_cities ADD COLUMN IF NOT EXISTS projects_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+                ALTER TABLE build_cities ADD COLUMN IF NOT EXISTS surge_until TIMESTAMPTZ;
+
                 CREATE TABLE IF NOT EXISTS build_raids (
                     id BIGSERIAL PRIMARY KEY,
                     attacker_id BIGINT NOT NULL,

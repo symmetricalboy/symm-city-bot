@@ -910,22 +910,22 @@ def _describe_cxp_activity_row(
         return "CXP Clicker taps"
     if cat == "build":
         if sub == "harvest":
-            return "Build city vault harvest"
+            return "Districts vault harvest"
         if sub == "raid_win":
-            return f"Build drone raid vs. {cp}" if counterparty_name else "Build drone raid victory"
+            return f"Districts raid vs. {cp}" if counterparty_name else "Districts raid victory"
         if sub == "construct":
-            return "Build construction"
+            return "Districts construction"
         if sub == "upgrade":
-            return "Build structure upgrade"
-        if sub == "train":
-            return "Build drone fleet training"
+            return "Districts structure upgrade"
+        if sub in ("train", "train_drone"):
+            return "Districts drone fleet training"
         if sub == "shield":
-            return "Build Peace Shield"
-        if sub == "tech":
-            return "Build tech upgrade"
+            return "Districts Peace Shield"
+        if sub in ("tech", "tech_upgrade"):
+            return "Districts tech upgrade"
         if sub == "cosmetic":
-            return "Build biome / core style"
-        return "Build city activity"
+            return "Districts biome / core style"
+        return "Districts activity"
     if cat == "steal":
         if sub == "stole":
             return f"Heist from {cp}"

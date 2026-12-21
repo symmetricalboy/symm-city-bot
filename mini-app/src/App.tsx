@@ -232,7 +232,15 @@ function getInitialAppView(): AppView {
     return 'slots'
   }
   if (sp === 'clicker' || sp === 'click' || sp === 'button') return 'clicker'
-  if (sp === 'build' || sp === 'city' || sp === 'rts') return 'build'
+  if (
+    sp === 'districts' ||
+    sp === 'district' ||
+    sp === 'build' ||
+    sp === 'city' ||
+    sp === 'rts'
+  ) {
+    return 'build'
+  }
   if (
     sp === 'quiz' ||
     sp === 'quizshow' ||
@@ -362,7 +370,7 @@ export function App() {
     'packs',
   )
   const [quizTab, setQuizTab] = useState<QuizTab>('stage')
-  const [buildTab, setBuildTab] = useState<BuildSubTab>('city')
+  const [buildTab, setBuildTab] = useState<BuildSubTab>('hub')
   const [slotsTab, setSlotsTab] = useState<SlotsSubTab>('hub')
   const [clickerTab, setClickerTab] = useState<ClickerSubTab>('play')
   const [stealTab, setStealTab] = useState<StealSubTab>('heist')
@@ -488,6 +496,8 @@ export function App() {
       runDirectionalTransition(direction, motionPaused, () => {
         if (nextView === 'slots') {
           setSlotsTab('hub')
+        } else if (nextView === 'build') {
+          setBuildTab('hub')
         }
         setAppView(nextView)
       })
@@ -526,6 +536,13 @@ export function App() {
       window.scrollTo({ top: 0, behavior: 'auto' })
       return
     }
+    if (cur === 'build' && buildTab !== 'hub') {
+      runDirectionalTransition('backward', motionPaused, () => {
+        setBuildTab('hub')
+      })
+      window.scrollTo({ top: 0, behavior: 'auto' })
+      return
+    }
     if (cur === 'profile' && profileTargetUserId > 0) {
       runDirectionalTransition('backward', motionPaused, () => {
         setProfileTargetUserId(0)
@@ -553,7 +570,7 @@ export function App() {
       // Ignore
     }
     window.scrollTo({ top: 0, behavior: 'auto' })
-  }, [motionPaused, profileTargetUserId, slotsTab])
+  }, [buildTab, motionPaused, profileTargetUserId, slotsTab])
 
   // Open Mandatory 5-Card Match Setup Modal — ALWAYS starting with 0 cards preselected!
   const openMatchSetupModal = useCallback((cfg: MatchSetupConfig) => {
@@ -1495,7 +1512,7 @@ export function App() {
       icon: 'profile',
     },
     triad: { title: 'Triad', icon: 'triad' },
-    build: { title: 'Build', icon: 'build' },
+    build: { title: 'Districts', icon: 'district-build' },
     quiz: { title: 'Quiz', icon: 'quiz' },
     slots: { title: 'Slots', icon: 'slots' },
     clicker: { title: 'Clicker', icon: 'clicker' },
@@ -1759,50 +1776,7 @@ export function App() {
                           onSelect: () => setStealTab('ranks'),
                         },
                       ]
-                    : appView === 'build'
-                      ? [
-                          {
-                            key: 'city',
-                            id: 'build-tab-city',
-                            icon: 'build',
-                            label: 'City',
-                            active: buildTab === 'city',
-                            onSelect: () => setBuildTab('city'),
-                          },
-                          {
-                            key: 'raids',
-                            id: 'build-tab-raids',
-                            icon: 'crossed-swords',
-                            label: 'Raids',
-                            active: buildTab === 'raids',
-                            onSelect: () => setBuildTab('raids'),
-                          },
-                          {
-                            key: 'upgrades',
-                            id: 'build-tab-upgrades',
-                            icon: 'bolt',
-                            label: 'Upgrades',
-                            active: buildTab === 'upgrades',
-                            onSelect: () => setBuildTab('upgrades'),
-                          },
-                          {
-                            key: 'style',
-                            id: 'build-tab-style',
-                            icon: 'palette',
-                            label: 'Style',
-                            active: buildTab === 'style',
-                            onSelect: () => setBuildTab('style'),
-                          },
-                          {
-                            key: 'ranks',
-                            id: 'build-tab-ranks',
-                            icon: 'trophy',
-                            label: 'Ranks',
-                            active: buildTab === 'ranks',
-                            onSelect: () => setBuildTab('ranks'),
-                          },
-                        ]
-                      : []
+                    : []
     : []
 
   const hasSubAppTabBar = subAppTabItems.length > 0
@@ -1812,7 +1786,8 @@ export function App() {
       ? 'wide'
       : appView === 'home' ||
           appView === 'games' ||
-          (appView === 'slots' && slotsTab === 'hub')
+          (appView === 'slots' && slotsTab === 'hub') ||
+          (appView === 'build' && buildTab === 'hub')
         ? 'compact'
         : 'medium'
 
@@ -2010,14 +1985,23 @@ export function App() {
           <header className="hud-header">
             <div className="hud-header-inner">
               <div className="hud-identity">
-                {appView === 'slots' && slotsTab !== 'hub' ? (
+                {(appView === 'slots' && slotsTab !== 'hub') ||
+                (appView === 'build' && buildTab !== 'hub') ? (
                   <button
                     type="button"
                     className="hud-hamburger-btn"
-                    aria-label="Back to Slots menu"
+                    aria-label={
+                      appView === 'slots'
+                        ? 'Back to Slots menu'
+                        : 'Back to Districts menu'
+                    }
                     onClick={() => {
                       triggerHaptic('select')
-                      setSlotsTab('hub')
+                      if (appView === 'slots') {
+                        setSlotsTab('hub')
+                      } else {
+                        setBuildTab('hub')
+                      }
                     }}
                   >
                     <CyberIcon name="back" size={24} />
@@ -2039,7 +2023,11 @@ export function App() {
                   </button>
                 )}
                 <span className="hud-title-btn">
-                  {appView === 'slots' ? 'Slots' : 'symm.city'}
+                  {appView === 'slots'
+                    ? 'Slots'
+                    : appView === 'build'
+                      ? 'Districts'
+                      : 'symm.city'}
                 </span>
               </div>
 
@@ -2211,7 +2199,8 @@ export function App() {
             } ${
               appView === 'home' ||
               appView === 'games' ||
-              (appView === 'slots' && slotsTab === 'hub')
+              (appView === 'slots' && slotsTab === 'hub') ||
+              (appView === 'build' && buildTab === 'hub')
                 ? 'main-scroll-centered-hub'
                 : ''
             }`}
@@ -2444,7 +2433,7 @@ export function App() {
                   }
                   onClick={() => {
                     triggerHaptic('medium')
-                    setBuildTab('city')
+                    setBuildTab('hub')
                     navigateTo('build')
                   }}
                 >
@@ -2456,7 +2445,7 @@ export function App() {
                       secondaryColor="var(--menu-card-accent)"
                     />
                   </span>
-                  <span className="menu-card-title">Build</span>
+                  <span className="menu-card-title">Districts</span>
                   <span className="menu-card-arrow" aria-hidden="true">
                     →
                   </span>
@@ -2568,12 +2557,13 @@ export function App() {
               </div>
             )}
 
-            {/* ================= SUB-APP: BUILD (RTS / CITY-BUILDER) ================= */}
+            {/* ================= SUB-APP: DISTRICTS (RTS / GOVERNANCE / CITY-BUILDER) ================= */}
             {appView === 'build' && (
               <BuildGameView
                 activePage={buildTab}
                 myUserId={myUserId}
                 onLiveCxpChange={handleLiveCxpChange}
+                onNavigateSubTab={setBuildTab}
                 onOpenProfile={(uid) => openUserProfile(uid, 'dossier')}
                 onShowToast={showToast}
               />
