@@ -3156,7 +3156,7 @@ export function SlotsGameView({
         )}
       </div>
 
-      {/* ================= PAGE 5: HOW TO PLAY & PAYTABLE ================= */}
+      {/* ================= PAGE 5: HOW TO PLAY ================= */}
       <div
         role="tabpanel"
         aria-labelledby="slots-tab-howto"
@@ -3167,162 +3167,186 @@ export function SlotsGameView({
           <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
             <div className="bento-card-header">
               <div className="row-between">
-                <div>
-                  <span className="pill-badge">Guide &amp; Paytable</span>
-                  <h2 className="section-heading icon-inline-row">
-                    <CyberIcon name="info" size={20} />
-                    <span>How to Play Symm Slots</span>
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  className="btn-primary btn-compact"
-                  onClick={() => {
-                    triggerHaptic('select')
-                    onNavigateSubTab('play')
-                  }}
-                >
-                  Play Now
-                </button>
+                <h2 className="section-heading icon-inline-row">
+                  <CyberIcon name="info" size={20} />
+                  <span>How to Play</span>
+                </h2>
               </div>
             </div>
 
             <div className="bento-scroll-body">
               <div className="slots-howto-stack">
                 <article className="slots-howto-card">
-                  <h3>1. Spins, Multi-Spin &amp; 5 Paylines</h3>
+                  <h3>Basic Rules</h3>
                   <p>
-                    Every spin costs{' '}
+                    A slot machine displays a 3×3 grid made up of three vertical
+                    columns (called reels) filled with symbols. When you press{' '}
+                    <strong>SPIN</strong>, you wager{' '}
                     <strong>{lockedBetPerSpin.toLocaleString()} CXP</strong> and
-                    1 Spin from your recharging Spin Bank across{' '}
-                    <strong>5 paylines</strong> (Top, Center, Bottom, and both
-                    Diagonals). Tap <strong>Multi</strong> to scale 1×–10× per
-                    pull, or hold <strong>SPIN</strong> for Auto-Spin.
+                    spend <strong>1 Spin</strong> from your Spin Bank. The three
+                    reels rotate and stop on random symbols. If matching symbols
+                    line up along a valid payline, or if enough special symbols
+                    appear, you win CXP or enter a bonus round. If no winning
+                    pattern lands, the wagered CXP is lost.
                   </p>
                 </article>
 
                 <article className="slots-howto-card">
-                  <h3>2. Three Volatility Cabinets</h3>
+                  <h3>Paylines</h3>
                   <p>
-                    Switch anytime between <strong>Steady</strong> (frequent
-                    hits), <strong>Arcade</strong> (balanced), and{' '}
-                    <strong>Degen</strong> (massive jackpot ceiling). All three
-                    target the same max-upgrade ~102% EV!
+                    There are 5 paylines across the 3×3 grid: the top row, the
+                    middle row, the bottom row, the top-left to bottom-right
+                    diagonal, and the bottom-left to top-right diagonal.
+                    Matching 3 identical symbols along any payline awards a
+                    payout. Depending on the selected cabinet, some higher-value
+                    symbols also pay a smaller amount when 2 matching symbols
+                    land on the left and center reels of a payline.
                   </p>
                 </article>
 
                 <article className="slots-howto-card">
-                  <h3>3. Fever Overdrive, Vault Raids &amp; Surge Bar</h3>
+                  <h3>Spin Bank &amp; Daily Free Spins</h3>
                   <p>
-                    Land <strong>3+ Energy Bolts</strong> anywhere to trigger
-                    8–12 Free Fever Spins with escalating multipliers. Land{' '}
-                    <strong>3 Piggy Vaults</strong> on a payline to smash 3 of 4
-                    safes — cracking the Mega Safe ignites a city-wide 15-minute{' '}
-                    <strong>Hot Hour</strong>! Dry spins charge your{' '}
-                    <strong>Pity Surge Bar</strong> to guarantee a bonus feature
-                    at 100%.
+                    Paid spins require both CXP and available Spins in your Spin
+                    Bank. Spins regenerate automatically on a timer up to your
+                    current bank capacity. Once per UTC day, you can also claim
+                    a free batch of spins directly from the machine.
                   </p>
                 </article>
 
                 <article className="slots-howto-card">
-                  <h3>4. Double or Dust?, Community Pot &amp; Reel Drops</h3>
+                  <h3>Multi-Spin</h3>
                   <p>
-                    After a win, risk it on a 50/50{' '}
-                    <strong>Prism Flip</strong> up to 3 times (8×). Every spin
-                    feeds the live <strong>Community Progressive Pot</strong>{' '}
-                    won by Triple-7s, and paid spins can drop ultra-rare
-                    exclusive <strong>Cabinet Skins</strong>, Curios, and
-                    Prismatic Triad Foils!
+                    The <strong>Multi</strong> control scales a single pull to
+                    1×, 2×, 3×, 5×, or 10×. Both the CXP wager and the number of
+                    Spins spent multiply by the selected value, and all line
+                    wins and bonus payouts from that pull scale by the same
+                    factor.
                   </p>
                 </article>
 
                 <article className="slots-howto-card">
-                  <div className="row-between">
-                    <h3>Symbol Paytable</h3>
-                    <div
-                      className="slots-pt-profile-tabs"
-                      role="tablist"
-                      aria-label="Paytable volatility profile"
-                    >
-                      {(['steady', 'arcade', 'degen'] as const).map((pk) => {
-                        const pd = catalog.profiles[pk]
-                        return (
-                          <button
-                            key={pk}
-                            type="button"
-                            role="tab"
-                            aria-selected={paytableProfile === pk}
-                            className={`slots-pt-profile-btn ${
-                              paytableProfile === pk ? 'is-active' : ''
-                            }`}
-                            onClick={() => setPaytableProfile(pk)}
-                          >
-                            {pd?.name ?? pk}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                  <div
-                    className="paytable-symbol-list"
-                    style={{ marginTop: 10 }}
-                  >
-                    {[...paytableProfileDef.symbols].reverse().map((sym) => {
-                      const threeCxp = Math.max(
-                        1,
-                        Math.round(currentStakeValue * sym.three_mult),
-                      )
-                      const pairCxp =
-                        sym.pair_mult > 0
-                          ? Math.max(
-                              1,
-                              Math.round(currentStakeValue * sym.pair_mult),
-                            )
-                          : 0
-                      return (
-                        <div key={sym.key} className="paytable-row">
-                          <div className="paytable-icon-cell">
-                            <SlotSymbolIcon
-                              symbol={sym.key}
-                              theme={activeReelTheme}
-                            />
-                          </div>
-                          <div className="paytable-info-cell">
-                            <strong>{sym.name}</strong>
-                            <span className="tiny-hint">{sym.desc}</span>
-                          </div>
-                          <div className="paytable-mult-cell">
-                            <div className="pt-three">
-                              3×: <strong>+{threeCxp.toLocaleString()}</strong>{' '}
-                              ({sym.three_mult}×)
-                              {sym.special === 'scatter_fever' && (
-                                <span className="pt-special-tag">
-                                  {' '}
-                                  + FEVER
-                                </span>
-                              )}
-                              {sym.special === 'vault_raid' && (
-                                <span className="pt-special-tag"> + RAID</span>
-                              )}
-                              {sym.special === 'wild' && (
-                                <span className="pt-special-tag"> WILD</span>
-                              )}
-                            </div>
-                            {pairCxp > 0 ? (
-                              <div className="pt-pair">
-                                2×: +{pairCxp.toLocaleString()} CXP (
-                                {sym.pair_mult}×)
-                              </div>
-                            ) : (
-                              <div className="pt-pair">
-                                3-of-a-kind / Bonus
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
+                  <h3>Auto-Spin &amp; Turbo Mode</h3>
+                  <p>
+                    Holding down the <strong>SPIN</strong> button toggles
+                    Auto-Spin, which spins continuously until you turn it off,
+                    run out of Spins or CXP, or trigger a manual bonus round.{' '}
+                    <strong>Turbo</strong> shortens the reel spin animation so
+                    outcomes resolve faster.
+                  </p>
+                </article>
+
+                <article className="slots-howto-card">
+                  <h3>Volatility Cabinets</h3>
+                  <p>
+                    You can switch between three payout profiles before
+                    spinning: <strong>Steady</strong> (frequent, smaller
+                    payouts), <strong>Arcade</strong> (moderate frequency and
+                    payout sizes), and <strong>Pure Symmetry</strong> (longer
+                    streaks without wins, paired with much larger top payouts).
+                    All three profiles share the same long-term expected return
+                    at equal upgrade levels.
+                  </p>
+                </article>
+
+                <article className="slots-howto-card">
+                  <h3>Prism Wild &amp; Stacked Wild Reel</h3>
+                  <p>
+                    The <strong>Prism Wild</strong> symbol acts as a substitute
+                    for standard symbols (Neon Cherries, Symm Bullion, Symmetry
+                    Clover, Golden Chime, and Triple-7) to complete 3-of-a-kind
+                    paylines. It does not substitute for Fever Capsules or Piggy
+                    Vaults. Occasionally, an entire vertical reel will fill with
+                    Prism Wilds at once (a Stacked Wild Reel).
+                  </p>
+                </article>
+
+                <article className="slots-howto-card">
+                  <h3>Fever Capsules &amp; Fever Overdrive</h3>
+                  <p>
+                    <strong>Fever Capsules</strong> are scatter symbols, meaning
+                    they do not need to fall on a payline. Landing 3 or more
+                    Fever Capsules anywhere on the 3×3 grid starts a{' '}
+                    <strong>Fever Overdrive</strong> round of 8 to 12 free
+                    spins. Fever spins do not cost CXP or Spins, and consecutive
+                    winning spins step a win multiplier through 2×, 3×, 5×, and
+                    10×.
+                  </p>
+                </article>
+
+                <article className="slots-howto-card">
+                  <h3>Piggy Vault Raid</h3>
+                  <p>
+                    Landing 3 <strong>Piggy Vault</strong> symbols on a payline
+                    triggers a Vault Raid mini-game with 4 sealed safes. You
+                    choose 3 of the 4 safes to open and receive the CXP inside
+                    each. Safes are divided into Standard, Gold, and Mega tiers.
+                  </p>
+                </article>
+
+                <article className="slots-howto-card">
+                  <h3>Hot Hour</h3>
+                  <p>
+                    Whenever any player opens a Mega Safe during a Piggy Vault
+                    Raid, a 15-minute <strong>Hot Hour</strong> begins for all
+                    players. While Hot Hour is active, slot payouts receive a
+                    2.5% boost and paid spins have a 6% chance to grant 1 bonus
+                    Spin.
+                  </p>
+                </article>
+
+                <article className="slots-howto-card">
+                  <h3>Pity Surge Bar</h3>
+                  <p>
+                    Spins that produce no win (or a very small win) add charge
+                    to the <strong>Pity Surge Bar</strong> from 0% to 100%. When
+                    the bar reaches 100%, your next spin is guaranteed to
+                    trigger a bonus feature (a Piggy Vault Raid, Fever Overdrive
+                    round, or Stacked Wild Reel) plus a bonus CXP chest payout,
+                    and the bar resets to 0%.
+                  </p>
+                </article>
+
+                <article className="slots-howto-card">
+                  <h3>Double or Dust? (Prism Flip)</h3>
+                  <p>
+                    After a qualifying win, you have 18 seconds to optionally
+                    risk that win on a 50/50 flip between Gold and Cyan.
+                    Guessing correctly doubles the payout, and you may collect
+                    or flip again up to 3 times total (up to 8×). Guessing
+                    incorrectly forfeits the risked win.
+                  </p>
+                </article>
+
+                <article className="slots-howto-card">
+                  <h3>Community Progressive Pot</h3>
+                  <p>
+                    1.5% of every CXP wager made by all players is added to a
+                    shared prize pool that starts at 5,000 CXP. Landing a
+                    3-of-a-kind <strong>Triple-7 Jackpot</strong> payline has a
+                    chance to award the entire accumulated pot, after which it
+                    resets to 5,000 CXP.
+                  </p>
+                </article>
+
+                <article className="slots-howto-card">
+                  <h3>Reel Drops</h3>
+                  <p>
+                    Paid spins have a small random chance to award non-CXP
+                    items alongside normal results, including exclusive Cabinet
+                    Skins that cannot be bought in Customize, rare Curio
+                    variants, and Prismatic Symm Triad cards.
+                  </p>
+                </article>
+
+                <article className="slots-howto-card">
+                  <h3>Upgrades</h3>
+                  <p>
+                    The <strong>Upgrades</strong> menu lets you spend CXP on 5
+                    permanent tracks that increase Spin regeneration rate, Spin
+                    Bank capacity, base payout scaling, bonus and drop odds, and
+                    Vault Raid / Surge Chest rewards.
+                  </p>
                 </article>
               </div>
             </div>
