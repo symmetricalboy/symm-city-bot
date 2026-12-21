@@ -30,6 +30,7 @@ import {
   type CxpLeaderboardTab,
 } from './components/CxpLeaderboardView'
 import { CyberBackgroundCanvas } from './components/CyberBackgroundCanvas'
+import { CyberDialog } from './components/CyberDialog'
 import {
   CyberIcon,
   CyberTokenIcon,
@@ -429,12 +430,15 @@ export function App() {
   const [cxpDirectory, setCxpDirectory] = useState<CxpDirectoryMember[]>([])
   const [contestActive, setContestActive] = useState(false)
 
-  // Symm Triad Binder & Story filters
+  // Symm Triad Binder, Story & Modal Disclosures
   const [binderView, setBinderView] = useState<'owned' | 'all'>('owned')
   const [seriesFilter, setSeriesFilter] = useState<'ALL' | 1 | 2>('ALL')
   const [rarityFilter, setRarityFilter] = useState<number | 'ALL'>('ALL')
   const [themeFilter, setThemeFilter] = useState<CardTheme | 'ALL'>('ALL')
   const [selectedChapterNum, setSelectedChapterNum] = useState<number>(1)
+  const [triadRulesOpen, setTriadRulesOpen] = useState(false)
+  const [triadLoreOpen, setTriadLoreOpen] = useState(false)
+  const [triadFiltersOpen, setTriadFiltersOpen] = useState(false)
 
   // Mandatory Per-Match 5-Card Selection + Rule Modifier Setup Modal (<dialog>)
   const [matchSetup, setMatchSetup] = useState<MatchSetupConfig | null>(null)
@@ -1818,13 +1822,9 @@ export function App() {
   const desktopViewWidth: 'compact' | 'medium' | 'wide' =
     appView === 'memories' || appView === 'shop'
       ? 'wide'
-      : appView === 'quiz' ||
-          appView === 'profile' ||
-          appView === 'stats' ||
-          appView === 'triad' ||
-          appView === 'build'
-        ? 'medium'
-        : 'compact'
+      : appView === 'home' || appView === 'games'
+        ? 'compact'
+        : 'medium'
 
   return (
     <div
@@ -2595,51 +2595,64 @@ export function App() {
             {/* ================= SUB-APP: SYMM TRIAD ================= */}
             {isInTriad && (
               <>
-                {/* TRIAD TAB 1: PLAY (MULTIPLAYER DUEL vs. BOT PRACTICE) */}
+                {/* TRIAD TAB 1: PLAY (SYMMETRICAL PVP / BOT BENTO + RULES MODAL) */}
                 <div
                   role="tabpanel"
                   aria-labelledby="triad-tab-arena"
+                  className="bento-tabpanel"
                   hidden={triadTab !== 'arena'}
                 >
-                  <div className="tab-panel-inner">
-                    <div
-                      className="segmented-two-switch"
-                      role="group"
-                      aria-label="Duel mode"
-                    >
+                  <div className="bento-stage bento-fit">
+                    <div className="row-between" style={{ flex: 'none' }}>
+                      <div
+                        className="segmented-two-switch"
+                        role="group"
+                        aria-label="Duel mode"
+                        style={{ flex: '1 1 18rem' }}
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={triadPlayMode === 'pvp'}
+                          className={`mini-filter-btn btn-with-icon ${
+                            triadPlayMode === 'pvp' ? 'active' : ''
+                          }`}
+                          onClick={() => {
+                            triggerHaptic('select')
+                            setTriadPlayMode('pvp')
+                          }}
+                        >
+                          <CyberIcon name="crossed-swords" size={14} />
+                          <span>Multiplayer Duel</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={triadPlayMode === 'practice'}
+                          className={`mini-filter-btn btn-with-icon ${
+                            triadPlayMode === 'practice' ? 'active' : ''
+                          }`}
+                          onClick={() => {
+                            triggerHaptic('select')
+                            setTriadPlayMode('practice')
+                          }}
+                        >
+                          <CyberIcon name="bot" size={14} />
+                          <span>Practice vs. Bot</span>
+                        </button>
+                      </div>
+
                       <button
                         type="button"
-                        aria-pressed={triadPlayMode === 'pvp'}
-                        className={`mini-filter-btn btn-with-icon ${
-                          triadPlayMode === 'pvp' ? 'active' : ''
-                        }`}
-                        onClick={() => {
-                          triggerHaptic('select')
-                          setTriadPlayMode('pvp')
-                        }}
+                        className="bento-modal-trigger"
+                        onClick={() => setTriadRulesOpen(true)}
                       >
-                        <CyberIcon name="crossed-swords" size={14} />
-                        <span>Multiplayer Duel</span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={triadPlayMode === 'practice'}
-                        className={`mini-filter-btn btn-with-icon ${
-                          triadPlayMode === 'practice' ? 'active' : ''
-                        }`}
-                        onClick={() => {
-                          triggerHaptic('select')
-                          setTriadPlayMode('practice')
-                        }}
-                      >
-                        <CyberIcon name="bot" size={14} />
-                        <span>Practice vs. Bot</span>
+                        <CyberIcon name="book" size={14} />
+                        <span>Rules &amp; 12 Modifiers</span>
                       </button>
                     </div>
 
                     {triadPlayMode === 'pvp' ? (
-                      <div className="triad-arena-desktop-grid">
-                        <section className="panel-card hero-duel-card">
+                      <div className="triad-play-bento-grid">
+                        <section className="panel-card cyber-bracket-card hero-duel-card bento-card">
                           <div className="hero-top-row">
                             <div>
                               <span className="pill-badge">
@@ -2664,7 +2677,7 @@ export function App() {
                             <strong>+2,650 to +5,400 CXP</strong>.
                           </p>
 
-                          <div className="cta-stack">
+                          <div className="cta-stack" style={{ marginBlockStart: 'auto' }}>
                             <button
                               type="button"
                               className="btn-primary btn-wide btn-with-icon"
@@ -2698,31 +2711,33 @@ export function App() {
                           </div>
                         </section>
 
-                        <section className="panel-card">
-                          <div className="row-between">
-                            <h3 className="sub-heading icon-inline-row">
-                              <CyberIcon name="crossed-swords" size={17} />
-                              <span>
-                                Open Invites ({boot.open_matches.length})
-                              </span>
-                            </h3>
-                            <button
-                              type="button"
-                              className="btn-text btn-with-icon"
-                              onClick={() => void refreshBootstrap()}
-                            >
-                              <CyberIcon name="refresh" size={14} />
-                              <span>Refresh</span>
-                            </button>
+                        <section className="panel-card cyber-bracket-card bento-card">
+                          <div className="bento-card-header">
+                            <div className="row-between">
+                              <h3 className="sub-heading icon-inline-row">
+                                <CyberIcon name="crossed-swords" size={17} />
+                                <span>
+                                  Open Invites ({boot.open_matches.length})
+                                </span>
+                              </h3>
+                              <button
+                                type="button"
+                                className="btn-text btn-with-icon"
+                                onClick={() => void refreshBootstrap()}
+                              >
+                                <CyberIcon name="refresh" size={14} />
+                                <span>Refresh</span>
+                              </button>
+                            </div>
                           </div>
 
                           {boot.open_matches.length === 0 ? (
-                            <p className="empty-hint">
-                              No open invites waiting right now. Start one above
-                              to challenge the chat!
+                            <p className="empty-hint" style={{ marginBlock: 'auto' }}>
+                              No open invites waiting right now. Start one on the
+                              left to challenge the chat!
                             </p>
                           ) : (
-                            <div className="open-invites-list">
+                            <div className="open-invites-list bento-scroll-body">
                               {boot.open_matches.map((m) => {
                                 const anom = boot.anomalies[m.anomaly]
                                 const isMine =
@@ -2777,7 +2792,7 @@ export function App() {
                         </section>
                       </div>
                     ) : (
-                      <section className="panel-card">
+                      <section className="panel-card cyber-bracket-card bento-card">
                         <span className="pill-badge">
                           Best of 3 • Zero Card Risk • Practice CXP
                         </span>
@@ -2841,88 +2856,48 @@ export function App() {
                         </div>
                       </section>
                     )}
-
-                    {/* Progressive Disclosure: Rules & Modifiers Guide */}
-                    <details className="cyber-disclosure">
-                      <summary className="cyber-disclosure-summary">
-                        <CyberIcon name="book" size={15} />
-                        <span>Duel Rules &amp; 12 Board Modifiers</span>
-                      </summary>
-                      <div className="cyber-disclosure-body">
-                        <ul className="rules-list">
-                          <li>
-                            <strong>Best of 3 Series:</strong> First duelist to
-                            win 2 rounds wins the match. Your 5 drafted cards
-                            refresh each round and starting turn alternates. A
-                            tied series after Round 3 triggers a Round 4 Sudden
-                            Symmetry Decider.
-                          </li>
-                          <li>
-                            <strong>Per-Match 5-Card Draft:</strong> Before
-                            every duel, hand-pick the 5 cards you want to bring
-                            for that opponent and rule modifier.
-                          </li>
-                          <li>
-                            <strong>Symmetry Flip &amp; Plus Harmony:</strong>{' '}
-                            Matching equal edge ranks on 2+ sides (or equal edge
-                            sums under <em>Plus Harmony</em>) flips matching
-                            rival cards and chains a Ripple Combo.
-                          </li>
-                          <li>
-                            <strong>12 Rule Modifiers:</strong> Pure Board,
-                            Nexus Overcharge, Mirror Inversion, Crystalline
-                            Lock, Reverse Hierarchy, Fallen Ace, Plus Harmony,
-                            Corner Bastions, Theme Ascension, Fog of War,
-                            Cardinal Seal, and Chaos Anomaly Shift.
-                          </li>
-                        </ul>
-                      </div>
-                    </details>
                   </div>
                 </div>
 
-                {/* TRIAD TAB 2: 6-CHAPTER STORY CAMPAIGN */}
+                {/* TRIAD TAB 2: 6-CHAPTER STORY CAMPAIGN (SYMMETRICAL 2-PANE BENTO) */}
                 <div
                   role="tabpanel"
                   aria-labelledby="triad-tab-story"
+                  className="bento-tabpanel"
                   hidden={triadTab !== 'story'}
                 >
-                  <div className="tab-panel-inner">
-                    <section className="cyber-hero-card">
-                      <img
-                        src="/assets/banner-triad-story.webp"
-                        alt=""
-                        width={960}
-                        height={540}
-                        decoding="async"
-                        className="cyber-hero-img"
-                      />
-                      <div className="cyber-hero-overlay">
-                        <div className="cyber-hero-title-row">
-                          <CyberIcon
-                            name="triad"
-                            size={44}
-                            className="cyber-hero-emblem"
-                          />
+                  <div className="bento-stage bento-fill bento-compact-h triad-story-bento">
+                    {/* Left Bento Pane: Campaign Progress & 6 Chapter Picker */}
+                    <section className="panel-card cyber-bracket-card bento-card">
+                      <div className="bento-card-header">
+                        <div className="row-between">
                           <div>
-                            <div className="cyber-kicker">
-                              STORY CAMPAIGN • {totalStoryCleared}/24 CLEARED
-                            </div>
-                            <h2 className="cyber-hero-title">
+                            <span className="pill-badge">
+                              {totalStoryCleared}/24 Battles Cleared
+                            </span>
+                            <h2 className="section-heading">
                               6-Chapter Campaign
                             </h2>
-                            <p className="cyber-hero-sub">
-                              Clear sequential battles to unlock chapters and
-                              claim bonus cards.
-                            </p>
                           </div>
+                          {activeStoryChapter && (
+                            <button
+                              type="button"
+                              className="bento-modal-trigger"
+                              onClick={() => setTriadLoreOpen(true)}
+                            >
+                              <CyberIcon name="gift" size={14} />
+                              <span>Lore &amp; Rewards</span>
+                            </button>
+                          )}
                         </div>
+                        <p className="tiny-hint">
+                          Clear sequential Best-of-3 battles to unlock chapters
+                          and earn exclusive bonus cards.
+                        </p>
                       </div>
-                    </section>
 
-                    <section className="panel-card">
                       <div
-                        className="filter-scroll-row"
+                        className="triad-chapter-grid-buttons bento-scroll-body"
                         role="tablist"
                         aria-label="Story chapters"
                       >
@@ -2939,6 +2914,7 @@ export function App() {
                                 ? 'active'
                                 : ''
                             }`}
+                            style={{ justifyContent: 'center', paddingBlock: '0.52rem' }}
                             onClick={() => {
                               triggerHaptic('select')
                               setSelectedChapterNum(ch.chapter_num)
@@ -2962,393 +2938,300 @@ export function App() {
                           </button>
                         ))}
                       </div>
+                    </section>
 
+                    {/* Right Bento Pane: Selected Chapter's 4 Battle Stages */}
+                    <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
                       {activeStoryChapter && (
-                        <div className="story-chapter-detail">
-                          <div className="row-between">
-                            <div>
-                              <span className="pill-badge">
-                                Chapter {activeStoryChapter.chapter_num} •{' '}
-                                {activeStoryChapter.subtitle}
-                              </span>
-                              <h3 className="sub-heading icon-inline-row">
-                                <CyberTokenIcon
-                                  token={activeStoryChapter.badge}
-                                  fallback="book"
-                                  size={18}
-                                />
-                                <span>{activeStoryChapter.title}</span>
-                              </h3>
+                        <>
+                          <div className="bento-card-header">
+                            <div className="row-between">
+                              <div>
+                                <span className="pill-badge">
+                                  Chapter {activeStoryChapter.chapter_num} •{' '}
+                                  {activeStoryChapter.subtitle}
+                                </span>
+                                <h3 className="sub-heading icon-inline-row">
+                                  <CyberTokenIcon
+                                    token={activeStoryChapter.badge}
+                                    fallback="book"
+                                    size={18}
+                                  />
+                                  <span>{activeStoryChapter.title}</span>
+                                </h3>
+                              </div>
+                              {activeStoryChapter.completed && (
+                                <span className="open-duels-live-pill icon-inline-row">
+                                  <CyberIcon name="trophy" size={13} />
+                                  <span>CLEARED</span>
+                                </span>
+                              )}
                             </div>
-                            {activeStoryChapter.completed && (
-                              <span className="open-duels-live-pill icon-inline-row">
-                                <CyberIcon name="trophy" size={13} />
-                                <span>CLEARED</span>
-                              </span>
-                            )}
                           </div>
 
-                          <details className="cyber-disclosure">
-                            <summary className="cyber-disclosure-summary">
-                              <CyberIcon name="gift" size={14} />
-                              <span>Chapter Lore &amp; Bonus Card Rewards</span>
-                            </summary>
-                            <div className="cyber-disclosure-body">
-                              <p className="tiny-hint">
-                                {activeStoryChapter.description}
-                              </p>
-                              <div className="story-chapter-rewards-box">
-                                <div>
-                                  <strong className="icon-inline-row">
-                                    <CyberIcon name="gift" size={14} />
-                                    <span>Play Chapter Bonus:</span>
-                                  </strong>{' '}
-                                  {activeStoryChapter.play_bonus_cards
-                                    .filter(Boolean)
-                                    .map(
-                                      (c) =>
-                                        `${c!.name} (★${c!.rarity}${
-                                          c!.is_foil ? ' FOIL' : ''
-                                        })`,
-                                    )
-                                    .join(' + ')}{' '}
-                                  <span
-                                    className={
-                                      activeStoryChapter.play_bonus_claimed
-                                        ? 'pos-txt'
-                                        : 'muted-tag'
-                                    }
+                          <div className="bento-scroll-body">
+                            <div className="story-stages-list">
+                              {activeStoryChapter.stages.map((st) => {
+                                const stAnom = boot.anomalies[st.anomaly]
+                                return (
+                                  <article
+                                    key={st.stage_key}
+                                    className={`story-stage-card ${
+                                      st.cleared
+                                        ? 'is-cleared'
+                                        : st.unlocked
+                                          ? 'is-unlocked'
+                                          : 'is-locked'
+                                    } ${st.is_boss ? 'is-boss-stage' : ''}`}
                                   >
-                                    {activeStoryChapter.play_bonus_claimed
-                                      ? '✓ Claimed'
-                                      : '(Granted on 1st battle)'}
-                                  </span>
-                                </div>
-                                <div>
-                                  <strong className="icon-inline-row">
-                                    <CyberIcon name="crown" size={14} />
-                                    <span>Chapter Clear Bonus:</span>
-                                  </strong>{' '}
-                                  +
-                                  {activeStoryChapter.clear_bonus_cxp.toLocaleString()}{' '}
-                                  CXP +{' '}
-                                  {activeStoryChapter.clear_bonus_cards
-                                    .filter(Boolean)
-                                    .map(
-                                      (c) =>
-                                        `${c!.name} (★${c!.rarity}${
-                                          c!.is_foil ? ' FOIL' : ''
-                                        })`,
-                                    )
-                                    .join(' + ')}{' '}
-                                  <span
-                                    className={
-                                      activeStoryChapter.clear_bonus_claimed
-                                        ? 'pos-txt'
-                                        : 'muted-tag'
-                                    }
-                                  >
-                                    {activeStoryChapter.clear_bonus_claimed
-                                      ? '✓ Claimed'
-                                      : ''}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                          </details>
-
-                          <div className="story-stages-list">
-                            {activeStoryChapter.stages.map((st) => {
-                              const stAnom = boot.anomalies[st.anomaly]
-                              return (
-                                <article
-                                  key={st.stage_key}
-                                  className={`story-stage-card ${
-                                    st.cleared
-                                      ? 'is-cleared'
-                                      : st.unlocked
-                                        ? 'is-unlocked'
-                                        : 'is-locked'
-                                  } ${st.is_boss ? 'is-boss-stage' : ''}`}
-                                >
-                                  <div className="row-between">
-                                    <div className="story-stage-head">
-                                      <span
-                                        className="story-avatar-orb"
-                                        aria-hidden="true"
-                                      >
-                                        {st.unlocked ? (
-                                          <CyberTokenIcon
-                                            token={st.avatar}
-                                            fallback="bot"
-                                            size={22}
-                                          />
-                                        ) : (
-                                          <CyberIcon name="lock" size={19} />
-                                        )}
-                                      </span>
-                                      <div>
-                                        <div className="story-stage-title-row">
-                                          <strong>
-                                            {st.chapter_num}-{st.stage_num}:{' '}
-                                            {st.title}
-                                          </strong>
-                                          {st.is_boss && (
-                                            <span className="popular-ribbon">
-                                              BOSS
-                                            </span>
+                                    <div className="row-between">
+                                      <div className="story-stage-head">
+                                        <span
+                                          className="story-avatar-orb"
+                                          aria-hidden="true"
+                                        >
+                                          {st.unlocked ? (
+                                            <CyberTokenIcon
+                                              token={st.avatar}
+                                              fallback="bot"
+                                              size={22}
+                                            />
+                                          ) : (
+                                            <CyberIcon name="lock" size={19} />
                                           )}
-                                          {st.cleared && (
-                                            <span className="pos-txt">
-                                              ✓ {st.wins}W
+                                        </span>
+                                        <div>
+                                          <div className="story-stage-title-row">
+                                            <strong>
+                                              {st.chapter_num}-{st.stage_num}:{' '}
+                                              {st.title}
+                                            </strong>
+                                            {st.is_boss && (
+                                              <span className="popular-ribbon">
+                                                BOSS
+                                              </span>
+                                            )}
+                                            {st.cleared && (
+                                              <span className="pos-txt">
+                                                ✓ {st.wins}W
+                                              </span>
+                                            )}
+                                          </div>
+                                          <div className="tiny-hint icon-inline-row">
+                                            <span>
+                                              vs.{' '}
+                                              <strong>{st.opponent_name}</strong>{' '}
+                                              •
                                             </span>
-                                          )}
-                                        </div>
-                                        <div className="tiny-hint icon-inline-row">
-                                          <span>
-                                            vs.{' '}
-                                            <strong>{st.opponent_name}</strong>{' '}
-                                            •
-                                          </span>
-                                          <CyberIcon name="vortex" size={13} />
-                                          <span>
-                                            {stAnom?.name ?? st.anomaly}
-                                          </span>
+                                            <CyberIcon name="vortex" size={13} />
+                                            <span>
+                                              {stAnom?.name ?? st.anomaly}
+                                            </span>
+                                          </div>
                                         </div>
                                       </div>
                                     </div>
-                                  </div>
 
-                                  <p className="story-intro-quote">
-                                    “{st.intro}”
-                                  </p>
+                                    <p className="story-intro-quote">
+                                      “{st.intro}”
+                                    </p>
 
-                                  <div className="row-between">
-                                    <span className="tiny-hint">
-                                      {st.cleared
-                                        ? `Replay: +${st.replay_cxp.toLocaleString()} CXP`
-                                        : `Clear: +${st.first_clear_cxp.toLocaleString()} CXP`}
-                                      {st.first_clear_card && !st.cleared
-                                        ? ` + ${st.first_clear_card.name}`
-                                        : ''}
-                                    </span>
-
-                                    <button
-                                      type="button"
-                                      className={`${
-                                        st.unlocked
-                                          ? 'btn-primary btn-compact'
-                                          : 'btn-secondary btn-compact'
-                                      } btn-with-icon`}
-                                      disabled={!st.unlocked || busyAction}
-                                      onClick={() =>
-                                        openMatchSetupModal({
-                                          kind: 'create',
-                                          mode: 'story',
-                                          storyStage: st,
-                                        })
-                                      }
-                                    >
-                                      <CyberIcon
-                                        name={
-                                          !st.unlocked
-                                            ? 'lock'
-                                            : 'crossed-swords'
-                                        }
-                                        size={14}
-                                      />
-                                      <span>
-                                        {!st.unlocked
-                                          ? 'Locked'
-                                          : st.cleared
-                                            ? 'Replay'
-                                            : 'Battle'}
+                                    <div className="row-between">
+                                      <span className="tiny-hint">
+                                        {st.cleared
+                                          ? `Replay: +${st.replay_cxp.toLocaleString()} CXP`
+                                          : `Clear: +${st.first_clear_cxp.toLocaleString()} CXP`}
+                                        {st.first_clear_card && !st.cleared
+                                          ? ` + ${st.first_clear_card.name}`
+                                          : ''}
                                       </span>
-                                    </button>
-                                  </div>
-                                </article>
-                              )
-                            })}
+
+                                      <button
+                                        type="button"
+                                        className={`${
+                                          st.unlocked
+                                            ? 'btn-primary btn-compact'
+                                            : 'btn-secondary btn-compact'
+                                        } btn-with-icon`}
+                                        disabled={!st.unlocked || busyAction}
+                                        onClick={() =>
+                                          openMatchSetupModal({
+                                            kind: 'create',
+                                            mode: 'story',
+                                            storyStage: st,
+                                          })
+                                        }
+                                      >
+                                        <CyberIcon
+                                          name={
+                                            !st.unlocked
+                                              ? 'lock'
+                                              : 'crossed-swords'
+                                          }
+                                          size={14}
+                                        />
+                                        <span>
+                                          {!st.unlocked
+                                            ? 'Locked'
+                                            : st.cleared
+                                              ? 'Replay'
+                                              : 'Battle'}
+                                        </span>
+                                      </button>
+                                    </div>
+                                  </article>
+                                )
+                              })}
+                            </div>
                           </div>
-                        </div>
+                        </>
                       )}
                     </section>
                   </div>
                 </div>
 
-                {/* TRIAD TAB 3: 256-CARD COLLECTION */}
+                {/* TRIAD TAB 3: 256-CARD COLLECTION (STATIONARY BENTO + INTERNAL SCROLL + FILTER MODAL) */}
                 <div
                   role="tabpanel"
                   aria-labelledby="triad-tab-deck"
+                  className="bento-tabpanel"
                   hidden={triadTab !== 'deck'}
                 >
-                  <div className="tab-panel-inner">
-                    <section className="panel-card">
-                      <div className="row-between">
-                        <div>
-                          <h3 className="sub-heading icon-inline-row">
-                            <CyberIcon name="binder" size={18} />
-                            <span>
-                              Cards ({uniqueCollectibleCount}/
-                              {totalCollectibleCount} Unique •{' '}
-                              {profile.cards.length} Owned)
-                            </span>
-                          </h3>
-                          <p className="tiny-hint">
-                            Tap an owned card to inspect lore, scrap duplicates,
-                            or fuse 3 copies.
-                          </p>
-                        </div>
-                        <div className="toggle-pill-group">
-                          <button
-                            type="button"
-                            className={`mini-filter-btn ${
-                              binderView === 'owned' ? 'active' : ''
-                            }`}
-                            onClick={() => setBinderView('owned')}
-                          >
-                            Owned
-                          </button>
-                          <button
-                            type="button"
-                            className={`mini-filter-btn ${
-                              binderView === 'all' ? 'active' : ''
-                            }`}
-                            onClick={() => setBinderView('all')}
-                          >
-                            All {totalCollectibleCount}
-                          </button>
+                  <div className="bento-stage bento-fill">
+                    <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
+                      <div className="bento-card-header">
+                        <div className="row-between">
+                          <div>
+                            <h3 className="sub-heading icon-inline-row">
+                              <CyberIcon name="binder" size={18} />
+                              <span>
+                                Cards ({uniqueCollectibleCount}/
+                                {totalCollectibleCount} Unique •{' '}
+                                {profile.cards.length} Owned)
+                              </span>
+                            </h3>
+                            <p className="tiny-hint">
+                              Tap an owned card to inspect lore, scrap
+                              duplicates, or fuse 3 copies.
+                            </p>
+                          </div>
+
+                          <div className="bento-toolbar-row">
+                            <div className="toggle-pill-group">
+                              <button
+                                type="button"
+                                className={`mini-filter-btn ${
+                                  binderView === 'owned' ? 'active' : ''
+                                }`}
+                                onClick={() => setBinderView('owned')}
+                              >
+                                Owned
+                              </button>
+                              <button
+                                type="button"
+                                className={`mini-filter-btn ${
+                                  binderView === 'all' ? 'active' : ''
+                                }`}
+                                onClick={() => setBinderView('all')}
+                              >
+                                All {totalCollectibleCount}
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
+                              className={`bento-modal-trigger ${
+                                activeBinderFilterCount > 0
+                                  ? 'has-active-badge'
+                                  : ''
+                              }`}
+                              onClick={() => setTriadFiltersOpen(true)}
+                            >
+                              <CyberIcon name="search" size={14} />
+                              <span>Filters</span>
+                              {activeBinderFilterCount > 0 && (
+                                <span className="bento-count-chip">
+                                  {activeBinderFilterCount}
+                                </span>
+                              )}
+                            </button>
+
+                            {activeBinderFilterCount > 0 && (
+                              <button
+                                type="button"
+                                className="btn-text btn-xs"
+                                onClick={() => {
+                                  setSeriesFilter('ALL')
+                                  setRarityFilter('ALL')
+                                  setThemeFilter('ALL')
+                                }}
+                              >
+                                Reset
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
 
-                      <details className="cyber-disclosure">
-                        <summary className="cyber-disclosure-summary">
-                          <CyberIcon name="search" size={14} />
-                          <span>
-                            Filter by Season, Rarity or Theme
-                            {activeBinderFilterCount > 0
-                              ? ` (${activeBinderFilterCount} active)`
-                              : ''}
-                          </span>
-                        </summary>
-                        <div className="cyber-disclosure-body">
-                          <div className="filter-scroll-row">
-                            {(
-                              [
-                                ['ALL', `All ${totalCollectibleCount}`, 'cards'],
-                                [1, 'S1 Origins (#1–128)', 'city-crest'],
-                                [2, 'S2 Bluesky (#129–256)', 'sparkle'],
-                              ] as const
-                            ).map(([sKey, sLbl, sIcon]) => (
-                              <button
-                                key={String(sKey)}
-                                type="button"
-                                className={`mini-filter-btn btn-with-icon ${
-                                  seriesFilter === sKey ? 'active' : ''
-                                }`}
-                                onClick={() => setSeriesFilter(sKey)}
-                              >
-                                <CyberIcon name={sIcon} size={13} />
-                                <span>{sLbl}</span>
-                              </button>
-                            ))}
-                          </div>
+                      <div className="bento-scroll-body">
+                        <div className="binder-card-grid">
+                          {filteredBinderCards.map((cat) => {
+                            const copies =
+                              groupedOwnedByKey.get(cat.card_key) ?? []
+                            const isOwned = copies.length > 0
+                            const hasFoil = copies.some((c) => c.is_foil)
 
-                          <div className="filter-scroll-row">
-                            {(['ALL', 5, 4, 3, 2, 1] as const).map((r) => (
-                              <button
-                                key={String(r)}
-                                type="button"
-                                className={`mini-filter-btn ${
-                                  rarityFilter === r ? 'active' : ''
-                                }`}
-                                onClick={() => setRarityFilter(r)}
-                              >
-                                {r === 'ALL' ? 'All ★' : `${'★'.repeat(r)}`}
-                              </button>
-                            ))}
-                          </div>
+                            if (!isOwned) {
+                              return (
+                                <div
+                                  key={cat.card_key}
+                                  className="unowned-dex-slot"
+                                >
+                                  <span className="dex-num">
+                                    #{String(cat.card_number).padStart(3, '0')}
+                                  </span>
+                                  <span className="dex-stars">
+                                    {'★'.repeat(cat.rarity)}
+                                  </span>
+                                  <span className="dex-unknown">???</span>
+                                  <span className="dex-theme">{cat.theme}</span>
+                                </div>
+                              )
+                            }
 
-                          <div className="filter-scroll-row">
-                            {(
-                              [
-                                'ALL',
-                                'GEOMETRY',
-                                'SYNTH',
-                                'ARCADE',
-                                'CYBER',
-                                'LORE',
-                              ] as const
-                            ).map((th) => (
-                              <button
-                                key={th}
-                                type="button"
-                                className={`mini-filter-btn ${
-                                  themeFilter === th ? 'active' : ''
-                                }`}
-                                onClick={() => setThemeFilter(th)}
-                              >
-                                {th === 'ALL' ? 'All Themes' : th}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </details>
-
-                      <div className="binder-card-grid">
-                        {filteredBinderCards.map((cat) => {
-                          const copies = groupedOwnedByKey.get(cat.card_key) ?? []
-                          const isOwned = copies.length > 0
-                          const hasFoil = copies.some((c) => c.is_foil)
-
-                          if (!isOwned) {
                             return (
-                              <div
-                                key={cat.card_key}
-                                className="unowned-dex-slot"
-                              >
-                                <span className="dex-num">
-                                  #{String(cat.card_number).padStart(3, '0')}
-                                </span>
-                                <span className="dex-stars">
-                                  {'★'.repeat(cat.rarity)}
-                                </span>
-                                <span className="dex-unknown">???</span>
-                                <span className="dex-theme">{cat.theme}</span>
+                              <div key={cat.card_key} className="binder-grid-cell">
+                                <TriadCardView
+                                  card={{ ...cat, is_foil: hasFoil }}
+                                  countBadge={copies.length}
+                                  deckColor={equippedMyDeckColor}
+                                  onClick={() => {
+                                    triggerHaptic('light')
+                                    setInspectedOwned({ cat, instances: copies })
+                                  }}
+                                />
                               </div>
                             )
-                          }
-
-                          return (
-                            <div key={cat.card_key} className="binder-grid-cell">
-                              <TriadCardView
-                                card={{ ...cat, is_foil: hasFoil }}
-                                countBadge={copies.length}
-                                deckColor={equippedMyDeckColor}
-                                onClick={() => {
-                                  triggerHaptic('light')
-                                  setInspectedOwned({ cat, instances: copies })
-                                }}
-                              />
-                            </div>
-                          )
-                        })}
+                          })}
+                        </div>
                       </div>
                     </section>
                   </div>
                 </div>
 
-                {/* TRIAD TAB 4: SHOP (CARD PACKS vs. BOARD & DECK STYLE) */}
+                {/* TRIAD TAB 4: SHOP (CARD PACKS 2x2 BENTO vs. BOARD & DECK 2-COLUMN BENTO) */}
                 <div
                   role="tabpanel"
                   aria-labelledby="triad-tab-shop"
+                  className="bento-tabpanel"
                   hidden={triadTab !== 'shop'}
                 >
-                  <div className="tab-panel-inner">
+                  <div className="bento-stage bento-fit">
                     <div
                       className="segmented-two-switch"
                       role="group"
                       aria-label="Symm Triad shop sections"
+                      style={{ flex: 'none' }}
                     >
                       <button
                         type="button"
@@ -3381,253 +3264,270 @@ export function App() {
                     </div>
 
                     {triadShopSection === 'packs' ? (
-                      <section className="panel-card">
-                        <span className="pill-badge">
-                          256 Collectibles • Season 1 + Season 2
-                        </span>
-                        <h2 className="section-heading icon-inline-row">
-                          <CyberIcon name="packs" size={20} />
-                          <span>Card Packs</span>
-                        </h2>
-                        <p className="muted-copy">
-                          Pull new cards, scrap duplicates for CXP, or fuse 3
-                          copies into a Foil + Rarity Upgrade.
-                        </p>
+                      <section className="panel-card cyber-bracket-card bento-card">
+                        <div className="bento-card-header">
+                          <div className="row-between">
+                            <h2 className="section-heading icon-inline-row">
+                              <CyberIcon name="packs" size={20} />
+                              <span>Card Packs</span>
+                            </h2>
+                            <span className="pill-badge">
+                              256 Collectibles • S1 + S2
+                            </span>
+                          </div>
+                        </div>
 
-                        <div className="pack-shop-list">
-                          {boot.packs.map((p) => {
-                            const canAfford = profile.user.cxp >= p.cost_cxp
-                            const packArt: CyberIconName =
-                              p.pack_type === 'vault'
-                                ? 'pack-vault'
-                                : p.pack_type === 'bluesky'
-                                  ? 'pack-bluesky'
-                                  : p.pack_type === 'harmonic'
-                                    ? 'pack-harmonic'
-                                    : 'pack-street'
-                            return (
-                              <div
-                                key={p.pack_type}
-                                className={`pack-tier-card pack-${p.pack_type}`}
-                              >
-                                <div className="pack-visual-icon">
-                                  <CyberIcon name={packArt} size={58} />
-                                </div>
-                                <div className="pack-info">
-                                  <div className="pack-title-row">
-                                    <h4>{p.name}</h4>
-                                    <span className="pack-count-pill">
-                                      {p.card_count} Cards
-                                    </span>
+                        <div className="bento-scroll-body">
+                          <div className="pack-shop-list">
+                            {boot.packs.map((p) => {
+                              const canAfford = profile.user.cxp >= p.cost_cxp
+                              const packArt: CyberIconName =
+                                p.pack_type === 'vault'
+                                  ? 'pack-vault'
+                                  : p.pack_type === 'bluesky'
+                                    ? 'pack-bluesky'
+                                    : p.pack_type === 'harmonic'
+                                      ? 'pack-harmonic'
+                                      : 'pack-street'
+                              return (
+                                <div
+                                  key={p.pack_type}
+                                  className={`pack-tier-card pack-${p.pack_type}`}
+                                >
+                                  <div className="pack-visual-icon">
+                                    <CyberIcon name={packArt} size={52} />
                                   </div>
-                                  <p className="pack-desc">{p.description}</p>
-                                  {p.pack_type === 'vault' && (
-                                    <div className="pity-meter">
-                                      ★5 Pity Counter:{' '}
-                                      {profile.stats.vault_pity}/
-                                      {p.pity_threshold ?? 10} Vaults
+                                  <div className="pack-info">
+                                    <div className="pack-title-row">
+                                      <h4>{p.name}</h4>
+                                      <span className="pack-count-pill">
+                                        {p.card_count} Cards
+                                      </span>
                                     </div>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className="btn-primary btn-wide"
-                                    disabled={busyAction || !canAfford}
-                                    onClick={() =>
-                                      void handleBuyPack(p.pack_type, p.name)
-                                    }
-                                  >
-                                    {canAfford
-                                      ? `Open for ${p.cost_cxp.toLocaleString()} CXP`
-                                      : `Need ${p.cost_cxp.toLocaleString()} CXP`}
-                                  </button>
+                                    <p className="pack-desc">{p.description}</p>
+                                    {p.pack_type === 'vault' && (
+                                      <div className="pity-meter">
+                                        ★5 Pity Counter:{' '}
+                                        {profile.stats.vault_pity}/
+                                        {p.pity_threshold ?? 10} Vaults
+                                      </div>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="btn-primary btn-wide"
+                                      disabled={busyAction || !canAfford}
+                                      onClick={() =>
+                                        void handleBuyPack(p.pack_type, p.name)
+                                      }
+                                    >
+                                      {canAfford
+                                        ? `Open for ${p.cost_cxp.toLocaleString()} CXP`
+                                        : `Need ${p.cost_cxp.toLocaleString()} CXP`}
+                                    </button>
+                                  </div>
                                 </div>
-                              </div>
-                            )
-                          })}
+                              )
+                            })}
+                          </div>
                         </div>
                       </section>
                     ) : (
-                      <>
-                        <section className="panel-card">
-                          <span className="pill-badge">3×3 Arena Surface</span>
-                          <h3 className="sub-heading icon-inline-row">
-                            <CyberIcon name="palette" size={18} />
-                            <span>Board Skins</span>
-                          </h3>
-                          <div className="cosmetic-grid">
-                            {(boot.board_skins ?? []).map((bs) => {
-                              const unlockedList =
-                                profile.stats.unlocked_board_skins ?? [
-                                  'obsidian_nexus',
-                                ]
-                              const owned =
-                                bs.cost === 0 || unlockedList.includes(bs.key)
-                              const equipped =
-                                (profile.stats.equipped_board_skin ||
-                                  'obsidian_nexus') === bs.key
-                              const canAfford = profile.user.cxp >= bs.cost
+                      <div className="bento-grid-2 mobile-stack-auto">
+                        <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
+                          <div className="bento-card-header">
+                            <div className="row-between">
+                              <h3 className="sub-heading icon-inline-row">
+                                <CyberIcon name="palette" size={18} />
+                                <span>Board Skins</span>
+                              </h3>
+                              <span className="pill-badge">3×3 Surface</span>
+                            </div>
+                          </div>
+                          <div className="bento-scroll-body">
+                            <div className="cosmetic-grid">
+                              {(boot.board_skins ?? []).map((bs) => {
+                                const unlockedList =
+                                  profile.stats.unlocked_board_skins ?? [
+                                    'obsidian_nexus',
+                                  ]
+                                const owned =
+                                  bs.cost === 0 || unlockedList.includes(bs.key)
+                                const equipped =
+                                  (profile.stats.equipped_board_skin ||
+                                    'obsidian_nexus') === bs.key
+                                const canAfford = profile.user.cxp >= bs.cost
 
-                              return (
-                                <article
-                                  key={bs.key}
-                                  className={`cosmetic-item-card ${
-                                    equipped ? 'is-equipped' : ''
-                                  }`}
-                                >
-                                  <div className="cosmetic-preview-row">
-                                    <span
-                                      className="mini-button-swatch"
-                                      style={{
-                                        background: bs.board_bg,
-                                        border: `2px solid ${bs.border_color}`,
-                                        boxShadow: `0 0 12px ${bs.glow_color}`,
-                                      }}
-                                      aria-hidden="true"
-                                    />
-                                    <div className="cosmetic-meta">
-                                      <strong className="icon-inline-row">
-                                        <CyberTokenIcon
-                                          token={bs.badge}
-                                          fallback="palette"
-                                          size={15}
-                                        />
-                                        <span>{bs.name}</span>
-                                      </strong>
-                                      <span className="tiny-hint">
-                                        {bs.tagline}
-                                      </span>
-                                    </div>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    className={
-                                      equipped
-                                        ? 'btn-secondary btn-compact'
-                                        : 'btn-primary btn-compact'
-                                    }
-                                    disabled={
-                                      busyAction ||
-                                      equipped ||
-                                      (!owned && !canAfford)
-                                    }
-                                    onClick={() =>
-                                      void handleTriadCosmetic('board', bs.key)
-                                    }
+                                return (
+                                  <article
+                                    key={bs.key}
+                                    className={`cosmetic-item-card ${
+                                      equipped ? 'is-equipped' : ''
+                                    }`}
                                   >
-                                    {equipped
-                                      ? '✓ Equipped'
-                                      : owned
-                                        ? 'Equip'
-                                        : canAfford
-                                          ? `Unlock (${bs.cost.toLocaleString()} CXP)`
-                                          : `Need ${bs.cost.toLocaleString()} CXP`}
-                                  </button>
-                                </article>
-                              )
-                            })}
+                                    <div className="cosmetic-preview-row">
+                                      <span
+                                        className="mini-button-swatch"
+                                        style={{
+                                          background: bs.board_bg,
+                                          border: `2px solid ${bs.border_color}`,
+                                          boxShadow: `0 0 12px ${bs.glow_color}`,
+                                        }}
+                                        aria-hidden="true"
+                                      />
+                                      <div className="cosmetic-meta">
+                                        <strong className="icon-inline-row">
+                                          <CyberTokenIcon
+                                            token={bs.badge}
+                                            fallback="palette"
+                                            size={15}
+                                          />
+                                          <span>{bs.name}</span>
+                                        </strong>
+                                        <span className="tiny-hint">
+                                          {bs.tagline}
+                                        </span>
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      className={
+                                        equipped
+                                          ? 'btn-secondary btn-compact'
+                                          : 'btn-primary btn-compact'
+                                      }
+                                      disabled={
+                                        busyAction ||
+                                        equipped ||
+                                        (!owned && !canAfford)
+                                      }
+                                      onClick={() =>
+                                        void handleTriadCosmetic('board', bs.key)
+                                      }
+                                    >
+                                      {equipped
+                                        ? '✓ Equipped'
+                                        : owned
+                                          ? 'Equip'
+                                          : canAfford
+                                            ? `Unlock (${bs.cost.toLocaleString()} CXP)`
+                                            : `Need ${bs.cost.toLocaleString()} CXP`}
+                                    </button>
+                                  </article>
+                                )
+                              })}
+                            </div>
                           </div>
                         </section>
 
-                        <section className="panel-card">
-                          <span className="pill-badge">Card Frame Trim</span>
-                          <h3 className="sub-heading icon-inline-row">
-                            <CyberIcon name="sparkle" size={18} />
-                            <span>Deck &amp; Card Colors</span>
-                          </h3>
-                          <div className="cosmetic-grid">
-                            {(boot.deck_colors ?? []).map((dc) => {
-                              const unlockedList =
-                                profile.stats.unlocked_deck_colors ?? [
-                                  'cyber_cyan',
-                                ]
-                              const owned =
-                                dc.cost === 0 || unlockedList.includes(dc.key)
-                              const equipped =
-                                (profile.stats.equipped_deck_color ||
-                                  'cyber_cyan') === dc.key
-                              const canAfford = profile.user.cxp >= dc.cost
+                        <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
+                          <div className="bento-card-header">
+                            <div className="row-between">
+                              <h3 className="sub-heading icon-inline-row">
+                                <CyberIcon name="sparkle" size={18} />
+                                <span>Deck &amp; Card Colors</span>
+                              </h3>
+                              <span className="pill-badge">Card Frame</span>
+                            </div>
+                          </div>
+                          <div className="bento-scroll-body">
+                            <div className="cosmetic-grid">
+                              {(boot.deck_colors ?? []).map((dc) => {
+                                const unlockedList =
+                                  profile.stats.unlocked_deck_colors ?? [
+                                    'cyber_cyan',
+                                  ]
+                                const owned =
+                                  dc.cost === 0 || unlockedList.includes(dc.key)
+                                const equipped =
+                                  (profile.stats.equipped_deck_color ||
+                                    'cyber_cyan') === dc.key
+                                const canAfford = profile.user.cxp >= dc.cost
 
-                              return (
-                                <article
-                                  key={dc.key}
-                                  className={`cosmetic-item-card ${
-                                    equipped ? 'is-equipped' : ''
-                                  }`}
-                                >
-                                  <div className="cosmetic-preview-row">
-                                    <span
-                                      className="mini-button-swatch"
-                                      style={{
-                                        background: dc.bg_tint,
-                                        border: `2px solid ${dc.border}`,
-                                        boxShadow: `0 0 12px ${dc.glow}`,
-                                      }}
-                                      aria-hidden="true"
-                                    />
-                                    <div className="cosmetic-meta">
-                                      <strong className="icon-inline-row">
-                                        <CyberTokenIcon
-                                          token={dc.badge}
-                                          fallback="sparkle"
-                                          size={15}
-                                        />
-                                        <span>{dc.name}</span>
-                                      </strong>
-                                      <span className="tiny-hint">
-                                        {dc.tagline}
-                                      </span>
-                                    </div>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    className={
-                                      equipped
-                                        ? 'btn-secondary btn-compact'
-                                        : 'btn-primary btn-compact'
-                                    }
-                                    disabled={
-                                      busyAction ||
-                                      equipped ||
-                                      (!owned && !canAfford)
-                                    }
-                                    onClick={() =>
-                                      void handleTriadCosmetic('deck', dc.key)
-                                    }
+                                return (
+                                  <article
+                                    key={dc.key}
+                                    className={`cosmetic-item-card ${
+                                      equipped ? 'is-equipped' : ''
+                                    }`}
                                   >
-                                    {equipped
-                                      ? '✓ Equipped'
-                                      : owned
-                                        ? 'Equip'
-                                        : canAfford
-                                          ? `Unlock (${dc.cost.toLocaleString()} CXP)`
-                                          : `Need ${dc.cost.toLocaleString()} CXP`}
-                                  </button>
-                                </article>
-                              )
-                            })}
+                                    <div className="cosmetic-preview-row">
+                                      <span
+                                        className="mini-button-swatch"
+                                        style={{
+                                          background: dc.bg_tint,
+                                          border: `2px solid ${dc.border}`,
+                                          boxShadow: `0 0 12px ${dc.glow}`,
+                                        }}
+                                        aria-hidden="true"
+                                      />
+                                      <div className="cosmetic-meta">
+                                        <strong className="icon-inline-row">
+                                          <CyberTokenIcon
+                                            token={dc.badge}
+                                            fallback="sparkle"
+                                            size={15}
+                                          />
+                                          <span>{dc.name}</span>
+                                        </strong>
+                                        <span className="tiny-hint">
+                                          {dc.tagline}
+                                        </span>
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      className={
+                                        equipped
+                                          ? 'btn-secondary btn-compact'
+                                          : 'btn-primary btn-compact'
+                                      }
+                                      disabled={
+                                        busyAction ||
+                                        equipped ||
+                                        (!owned && !canAfford)
+                                      }
+                                      onClick={() =>
+                                        void handleTriadCosmetic('deck', dc.key)
+                                      }
+                                    >
+                                      {equipped
+                                        ? '✓ Equipped'
+                                        : owned
+                                          ? 'Equip'
+                                          : canAfford
+                                            ? `Unlock (${dc.cost.toLocaleString()} CXP)`
+                                            : `Need ${dc.cost.toLocaleString()} CXP`}
+                                    </button>
+                                  </article>
+                                )
+                              })}
+                            </div>
                           </div>
                         </section>
-                      </>
+                      </div>
                     )}
                   </div>
                 </div>
 
-                {/* TRIAD TAB 5: LEADERBOARD */}
+                {/* TRIAD TAB 5: LEADERBOARD (CENTERED BENTO + INTERNAL SCROLL) */}
                 <div
                   role="tabpanel"
                   aria-labelledby="triad-tab-ranks"
+                  className="bento-tabpanel"
                   hidden={triadTab !== 'ranks'}
                 >
-                  <div className="tab-panel-inner">
-                    <section className="panel-card cyber-bracket-card leaderboard-centered-panel">
-                      <div className="row-between">
-                        <h2 className="section-heading icon-inline-row">
-                          <CyberIcon name="trophy" size={18} />
-                          <span>Symm Triad Leaderboard</span>
-                        </h2>
-                        <span className="pill-badge">
-                          {boot.leaderboard.length} Duelists
-                        </span>
+                  <div className="bento-stage bento-fit">
+                    <section className="panel-card cyber-bracket-card leaderboard-centered-panel bento-card">
+                      <div className="bento-card-header">
+                        <div className="row-between">
+                          <h2 className="section-heading icon-inline-row">
+                            <CyberIcon name="trophy" size={18} />
+                            <span>Symm Triad Leaderboard</span>
+                          </h2>
+                          <span className="pill-badge">
+                            {boot.leaderboard.length} Duelists
+                          </span>
+                        </div>
                       </div>
                       {boot.leaderboard.length === 0 ? (
                         <p className="empty-copy">
@@ -3635,7 +3535,7 @@ export function App() {
                           claim #1!
                         </p>
                       ) : (
-                        <div className="leaderboard-list">
+                        <div className="leaderboard-list bento-scroll-body">
                           {boot.leaderboard.map((row, idx) => (
                             <div
                               key={row.user_id}
@@ -4358,6 +4258,227 @@ export function App() {
           </div>
         )}
       </dialog>
+      {/* Native <dialog> Modal: Symm Triad Rules & 12 Board Modifiers */}
+      <CyberDialog
+        open={triadRulesOpen}
+        onClose={() => setTriadRulesOpen(false)}
+        wide
+        badge={<span className="pill-badge">Best of 3 • 3×3 Tactical Duels</span>}
+        title="Duel Rules & 12 Board Modifiers"
+      >
+        <ul className="rules-list" style={{ margin: 0 }}>
+          <li>
+            <strong>Best of 3 Series:</strong> First duelist to win 2 rounds
+            wins the match. Your 5 drafted cards refresh each round and starting
+            turn alternates. A tied series after Round 3 triggers a Round 4
+            Sudden Symmetry Decider.
+          </li>
+          <li>
+            <strong>Per-Match 5-Card Draft:</strong> Before every duel,
+            hand-pick the 5 cards you want to bring for that opponent and rule
+            modifier.
+          </li>
+          <li>
+            <strong>Symmetry Flip &amp; Plus Harmony:</strong> Matching equal
+            edge ranks on 2+ sides (or equal edge sums under{' '}
+            <em>Plus Harmony</em>) flips matching rival cards and chains a
+            Ripple Combo.
+          </li>
+        </ul>
+
+        <div className="control-group-block">
+          <span className="control-group-label">12 Board Rule Modifiers</span>
+          <div className="story-stages-list">
+            {anomalyEntries.map((a) => (
+              <div key={a.key} className="dossier-section-box">
+                <strong className="icon-inline-row">
+                  <CyberIcon name="vortex" size={14} />
+                  <span>{a.name}</span>
+                </strong>
+                <span className="tiny-hint">{a.description}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </CyberDialog>
+
+      {/* Native <dialog> Modal: Story Chapter Lore & Bonus Card Rewards */}
+      <CyberDialog
+        open={triadLoreOpen && Boolean(activeStoryChapter)}
+        onClose={() => setTriadLoreOpen(false)}
+        badge={
+          activeStoryChapter ? (
+            <span className="pill-badge">
+              Chapter {activeStoryChapter.chapter_num} •{' '}
+              {activeStoryChapter.subtitle}
+            </span>
+          ) : undefined
+        }
+        title={activeStoryChapter?.title ?? 'Chapter Lore & Rewards'}
+      >
+        {activeStoryChapter && (
+          <>
+            <p className="muted-copy" style={{ lineHeight: 1.5 }}>
+              {activeStoryChapter.description}
+            </p>
+            <div className="story-chapter-rewards-box">
+              <div>
+                <strong className="icon-inline-row">
+                  <CyberIcon name="gift" size={14} />
+                  <span>Play Chapter Bonus:</span>
+                </strong>{' '}
+                {activeStoryChapter.play_bonus_cards
+                  .filter(Boolean)
+                  .map(
+                    (c) =>
+                      `${c!.name} (★${c!.rarity}${c!.is_foil ? ' FOIL' : ''})`,
+                  )
+                  .join(' + ')}{' '}
+                <span
+                  className={
+                    activeStoryChapter.play_bonus_claimed
+                      ? 'pos-txt'
+                      : 'muted-tag'
+                  }
+                >
+                  {activeStoryChapter.play_bonus_claimed
+                    ? '✓ Claimed'
+                    : '(Granted on 1st battle)'}
+                </span>
+              </div>
+              <div>
+                <strong className="icon-inline-row">
+                  <CyberIcon name="crown" size={14} />
+                  <span>Chapter Clear Bonus:</span>
+                </strong>{' '}
+                +{activeStoryChapter.clear_bonus_cxp.toLocaleString()} CXP +{' '}
+                {activeStoryChapter.clear_bonus_cards
+                  .filter(Boolean)
+                  .map(
+                    (c) =>
+                      `${c!.name} (★${c!.rarity}${c!.is_foil ? ' FOIL' : ''})`,
+                  )
+                  .join(' + ')}{' '}
+                <span
+                  className={
+                    activeStoryChapter.clear_bonus_claimed
+                      ? 'pos-txt'
+                      : 'muted-tag'
+                  }
+                >
+                  {activeStoryChapter.clear_bonus_claimed ? '✓ Claimed' : ''}
+                </span>
+              </div>
+            </div>
+          </>
+        )}
+      </CyberDialog>
+
+      {/* Native <dialog> Modal: 256-Card Binder Filters */}
+      <CyberDialog
+        open={triadFiltersOpen}
+        onClose={() => setTriadFiltersOpen(false)}
+        badge={
+          <span className="pill-badge">
+            {filteredBinderCards.length} Matching Cards
+          </span>
+        }
+        title="Filter Card Collection"
+        footer={
+          <>
+            {activeBinderFilterCount > 0 && (
+              <button
+                type="button"
+                className="btn-ghost btn-compact"
+                onClick={() => {
+                  setSeriesFilter('ALL')
+                  setRarityFilter('ALL')
+                  setThemeFilter('ALL')
+                }}
+              >
+                Reset All
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-primary btn-compact"
+              onClick={() => setTriadFiltersOpen(false)}
+            >
+              Done
+            </button>
+          </>
+        }
+      >
+        <div className="control-group-block">
+          <span className="control-group-label">Season</span>
+          <div className="filter-scroll-row">
+            {(
+              [
+                ['ALL', `All ${totalCollectibleCount}`, 'cards'],
+                [1, 'S1 Origins (#1–128)', 'city-crest'],
+                [2, 'S2 Bluesky (#129–256)', 'sparkle'],
+              ] as const
+            ).map(([sKey, sLbl, sIcon]) => (
+              <button
+                key={String(sKey)}
+                type="button"
+                className={`mini-filter-btn btn-with-icon ${
+                  seriesFilter === sKey ? 'active' : ''
+                }`}
+                onClick={() => setSeriesFilter(sKey)}
+              >
+                <CyberIcon name={sIcon} size={13} />
+                <span>{sLbl}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="control-group-block">
+          <span className="control-group-label">Rarity</span>
+          <div className="filter-scroll-row">
+            {(['ALL', 5, 4, 3, 2, 1] as const).map((r) => (
+              <button
+                key={String(r)}
+                type="button"
+                className={`mini-filter-btn ${
+                  rarityFilter === r ? 'active' : ''
+                }`}
+                onClick={() => setRarityFilter(r)}
+              >
+                {r === 'ALL' ? 'All ★' : `${'★'.repeat(r)}`}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="control-group-block">
+          <span className="control-group-label">Card Theme</span>
+          <div className="filter-scroll-row">
+            {(
+              [
+                'ALL',
+                'GEOMETRY',
+                'SYNTH',
+                'ARCADE',
+                'CYBER',
+                'LORE',
+              ] as const
+            ).map((th) => (
+              <button
+                key={th}
+                type="button"
+                className={`mini-filter-btn ${
+                  themeFilter === th ? 'active' : ''
+                }`}
+                onClick={() => setThemeFilter(th)}
+              >
+                {th === 'ALL' ? 'All Themes' : th}
+              </button>
+            ))}
+          </div>
+        </div>
+      </CyberDialog>
     </div>
   )
 }

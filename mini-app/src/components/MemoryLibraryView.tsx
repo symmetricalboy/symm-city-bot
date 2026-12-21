@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { memoryApi } from '../api'
 import { triggerHaptic } from '../telegram'
 import type {
@@ -6,6 +6,7 @@ import type {
   MemoryDocumentItem,
   MemoryExplorePayload,
 } from '../types'
+import { CyberDialog } from './CyberDialog'
 import { CyberIcon, type CyberIconName } from './CyberIcon'
 
 export interface MemoryUserFilterPreset {
@@ -28,7 +29,7 @@ const QUICK_TOPIC_IDEAS = [
   'Smartwatches',
   'Guitar',
   'Philosophy',
-  'Jackpot',
+  'Music',
 ]
 
 function resolveShelfIcon(raw?: string): CyberIconName {
@@ -108,18 +109,18 @@ export function MemoryLibraryView({
       : null,
   )
 
-  // Searchable Citizen Filter Drawer
+  // Modals (<CyberDialog>) replacing inline Citizen Drawer & <details> Options
   const [showCitizenPicker, setShowCitizenPicker] = useState(false)
   const [citizenQuery, setCitizenQuery] = useState('')
+  const [memoryOptionsOpen, setMemoryOptionsOpen] = useState(false)
 
-  // Selected memory reader (split-pane on desktop >= 1180px OR modal dialog on smaller viewports)
+  // Selected memory reader (split-pane on desktop >= 1180px OR CyberDialog modal on smaller viewports)
   const [selectedDoc, setSelectedDoc] = useState<MemoryDocumentItem | null>(
     null,
   )
   const [relatedDocs, setRelatedDocs] = useState<MemoryDocumentItem[]>([])
   const [loadingDetail, setLoadingDetail] = useState(false)
   const [mobileModalOpen, setMobileModalOpen] = useState(false)
-  const readerDialogRef = useRef<HTMLDialogElement | null>(null)
 
   const PAGE_SIZE = 36
 
@@ -247,17 +248,6 @@ export function MemoryLibraryView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedDoc?.id])
 
-  // Sync mobile native <dialog>
-  useEffect(() => {
-    const dlg = readerDialogRef.current
-    if (!dlg) return
-    if (mobileModalOpen && selectedDoc) {
-      if (!dlg.open) dlg.showModal()
-    } else if (dlg.open) {
-      dlg.close()
-    }
-  }, [mobileModalOpen, selectedDoc])
-
   const openMemoryCard = (doc: MemoryDocumentItem) => {
     triggerHaptic('light')
     setSelectedDoc(doc)
@@ -325,29 +315,27 @@ export function MemoryLibraryView({
     activeScope !== 'ALL' ||
     selectedSubject !== null
 
+  const activeOptionsCount =
+    (sortBy !== 'recent' ? 1 : 0) + (activeScope !== 'ALL' ? 1 : 0)
+
   const renderReaderBody = (doc: MemoryDocumentItem, isModal: boolean) => (
     <div className="memory-reader-content">
-      <div className="memory-reader-top-badges">
-        <span className="pill-badge icon-inline-row">
-          <CyberIcon name={resolveShelfIcon(doc.shelf_icon)} size={13} />
-          <span>{doc.shelf_label}</span>
-        </span>
-        <span className="memory-scope-tag">
-          {doc.scope === 'COMMUNITY' ? 'COMMUNITY LORE' : doc.category_label}
-        </span>
-        {isModal && (
-          <button
-            type="button"
-            className="modal-close-btn"
-            aria-label="Close memory reader"
-            onClick={() => setMobileModalOpen(false)}
-          >
-            ✕
-          </button>
-        )}
-      </div>
-
-      <h2 className="memory-reader-title">{doc.title}</h2>
+      {!isModal && (
+        <>
+          <div className="memory-reader-top-badges">
+            <span className="pill-badge icon-inline-row">
+              <CyberIcon name={resolveShelfIcon(doc.shelf_icon)} size={13} />
+              <span>{doc.shelf_label}</span>
+            </span>
+            <span className="memory-scope-tag">
+              {doc.scope === 'COMMUNITY'
+                ? 'COMMUNITY LORE'
+                : doc.category_label}
+            </span>
+          </div>
+          <h2 className="memory-reader-title">{doc.title}</h2>
+        </>
+      )}
 
       <div className="memory-reader-subject-bar">
         <div className="icon-inline-row">
@@ -468,8 +456,8 @@ export function MemoryLibraryView({
   )
 
   return (
-    <div className="memory-library-shell cyber-view-enter">
-      {/* Clean Search & Citizen Filter Card */}
+    <div className="bento-stage bento-fill memory-library-bento cyber-view-enter">
+      {/* Stationary Top Search & Filter Toolbar Card */}
       <section className="panel-card cyber-bracket-card memory-search-bar-card">
         <div className="row-between">
           <h2 className="section-heading icon-inline-row">
@@ -480,25 +468,46 @@ export function MemoryLibraryView({
             </span>
           </h2>
           <div className="cxp-lb-btn-pair">
+            {selectedSubject?.userId && (
+              <button
+                type="button"
+                className="btn-secondary btn-xs btn-with-icon"
+                onClick={() => onOpenProfile(selectedSubject.userId!)}
+              >
+                <CyberIcon name="dossiers" size={13} />
+                <span>Dossier</span>
+              </button>
+            )}
             <button
               type="button"
-              className={`btn-secondary btn-xs btn-with-icon ${
-                selectedSubject?.userId ? 'active' : ''
+              className={`bento-modal-trigger ${
+                selectedSubject ? 'is-active' : ''
               }`}
-              aria-expanded={showCitizenPicker}
               onClick={() => {
                 triggerHaptic('select')
-                setShowCitizenPicker((v) => !v)
+                setShowCitizenPicker(true)
               }}
             >
-              <CyberIcon name={showCitizenPicker ? 'close' : 'user'} size={13} />
+              <CyberIcon name="user" size={13} />
               <span>
-                {showCitizenPicker
-                  ? 'Close'
-                  : selectedSubject
-                    ? selectedSubject.name
-                    : 'Filter by Citizen'}
+                {selectedSubject ? selectedSubject.name : 'Citizen'}
               </span>
+            </button>
+            <button
+              type="button"
+              className={`bento-modal-trigger ${
+                activeOptionsCount > 0 ? 'is-active' : ''
+              }`}
+              onClick={() => {
+                triggerHaptic('select')
+                setMemoryOptionsOpen(true)
+              }}
+            >
+              <CyberIcon name="sparkle" size={13} />
+              <span>Sort &amp; Topics</span>
+              {activeOptionsCount > 0 && (
+                <span className="bento-count-chip">{activeOptionsCount}</span>
+              )}
             </button>
             <button
               type="button"
@@ -508,6 +517,15 @@ export function MemoryLibraryView({
               <CyberIcon name="shuffle" size={13} />
               <span>Random</span>
             </button>
+            {hasActiveFilter && (
+              <button
+                type="button"
+                className="btn-secondary btn-xs"
+                onClick={clearAllFilters}
+              >
+                Reset
+              </button>
+            )}
           </div>
         </div>
 
@@ -539,235 +557,24 @@ export function MemoryLibraryView({
             </button>
           )}
         </div>
-
-        {/* Searchable Citizen Filter Drawer */}
-        {showCitizenPicker && (
-          <div className="target-picker-panel">
-            <label htmlFor={citizenSearchId} className="control-group-label">
-              Filter memories associated with a citizen:
-            </label>
-            <input
-              id={citizenSearchId}
-              type="search"
-              className="text-search-input"
-              placeholder="Search citizen name or @username..."
-              value={citizenQuery}
-              onChange={(e) => setCitizenQuery(e.target.value)}
-            />
-            <div className="target-member-scroll">
-              <button
-                type="button"
-                className={`target-member-row ${
-                  selectedSubject === null ? 'is-selected' : ''
-                }`}
-                onClick={() => {
-                  triggerHaptic('select')
-                  setSelectedSubject(null)
-                  setShowCitizenPicker(false)
-                }}
-              >
-                <strong>All Citizens &amp; Community Lore</strong>
-                <span className="muted-tag">
-                  {data?.stats.total_memories ?? ''}
-                </span>
-              </button>
-              {filteredCitizens.slice(0, 50).map((cit) => {
-                const isSel = selectedSubject?.userId === cit.user_id
-                return (
-                  <button
-                    key={cit.user_id}
-                    type="button"
-                    className={`target-member-row ${isSel ? 'is-selected' : ''}`}
-                    onClick={() => {
-                      triggerHaptic('select')
-                      setSelectedSubject({
-                        name: cit.display_name,
-                        userId: cit.user_id,
-                      })
-                      setShowCitizenPicker(false)
-                    }}
-                  >
-                    <div>
-                      <strong>{cit.display_name}</strong>
-                      {cit.username ? (
-                        <span className="muted-tag"> @{cit.username}</span>
-                      ) : null}
-                    </div>
-                    <span className="target-cxp-tag">
-                      {cit.memory_count}{' '}
-                      {cit.memory_count === 1 ? 'memory' : 'memories'}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Active Citizen Filter Callout with Direct Link to Profile */}
-        {selectedSubject && (
-          <div className="compare-ready-banner">
-            <span className="icon-inline-row">
-              <CyberIcon
-                name={selectedSubject.userId ? 'profile' : 'city-crest'}
-                size={16}
-              />
-              <span>
-                Filtered to: <strong>{selectedSubject.name}</strong>
-              </span>
-            </span>
-            <div className="cxp-lb-btn-pair">
-              {selectedSubject.userId && (
-                <button
-                  type="button"
-                  className="btn-secondary btn-xs btn-with-icon"
-                  onClick={() => onOpenProfile(selectedSubject.userId!)}
-                >
-                  <CyberIcon name="user" size={12} />
-                  <span>Citizen Dossier</span>
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn-secondary btn-xs"
-                onClick={() => {
-                  triggerHaptic('select')
-                  setSelectedSubject(null)
-                }}
-              >
-                Clear
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Active Search / Shelf Reset Bar */}
-        {hasActiveFilter && !selectedSubject && (
-          <div className="memory-active-filters-bar">
-            <div className="quiz-pill-wrap">
-              {debouncedQuery && (
-                <span className="quiz-ans-pill">
-                  Search: &ldquo;{debouncedQuery}&rdquo;
-                </span>
-              )}
-              {activeShelf !== 'all' && activeShelfObj && (
-                <span className="quiz-ans-pill">
-                  Shelf: {activeShelfObj.label}
-                </span>
-              )}
-              {activeScope !== 'ALL' && (
-                <span className="quiz-ans-pill">Scope: {activeScope}</span>
-              )}
-            </div>
-            <button
-              type="button"
-              className="ghost-btn tiny-btn"
-              onClick={clearAllFilters}
-            >
-              Reset
-            </button>
-          </div>
-        )}
-
-        {/* Progressive Disclosure: Sort, Scope & Quick Topic Ideas */}
-        <details className="cyber-disclosure">
-          <summary className="cyber-disclosure-summary">
-            <span>Sort Order &amp; Topic Suggestions</span>
-          </summary>
-          <div className="cyber-disclosure-body">
-            <div className="control-group-block">
-              <span className="control-group-label">Sort Memories By</span>
-              <div className="filter-scroll-row">
-                {(
-                  [
-                    ['recent', 'Most Recent'],
-                    ['featured', 'Top Signal'],
-                    ['alpha', 'Title A–Z'],
-                    ['random', 'Random Shuffle'],
-                  ] as const
-                ).map(([sKey, sLbl]) => (
-                  <button
-                    key={sKey}
-                    type="button"
-                    className={`mini-filter-btn ${sortBy === sKey ? 'active' : ''}`}
-                    onClick={() => {
-                      triggerHaptic('select')
-                      setSortBy(sKey)
-                      if (sKey === 'random') setShuffleNonce((n) => n + 1)
-                    }}
-                  >
-                    {sLbl}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="control-group-block">
-              <span className="control-group-label">Memory Scope</span>
-              <div className="filter-scroll-row">
-                {(
-                  [
-                    ['ALL', 'All Memories'],
-                    ['COMMUNITY', 'Community Lore Only'],
-                    ['USER', 'Citizen Memories Only'],
-                  ] as const
-                ).map(([scKey, scLbl]) => (
-                  <button
-                    key={scKey}
-                    type="button"
-                    className={`mini-filter-btn ${
-                      activeScope === scKey ? 'active' : ''
-                    }`}
-                    onClick={() => {
-                      triggerHaptic('select')
-                      setActiveScope(scKey)
-                    }}
-                  >
-                    {scLbl}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="control-group-block">
-              <span className="control-group-label">Topic Suggestions</span>
-              <div className="memory-quick-topics-row">
-                {QUICK_TOPIC_IDEAS.map((topic) => (
-                  <button
-                    key={topic}
-                    type="button"
-                    className="chip-btn"
-                    onClick={() => {
-                      triggerHaptic('select')
-                      setSearchInput(topic)
-                      setDebouncedQuery(topic)
-                    }}
-                  >
-                    {topic}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        </details>
       </section>
 
       {err && (
-        <div className="quiz-toast-banner quiz-toast-err">
+        <div className="quiz-toast-floating quiz-toast-banner quiz-toast-err">
           <CyberIcon name="error" size={16} />
           <span>{err}</span>
         </div>
       )}
 
-      {/* ==================== MEMORY ARCHIVE WORKSPACE ==================== */}
+      {/* ==================== SYMMETRICAL 3-PANE MEMORY BENTO WORKSPACE ==================== */}
       <div className="memory-explorer-workspace">
-        {/* Category Shelves: Horizontal pills on mobile, sticky left shelf sidebar on desktop */}
+        {/* Pane 1: Category Shelves (Horizontal pill strip on mobile; full-height Bento column on desktop) */}
         <aside
-          className="memory-facets-rail panel-card cyber-bracket-card"
+          className="memory-facets-rail panel-card cyber-bracket-card bento-card"
           aria-label="Memory shelves"
         >
-          <div className="memory-facet-section">
-            <div className="memory-facet-heading">CATEGORIES</div>
+          <div className="memory-facet-heading">CATEGORIES</div>
+          <div className="memory-shelves-scroll">
             <div className="memory-shelves-list">
               {(data?.shelves ?? []).map((sh) => {
                 const isActive = activeShelf === sh.key
@@ -796,149 +603,315 @@ export function MemoryLibraryView({
           </div>
         </aside>
 
-        {/* Main Memory Cards Feed */}
-        <div className="memory-results-column">
-          {activeShelfObj && (
-            <div className="memory-results-header">
+        {/* Pane 2: Stationary Memory Feed Bento Card with Internal Scroll */}
+        <section className="memory-results-column panel-card cyber-bracket-card bento-card bento-card-expand">
+          <header className="bento-card-header">
+            <div className="row-between">
               <strong className="icon-inline-row">
                 <CyberIcon
-                  name={resolveShelfIcon(activeShelfObj.icon)}
+                  name={resolveShelfIcon(activeShelfObj?.icon)}
                   size={17}
                 />
-                <span>{activeShelfObj.label}</span>
+                <span>{activeShelfObj?.label ?? 'All Memories'}</span>
               </strong>
               <span className="tiny muted">
                 {items.length} of {data?.total_matching ?? 0} entries
               </span>
             </div>
-          )}
+          </header>
 
-          {loading && items.length === 0 ? (
-            <div className="panel empty-panel">
-              <div className="spinner" />
-              <p className="muted">Searching AI memory index...</p>
-            </div>
-          ) : items.length === 0 ? (
-            <div className="panel empty-panel cyber-bracket-card">
-              <CyberIcon name="memories" size={44} />
-              <h3>No Matching Memories Found</h3>
-              <p className="muted small">
-                Try clearing a filter or searching a different keyword.
-              </p>
-              <button
-                type="button"
-                className="primary-btn"
-                onClick={clearAllFilters}
-              >
-                Reset All Filters
-              </button>
-            </div>
-          ) : (
-            <>
-              <div className="memory-cards-grid">
-                {items.map((doc) => {
-                  const isSelected = selectedDoc?.id === doc.id
-                  return (
-                    <article
-                      key={doc.id}
-                      className={`memory-doc-card cyber-bracket-card ${
-                        isSelected ? 'is-selected' : ''
-                      }`}
-                    >
-                      <div className="memory-doc-card-top">
-                        <span className="memory-cat-badge icon-inline-row">
-                          <CyberIcon
-                            name={resolveShelfIcon(doc.shelf_icon)}
-                            size={13}
-                          />
-                          <span>{doc.shelf_label}</span>
-                        </span>
-                        <span className="memory-subject-pill">
-                          {doc.subject_name}
-                        </span>
-                      </div>
-
-                      <h3 className="memory-doc-title">
-                        <button
-                          type="button"
-                          className="memory-card-open-btn"
-                          onClick={() => openMemoryCard(doc)}
-                        >
-                          {doc.title}
-                        </button>
-                      </h3>
-
-                      <p className="memory-doc-summary">
-                        {doc.summary || doc.content}
-                      </p>
-
-                      <div className="memory-doc-foot">
-                        <span className="tiny muted">
-                          {doc.updated_at ? formatMemoryDate(doc.updated_at) : ''}
-                        </span>
-                        <span className="memory-read-cue">Read →</span>
-                      </div>
-                    </article>
-                  )
-                })}
+          <div className="bento-scroll-body">
+            {loading && items.length === 0 ? (
+              <div className="empty-panel">
+                <div className="spinner" />
+                <p className="muted">Searching AI memory index...</p>
               </div>
-
-              {data && items.length < data.total_matching && (
+            ) : items.length === 0 ? (
+              <div className="empty-panel">
+                <CyberIcon name="memories" size={44} />
+                <h3>No Matching Memories Found</h3>
+                <p className="muted small">
+                  Try clearing a filter or searching a different keyword.
+                </p>
                 <button
                   type="button"
-                  className="btn-secondary btn-wide btn-with-icon"
-                  disabled={loadingMore}
-                  onClick={() => void fetchMemories(items.length, true)}
+                  className="primary-btn"
+                  onClick={clearAllFilters}
                 >
-                  <CyberIcon name="refresh" size={15} />
-                  <span>
-                    {loadingMore
-                      ? 'Loading...'
-                      : `Load More (${items.length} / ${data.total_matching})`}
-                  </span>
+                  Reset All Filters
                 </button>
-              )}
-            </>
-          )}
-        </div>
+              </div>
+            ) : (
+              <div className="stack-list">
+                <div className="memory-cards-grid">
+                  {items.map((doc) => {
+                    const isSelected = selectedDoc?.id === doc.id
+                    return (
+                      <article
+                        key={doc.id}
+                        className={`memory-doc-card cyber-bracket-card ${
+                          isSelected ? 'is-selected' : ''
+                        }`}
+                      >
+                        <div className="memory-doc-card-top">
+                          <span className="memory-cat-badge icon-inline-row">
+                            <CyberIcon
+                              name={resolveShelfIcon(doc.shelf_icon)}
+                              size={13}
+                            />
+                            <span>{doc.shelf_label}</span>
+                          </span>
+                          <span className="memory-subject-pill">
+                            {doc.subject_name}
+                          </span>
+                        </div>
 
-        {/* Desktop Split-Pane Memory Reader (visible >= 1180px) */}
+                        <h3 className="memory-doc-title">
+                          <button
+                            type="button"
+                            className="memory-card-open-btn"
+                            onClick={() => openMemoryCard(doc)}
+                          >
+                            {doc.title}
+                          </button>
+                        </h3>
+
+                        <p className="memory-doc-summary">
+                          {doc.summary || doc.content}
+                        </p>
+
+                        <div className="memory-doc-foot">
+                          <span className="tiny muted">
+                            {doc.updated_at
+                              ? formatMemoryDate(doc.updated_at)
+                              : ''}
+                          </span>
+                          <span className="memory-read-cue">Read →</span>
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+
+                {data && items.length < data.total_matching && (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-wide btn-with-icon"
+                    disabled={loadingMore}
+                    onClick={() => void fetchMemories(items.length, true)}
+                  >
+                    <CyberIcon name="refresh" size={15} />
+                    <span>
+                      {loadingMore
+                        ? 'Loading...'
+                        : `Load More (${items.length} / ${data.total_matching})`}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Pane 3: Desktop Split-Pane Memory Reader Bento Card (visible >= 1180px) */}
         <aside
-          className="memory-desktop-reader panel-card cyber-bracket-card"
+          className="memory-desktop-reader panel-card cyber-bracket-card bento-card"
           aria-label="Selected memory reader"
         >
-          {selectedDoc ? (
-            renderReaderBody(selectedDoc, false)
-          ) : (
-            <div className="empty-panel">
-              <CyberIcon name="memories" size={44} />
-              <p className="muted small">
-                Select any memory card to read the full entry and see connected
-                memories.
-              </p>
-            </div>
-          )}
+          <div className="bento-scroll-body">
+            {selectedDoc ? (
+              renderReaderBody(selectedDoc, false)
+            ) : (
+              <div className="empty-panel">
+                <CyberIcon name="memories" size={44} />
+                <p className="muted small">
+                  Select any memory card to read the full entry and see
+                  connected memories.
+                </p>
+              </div>
+            )}
+          </div>
         </aside>
       </div>
 
-      {/* Mobile / Tablet Native <dialog> Reader Modal */}
-      <dialog
-        ref={readerDialogRef}
-        className="triad-modal memory-reader-dialog"
-        aria-label="Memory details"
-        onClose={() => setMobileModalOpen(false)}
-        onClick={(e) => {
-          if (e.target === readerDialogRef.current) {
-            setMobileModalOpen(false)
-          }
-        }}
+      {/* ==================== MODAL 1: FILTER BY CITIZEN ==================== */}
+      <CyberDialog
+        open={showCitizenPicker}
+        onClose={() => setShowCitizenPicker(false)}
+        title="Filter Memories by Citizen"
       >
-        {selectedDoc && (
-          <div className="modal-inner memory-modal-inner">
-            {renderReaderBody(selectedDoc, true)}
+        <div className="stack-list">
+          <label htmlFor={citizenSearchId} className="visually-hidden">
+            Search citizen name or @username
+          </label>
+          <input
+            id={citizenSearchId}
+            type="search"
+            className="text-search-input"
+            placeholder="Search citizen name or @username..."
+            value={citizenQuery}
+            onChange={(e) => setCitizenQuery(e.target.value)}
+          />
+          <div className="target-member-scroll">
+            <button
+              type="button"
+              className={`target-member-row ${
+                selectedSubject === null ? 'is-selected' : ''
+              }`}
+              onClick={() => {
+                triggerHaptic('select')
+                setSelectedSubject(null)
+                setShowCitizenPicker(false)
+              }}
+            >
+              <strong>All Citizens &amp; Community Lore</strong>
+              <span className="muted-tag">
+                {data?.stats.total_memories ?? ''}
+              </span>
+            </button>
+            {filteredCitizens.slice(0, 50).map((cit) => {
+              const isSel = selectedSubject?.userId === cit.user_id
+              return (
+                <button
+                  key={cit.user_id}
+                  type="button"
+                  className={`target-member-row ${isSel ? 'is-selected' : ''}`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setSelectedSubject({
+                      name: cit.display_name,
+                      userId: cit.user_id,
+                    })
+                    setShowCitizenPicker(false)
+                  }}
+                >
+                  <div>
+                    <strong>{cit.display_name}</strong>
+                    {cit.username ? (
+                      <span className="muted-tag"> @{cit.username}</span>
+                    ) : null}
+                  </div>
+                  <span className="target-cxp-tag">
+                    {cit.memory_count}{' '}
+                    {cit.memory_count === 1 ? 'memory' : 'memories'}
+                  </span>
+                </button>
+              )
+            })}
           </div>
-        )}
-      </dialog>
+        </div>
+      </CyberDialog>
+
+      {/* ==================== MODAL 2: SORT, SCOPE & TOPIC SUGGESTIONS ==================== */}
+      <CyberDialog
+        open={memoryOptionsOpen}
+        onClose={() => setMemoryOptionsOpen(false)}
+        title="Sort Order, Scope & Topics"
+      >
+        <div className="stack-list">
+          <div className="control-group-block">
+            <span className="control-group-label">Sort Memories By</span>
+            <div className="filter-scroll-row">
+              {(
+                [
+                  ['recent', 'Most Recent'],
+                  ['featured', 'Top Signal'],
+                  ['alpha', 'Title A–Z'],
+                  ['random', 'Random Shuffle'],
+                ] as const
+              ).map(([sKey, sLbl]) => (
+                <button
+                  key={sKey}
+                  type="button"
+                  className={`mini-filter-btn ${sortBy === sKey ? 'active' : ''}`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setSortBy(sKey)
+                    if (sKey === 'random') setShuffleNonce((n) => n + 1)
+                  }}
+                >
+                  {sLbl}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="control-group-block">
+            <span className="control-group-label">Memory Scope</span>
+            <div className="filter-scroll-row">
+              {(
+                [
+                  ['ALL', 'All Memories'],
+                  ['COMMUNITY', 'Community Lore Only'],
+                  ['USER', 'Citizen Memories Only'],
+                ] as const
+              ).map(([scKey, scLbl]) => (
+                <button
+                  key={scKey}
+                  type="button"
+                  className={`mini-filter-btn ${
+                    activeScope === scKey ? 'active' : ''
+                  }`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setActiveScope(scKey)
+                  }}
+                >
+                  {scLbl}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="control-group-block">
+            <span className="control-group-label">Quick Topic Suggestions</span>
+            <div className="memory-quick-topics-row">
+              {QUICK_TOPIC_IDEAS.map((topic) => (
+                <button
+                  key={topic}
+                  type="button"
+                  className="chip-btn"
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setSearchInput(topic)
+                    setDebouncedQuery(topic)
+                    setMemoryOptionsOpen(false)
+                  }}
+                >
+                  {topic}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </CyberDialog>
+
+      {/* ==================== MODAL 3: MOBILE / TABLET MEMORY READER ==================== */}
+      <CyberDialog
+        open={mobileModalOpen && Boolean(selectedDoc)}
+        onClose={() => setMobileModalOpen(false)}
+        badge={
+          selectedDoc ? (
+            <>
+              <span className="pill-badge icon-inline-row">
+                <CyberIcon
+                  name={resolveShelfIcon(selectedDoc.shelf_icon)}
+                  size={13}
+                />
+                <span>{selectedDoc.shelf_label}</span>
+              </span>
+              <span className="memory-scope-tag">
+                {selectedDoc.scope === 'COMMUNITY'
+                  ? 'COMMUNITY LORE'
+                  : selectedDoc.category_label}
+              </span>
+            </>
+          ) : undefined
+        }
+        title={selectedDoc?.title ?? 'Memory Entry'}
+      >
+        {selectedDoc && renderReaderBody(selectedDoc, true)}
+      </CyberDialog>
     </div>
   )
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { clickerApi } from '../api'
 import { triggerHaptic } from '../telegram'
 import { CitizenAvatar } from './CitizenAvatar'
+import { CyberDialog } from './CyberDialog'
 import type {
   ClickerBootstrapPayload,
   ClickerColorwayDef,
@@ -266,6 +267,7 @@ export function ClickerGameView({
   const [feverCharge, setFeverCharge] = useState(0) // 0..100
   const [feverUntilMs, setFeverUntilMs] = useState(0)
   const [isPressedVisual, setIsPressedVisual] = useState(false)
+  const [milestonesOpen, setMilestonesOpen] = useState(false)
 
   // Floating Golden Disco Orb state
   const [discoOrb, setDiscoOrb] = useState<{
@@ -925,78 +927,23 @@ export function ClickerGameView({
   }
 
   return (
-    <div className="tab-panel-inner">
-      {/* ================= PAGE 1: THE BIG DUMB BUTTON STAGE ================= */}
+    <div className="bento-stage bento-fill bento-compact-h">
+      {/* ================= PAGE 1: THE BIG DUMB BUTTON STAGE (SYMMETRICAL 2-COLUMN BENTO) ================= */}
       <div
         role="tabpanel"
         aria-labelledby="clicker-tab-play"
+        className="bento-tabpanel"
         hidden={activePage !== 'play'}
       >
         {activePage === 'play' && (
-          <div className="tab-panel-inner">
-            {/* Auto-Click Piggy Bank Card */}
-            <section
-              className={`panel-card piggy-bank-card ${
-                isBankFull ? 'piggy-bank-full' : ''
-              }`}
-            >
-              <div className="row-between">
-                <div>
-                  <div className="piggy-title-line icon-inline-row">
-                    <CyberIcon name="bank" size={16} />
-                    <span>Auto-Click Piggy Bank</span>
-                    {state.auto_per_min > 0 ? (
-                      <span className="piggy-rate-pill">
-                        +{state.auto_per_min}/min
-                      </span>
-                    ) : (
-                      <span className="muted-tag">Off (Upgrade Auto-Clicker!)</span>
-                    )}
-                  </div>
-                  <div className="piggy-amount-readout">
-                    <strong>{collectibleBank.toLocaleString()}</strong> /{' '}
-                    {state.bank_capacity.toLocaleString()} CXP
-                    {isBankFull && (
-                      <span className="bank-full-tag"> &bull; FULL! COLLECT NOW</span>
-                    )}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  className={`btn-compact btn-with-icon ${
-                    collectibleBank > 0 ? 'btn-primary piggy-collect-pulse' : 'btn-secondary'
-                  }`}
-                  disabled={collectibleBank <= 0 || busyShop}
-                  onClick={() => void handleCollectBank()}
-                >
-                  {collectibleBank > 0 ? (
-                    <>
-                      <CyberIcon name="cxp-coin" size={15} />
-                      <span>Collect +{collectibleBank.toLocaleString()}</span>
-                    </>
-                  ) : (
-                    <span>Empty</span>
-                  )}
-                </button>
-              </div>
-
-              <div className="piggy-meter-track" aria-hidden="true">
-                <div
-                  className="piggy-meter-fill"
-                  style={{ width: `${bankFillPct}%` }}
-                />
-              </div>
-            </section>
-
-            {/* Main Interactive Glitter Stage & Big Dumb Button */}
+          <div className="clicker-play-bento">
+            {/* Main Interactive Glitter Stage & Big Dumb Button (Left Column on Desktop) */}
             <section
               ref={stageRef}
-              className={`panel-card clicker-stage-card ${
+              className={`panel-card clicker-stage-card clicker-bento-stage ${
                 isFeverActive ? 'is-disco-fever' : ''
               }`}
             >
-              {/* Top Mini Status Strip */}
               <div className="clicker-hud-strip">
                 <span className="clicker-stat-pill icon-inline-row">
                   <CyberIcon name="clicker" size={15} />
@@ -1015,14 +962,18 @@ export function ClickerGameView({
                   type="button"
                   className="sfx-mute-btn btn-with-icon"
                   onClick={handleToggleMute}
-                  aria-label={muted ? 'Unmute clicker sounds' : 'Mute clicker sounds'}
+                  aria-label={
+                    muted ? 'Unmute clicker sounds' : 'Mute clicker sounds'
+                  }
                 >
-                  <CyberIcon name={muted ? 'speaker-mute' : 'speaker'} size={14} />
+                  <CyberIcon
+                    name={muted ? 'speaker-mute' : 'speaker'}
+                    size={14}
+                  />
                   <span>{muted ? 'Muted' : 'SFX'}</span>
                 </button>
               </div>
 
-              {/* Disco Fever Banner or Combo Bar */}
               <div className="fever-meter-wrap">
                 <div className="row-between tiny-meter-labels">
                   <span className="icon-inline-row">
@@ -1054,7 +1005,10 @@ export function ClickerGameView({
                       }}
                     />
                   </div>
-                  <div className="energy-bar-track" title="Boosted Tap Capacitor">
+                  <div
+                    className="energy-bar-track"
+                    title="Boosted Tap Capacitor"
+                  >
                     <div
                       className="energy-bar-fill"
                       style={{ width: `${energyPct}%` }}
@@ -1063,14 +1017,12 @@ export function ClickerGameView({
                 </div>
               </div>
 
-              {/* 60fps Particle Canvas Overlay */}
               <canvas
                 ref={canvasRef}
                 className="clicker-particle-canvas"
                 aria-hidden="true"
               />
 
-              {/* Shockwave Rings */}
               {rings.map((r) => (
                 <span
                   key={r.id}
@@ -1084,7 +1036,6 @@ export function ClickerGameView({
                 />
               ))}
 
-              {/* Floating +CXP Popups */}
               {popups.map((p) => (
                 <span
                   key={p.id}
@@ -1098,7 +1049,6 @@ export function ClickerGameView({
                 </span>
               ))}
 
-              {/* Floating Bonus Golden Disco Orb */}
               {discoOrb && (
                 <button
                   type="button"
@@ -1114,7 +1064,6 @@ export function ClickerGameView({
                 </button>
               )}
 
-              {/* THE BIG DUMB BUTTON */}
               <div className="big-dumb-housing">
                 <button
                   type="button"
@@ -1150,7 +1099,8 @@ export function ClickerGameView({
                     {activeTitleObj.label}
                   </span>
                   <span className="big-dumb-reward">
-                    +{hasCharge ? state.tap_power + (isFeverActive ? 1 : 0) : 1} CXP
+                    +{hasCharge ? state.tap_power + (isFeverActive ? 1 : 0) : 1}{' '}
+                    CXP
                   </span>
                 </button>
               </div>
@@ -1161,27 +1111,155 @@ export function ClickerGameView({
                   : 'Capacitor recharging — taps grant classic +1 CXP while charge refills!'}
               </p>
             </section>
+
+            {/* Right Column on Desktop: Auto-Click Piggy Bank + Reactor Telemetry */}
+            <div className="clicker-bento-side">
+              <section
+                className={`panel-card cyber-bracket-card piggy-bank-card ${
+                  isBankFull ? 'piggy-bank-full' : ''
+                }`}
+              >
+                <div className="row-between">
+                  <div>
+                    <div className="piggy-title-line icon-inline-row">
+                      <CyberIcon name="bank" size={16} />
+                      <span>Auto-Click Piggy Bank</span>
+                      {state.auto_per_min > 0 ? (
+                        <span className="piggy-rate-pill">
+                          +{state.auto_per_min}/min
+                        </span>
+                      ) : (
+                        <span className="muted-tag">Off</span>
+                      )}
+                    </div>
+                    <div className="piggy-amount-readout">
+                      <strong>{collectibleBank.toLocaleString()}</strong> /{' '}
+                      {state.bank_capacity.toLocaleString()} CXP
+                      {isBankFull && (
+                        <span className="bank-full-tag"> &bull; FULL!</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`btn-compact btn-with-icon ${
+                      collectibleBank > 0
+                        ? 'btn-primary piggy-collect-pulse'
+                        : 'btn-secondary'
+                    }`}
+                    disabled={collectibleBank <= 0 || busyShop}
+                    onClick={() => void handleCollectBank()}
+                  >
+                    {collectibleBank > 0 ? (
+                      <>
+                        <CyberIcon name="cxp-coin" size={15} />
+                        <span>Collect +{collectibleBank.toLocaleString()}</span>
+                      </>
+                    ) : (
+                      <span>Empty</span>
+                    )}
+                  </button>
+                </div>
+
+                <div className="piggy-meter-track" aria-hidden="true">
+                  <div
+                    className="piggy-meter-fill"
+                    style={{ width: `${bankFillPct}%` }}
+                  />
+                </div>
+              </section>
+
+              {/* Desktop Symmetrical Companion Card: Reactor Telemetry & Milestones */}
+              <section className="panel-card cyber-bracket-card clicker-desktop-telemetry">
+                <div className="row-between">
+                  <h3 className="sub-heading icon-inline-row">
+                    <CyberIcon name="bolt" size={17} />
+                    <span>Button Telemetry</span>
+                  </h3>
+                  <button
+                    type="button"
+                    className="bento-modal-trigger"
+                    onClick={() => setMilestonesOpen(true)}
+                  >
+                    <CyberIcon name="trophy" size={13} />
+                    <span>
+                      Milestones ({state.claimed_milestones.length}/
+                      {catalog.milestones.length})
+                    </span>
+                  </button>
+                </div>
+
+                <div className="build-tile-stats-grid">
+                  <div className="build-mini-stat">
+                    <span>Tap Power</span>
+                    <strong>+{state.tap_power} CXP</strong>
+                  </div>
+                  <div className="build-mini-stat">
+                    <span>3× Crit Luck</span>
+                    <strong>{state.crit_pct}%</strong>
+                  </div>
+                  <div className="build-mini-stat">
+                    <span>Capacitor</span>
+                    <strong>
+                      {Math.floor(liveEnergy)} / {state.max_energy}
+                    </strong>
+                  </div>
+                  <div className="build-mini-stat">
+                    <span>Total Taps</span>
+                    <strong>{displayedTaps.toLocaleString()}</strong>
+                  </div>
+                </div>
+
+                <p className="tiny-hint" style={{ marginBlockStart: 'auto' }}>
+                  Active Style: <strong>{activeColorway.name}</strong> &bull;
+                  Label: <strong>“{activeTitleObj.label}”</strong>
+                </p>
+              </section>
+            </div>
           </div>
         )}
       </div>
 
-      {/* ================= PAGE 2: MECHANICAL UPGRADES ================= */}
+      {/* ================= PAGE 2: MECHANICAL UPGRADES (STATIONARY BENTO + MILESTONES MODAL) ================= */}
       <div
         role="tabpanel"
         aria-labelledby="clicker-tab-upgrades"
+        className="bento-tabpanel"
         hidden={activePage !== 'upgrades'}
       >
         {activePage === 'upgrades' && (
-          <div className="tab-panel-inner">
-            <section className="panel-card cyber-bracket-card">
-              <h2 className="section-heading icon-inline-row">
-                <CyberIcon name="bolt" size={20} />
-                <span>Clicker Upgrades</span>
-              </h2>
+          <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
+            <div className="bento-card-header">
+              <div className="row-between">
+                <h2 className="section-heading icon-inline-row">
+                  <CyberIcon name="bolt" size={20} />
+                  <span>Clicker Upgrades</span>
+                </h2>
+                <button
+                  type="button"
+                  className="bento-modal-trigger"
+                  onClick={() => setMilestonesOpen(true)}
+                >
+                  <CyberIcon name="trophy" size={14} />
+                  <span>
+                    Milestones ({state.claimed_milestones.length}/
+                    {catalog.milestones.length})
+                  </span>
+                </button>
+              </div>
+            </div>
 
+            <div className="bento-scroll-body">
               <div className="clicker-upgrades-list">
                 {(
-                  ['click', 'auto', 'bank', 'luck', 'capacitor'] as ClickerUpgradeTrackKey[]
+                  [
+                    'click',
+                    'auto',
+                    'bank',
+                    'luck',
+                    'capacitor',
+                  ] as ClickerUpgradeTrackKey[]
                 ).map((tKey) => {
                   const track = catalog.upgrades[tKey]
                   const lvlMap: Record<ClickerUpgradeTrackKey, number> = {
@@ -1194,7 +1272,9 @@ export function ClickerGameView({
                   const curLvl = lvlMap[tKey]
                   const curTier = track.tiers[curLvl]
                   const nextTier = track.tiers[curLvl + 1] ?? null
-                  const canAfford = nextTier ? displayedCxp >= nextTier.cost : false
+                  const canAfford = nextTier
+                    ? displayedCxp >= nextTier.cost
+                    : false
 
                   return (
                     <div key={tKey} className="upgrade-track-card">
@@ -1206,7 +1286,8 @@ export function ClickerGameView({
                           <div>
                             <strong>{track.name}</strong>
                             <div className="tiny-hint">
-                              Lv.{curLvl}/{track.tiers.length - 1} • {curTier.name}
+                              Lv.{curLvl}/{track.tiers.length - 1} •{' '}
+                              {curTier.name}
                             </div>
                           </div>
                         </div>
@@ -1220,7 +1301,6 @@ export function ClickerGameView({
 
                       <p className="upgrade-desc">{track.description}</p>
 
-                      {/* Level Pips */}
                       <div className="upgrade-pips-row" aria-hidden="true">
                         {track.tiers.slice(1).map((t) => (
                           <span
@@ -1253,58 +1333,21 @@ export function ClickerGameView({
                   )
                 })}
               </div>
-            </section>
-
-            {/* Progressive Disclosure: Clicker Bonus Milestones */}
-            <section className="panel-card">
-              <details className="cyber-disclosure">
-                <summary className="cyber-disclosure-summary">
-                  <span>
-                    Clicker Bonus Milestones ({state.claimed_milestones.length}/
-                    {catalog.milestones.length} Unlocked)
-                  </span>
-                </summary>
-                <div className="cyber-disclosure-body">
-                  <div className="milestones-grid">
-                    {catalog.milestones.map((ms) => {
-                      const unlocked = state.claimed_milestones.includes(ms.key)
-                      return (
-                        <div
-                          key={ms.key}
-                          className={`milestone-tile ${unlocked ? 'unlocked' : ''}`}
-                        >
-                          <span className="ms-icon">
-                            <CyberTokenIcon
-                              token={ms.icon}
-                              fallback="medal"
-                              size={20}
-                            />
-                          </span>
-                          <div className="ms-body">
-                            <strong>{ms.name}</strong>
-                            <span className="tiny-hint">{ms.desc}</span>
-                          </div>
-                          <span className="ms-reward">+{ms.reward_cxp}</span>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              </details>
-            </section>
-          </div>
+            </div>
+          </section>
         )}
       </div>
 
-      {/* ================= PAGE 3: DECORATIVE COLORWAYS, FX, SFX & ENGRAVINGS ================= */}
+      {/* ================= PAGE 3: DECORATIVE COLORWAYS, FX, SFX & ENGRAVINGS (STATIONARY BENTO) ================= */}
       <div
         role="tabpanel"
         aria-labelledby="clicker-tab-style"
+        className="bento-tabpanel"
         hidden={activePage !== 'style'}
       >
         {activePage === 'style' && (
-          <div className="tab-panel-inner">
-            <section className="panel-card cyber-bracket-card">
+          <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
+            <div className="bento-card-header">
               <h2 className="section-heading icon-inline-row">
                 <CyberIcon name="palette" size={20} />
                 <span>Button Style &amp; FX</span>
@@ -1351,8 +1394,9 @@ export function ClickerGameView({
                   </button>
                 ))}
               </div>
+            </div>
 
-              {/* 1. Big Dumb Button Colorways */}
+            <div className="bento-scroll-body">
               {styleCategory === 'colorway' && (
                 <div className="cosmetic-grid">
                   {catalog.colorways.map((cw) => {
@@ -1388,8 +1432,12 @@ export function ClickerGameView({
                                 ? 'btn-primary'
                                 : 'btn-secondary'
                           }`}
-                          disabled={equipped || (!owned && !canAfford) || busyShop}
-                          onClick={() => void handleCosmeticAction('colorway', cw.key)}
+                          disabled={
+                            equipped || (!owned && !canAfford) || busyShop
+                          }
+                          onClick={() =>
+                            void handleCosmeticAction('colorway', cw.key)
+                          }
                         >
                           {equipped
                             ? 'Equipped'
@@ -1403,7 +1451,6 @@ export function ClickerGameView({
                 </div>
               )}
 
-              {/* 2. Particle & Glitter Packs */}
               {styleCategory === 'particle' && (
                 <div className="cosmetic-grid">
                   {catalog.particles.map((pk) => {
@@ -1417,7 +1464,11 @@ export function ClickerGameView({
                       >
                         <div className="cosmetic-preview-row">
                           <span className="cosmetic-big-icon">
-                            <CyberTokenIcon token={pk.icon} fallback="sparkle" size={24} />
+                            <CyberTokenIcon
+                              token={pk.icon}
+                              fallback="sparkle"
+                              size={24}
+                            />
                           </span>
                           <div className="cosmetic-meta">
                             <strong>{pk.name}</strong>
@@ -1433,8 +1484,12 @@ export function ClickerGameView({
                                 ? 'btn-primary'
                                 : 'btn-secondary'
                           }`}
-                          disabled={equipped || (!owned && !canAfford) || busyShop}
-                          onClick={() => void handleCosmeticAction('particle', pk.key)}
+                          disabled={
+                            equipped || (!owned && !canAfford) || busyShop
+                          }
+                          onClick={() =>
+                            void handleCosmeticAction('particle', pk.key)
+                          }
                         >
                           {equipped
                             ? 'Equipped'
@@ -1448,7 +1503,6 @@ export function ClickerGameView({
                 </div>
               )}
 
-              {/* 3. Procedural Synth Sound Packs */}
               {styleCategory === 'sfx' && (
                 <div className="cosmetic-grid">
                   {catalog.sfx.map((sk) => {
@@ -1462,7 +1516,11 @@ export function ClickerGameView({
                       >
                         <div className="cosmetic-preview-row">
                           <span className="cosmetic-big-icon">
-                            <CyberTokenIcon token={sk.icon} fallback="speaker" size={24} />
+                            <CyberTokenIcon
+                              token={sk.icon}
+                              fallback="speaker"
+                              size={24}
+                            />
                           </span>
                           <div className="cosmetic-meta">
                             <strong>{sk.name}</strong>
@@ -1486,8 +1544,12 @@ export function ClickerGameView({
                                 ? 'btn-primary'
                                 : 'btn-secondary'
                           }`}
-                          disabled={equipped || (!owned && !canAfford) || busyShop}
-                          onClick={() => void handleCosmeticAction('sfx', sk.key)}
+                          disabled={
+                            equipped || (!owned && !canAfford) || busyShop
+                          }
+                          onClick={() =>
+                            void handleCosmeticAction('sfx', sk.key)
+                          }
                         >
                           {equipped
                             ? 'Equipped'
@@ -1501,7 +1563,6 @@ export function ClickerGameView({
                 </div>
               )}
 
-              {/* 4. Custom Button Engravings */}
               {styleCategory === 'title' && (
                 <div className="cosmetic-grid">
                   {catalog.titles.map((tk) => {
@@ -1526,8 +1587,12 @@ export function ClickerGameView({
                                   ? 'btn-primary'
                                   : 'btn-secondary'
                             }`}
-                            disabled={equipped || (!owned && !canAfford) || busyShop}
-                            onClick={() => void handleCosmeticAction('title', tk.key)}
+                            disabled={
+                              equipped || (!owned && !canAfford) || busyShop
+                            }
+                            onClick={() =>
+                              void handleCosmeticAction('title', tk.key)
+                            }
                           >
                             {equipped
                               ? 'Active'
@@ -1541,30 +1606,38 @@ export function ClickerGameView({
                   })}
                 </div>
               )}
-            </section>
-          </div>
+            </div>
+          </section>
         )}
       </div>
 
-      {/* ================= PAGE 4: CXP CLICKER LEADERBOARD ================= */}
+      {/* ================= PAGE 4: CXP CLICKER LEADERBOARD (CENTERED BENTO) ================= */}
       <div
         role="tabpanel"
         aria-labelledby="clicker-tab-ranks"
+        className="bento-tabpanel"
         hidden={activePage !== 'ranks'}
       >
         {activePage === 'ranks' && (
-          <div className="tab-panel-inner">
-            <section className="panel-card cyber-bracket-card leaderboard-centered-panel">
-              <h2 className="section-heading icon-inline-row">
-                <CyberIcon name="trophy" size={20} />
-                <span>CXP Clicker Leaderboard</span>
-              </h2>
+          <div className="bento-stage bento-fit">
+            <section className="panel-card cyber-bracket-card leaderboard-centered-panel bento-card">
+              <div className="bento-card-header">
+                <div className="row-between">
+                  <h2 className="section-heading icon-inline-row">
+                    <CyberIcon name="trophy" size={20} />
+                    <span>CXP Clicker Leaderboard</span>
+                  </h2>
+                  <span className="pill-badge">
+                    {boot.leaderboard.length} Clickers
+                  </span>
+                </div>
+              </div>
               {boot.leaderboard.length === 0 ? (
                 <p className="empty-hint">
                   No taps recorded yet — smash the Big Dumb Button!
                 </p>
               ) : (
-                <div className="leaderboard-list">
+                <div className="leaderboard-list bento-scroll-body">
                   {boot.leaderboard.map((row, idx) => (
                     <div
                       key={row.user_id}
@@ -1623,6 +1696,45 @@ export function ClickerGameView({
           </div>
         )}
       </div>
+
+      {/* ================= MODAL: CLICKER BONUS MILESTONES ================= */}
+      <CyberDialog
+        open={milestonesOpen}
+        onClose={() => setMilestonesOpen(false)}
+        wide
+        badge={
+          <span className="pill-badge">
+            {state.claimed_milestones.length}/{catalog.milestones.length}{' '}
+            Unlocked
+          </span>
+        }
+        title="Clicker Bonus Milestones"
+      >
+        <div className="milestones-grid">
+          {catalog.milestones.map((ms) => {
+            const unlocked = state.claimed_milestones.includes(ms.key)
+            return (
+              <div
+                key={ms.key}
+                className={`milestone-tile ${unlocked ? 'unlocked' : ''}`}
+              >
+                <span className="ms-icon">
+                  <CyberTokenIcon
+                    token={ms.icon}
+                    fallback="medal"
+                    size={20}
+                  />
+                </span>
+                <div className="ms-body">
+                  <strong>{ms.name}</strong>
+                  <span className="tiny-hint">{ms.desc}</span>
+                </div>
+                <span className="ms-reward">+{ms.reward_cxp}</span>
+              </div>
+            )
+          })}
+        </div>
+      </CyberDialog>
     </div>
   )
 }

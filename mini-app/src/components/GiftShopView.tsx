@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { donateApi, socialApi } from '../api'
 import { triggerHaptic } from '../telegram'
 import {
@@ -21,6 +21,7 @@ import type {
 } from '../types'
 import { CurioArtIcon } from './CurioArtIcon'
 import { CyberBackgroundCanvas } from './CyberBackgroundCanvas'
+import { CyberDialog } from './CyberDialog'
 import { CyberIcon } from './CyberIcon'
 
 export type GiftShopSubTab =
@@ -60,6 +61,16 @@ interface GiftShopViewProps {
   onShowToast: (msg: string) => void
 }
 
+const CURIO_TIER_OPTIONS = [
+  ['ALL', 'All 128', 'sparkle'],
+  ['pocket', 'Pocket', 'coin'],
+  ['studio', 'Studio', 'music'],
+  ['artisan', 'Artisan', 'diamond'],
+  ['relic', 'Relic', 'bank'],
+  ['monument', 'Monument', 'crown'],
+  ['mythic', 'Mythic', 'vortex'],
+] as const
+
 export function GiftShopView({
   activePage,
   myUserId,
@@ -94,8 +105,9 @@ export function GiftShopView({
   const [tierFilter, setTierFilter] = useState<string>('ALL')
   const [searchQuery, setSearchQuery] = useState('')
   const [previewColorKey, setPreviewColorKey] = useState<string>('symm_lime')
+  const [giftFiltersOpen, setGiftFiltersOpen] = useState(false)
 
-  // Themes tab state
+  // Themes & Backgrounds tab state
   const [previewThemeKey, setPreviewThemeKey] = useState<string | null>(null)
   const [busyThemeKey, setBusyThemeKey] = useState<string | null>(null)
   const [previewBgKey, setPreviewBgKey] = useState<string | null>(null)
@@ -107,6 +119,7 @@ export function GiftShopView({
   const [titleTierFilter, setTitleTierFilter] = useState<string>('ALL')
   const [titleSearch, setTitleSearch] = useState('')
   const [busyTitleKey, setBusyTitleKey] = useState<string | null>(null)
+  const [titleFiltersOpen, setTitleFiltersOpen] = useState(false)
 
   // Donate tab state (Stripe Checkout — 10,000 CXP per $1 USD)
   const [donateStatus, setDonateStatus] = useState<DonateStatusPayload | null>(null)
@@ -115,12 +128,13 @@ export function GiftShopView({
   const [donateBusy, setDonateBusy] = useState(false)
   const [pendingSessionId, setPendingSessionId] = useState<string | null>(null)
   const [verifyingSession, setVerifyingSession] = useState(false)
+  const [donateHistoryOpen, setDonateHistoryOpen] = useState(false)
   const [donateBanner, setDonateBanner] = useState<{
     kind: 'success' | 'info' | 'error'
     text: string
   } | null>(null)
 
-  // Buy / Gift Modal (<dialog>)
+  // Buy / Gift Modal (<CyberDialog>)
   const [selectedCurio, setSelectedCurio] = useState<CurioCatalogItem | null>(
     null,
   )
@@ -129,7 +143,6 @@ export function GiftShopView({
   const [recipientId, setRecipientId] = useState<number | null>(null)
   const [memberQuery, setMemberQuery] = useState('')
   const [giftNote, setGiftNote] = useState('')
-  const buyDialogRef = useRef<HTMLDialogElement | null>(null)
 
   const loadShop = useCallback(
     async (silent = false) => {
@@ -248,7 +261,6 @@ export function GiftShopView({
     const donateFlag = params.get('donate')
     const sessionId = params.get('session_id')
     if (!donateFlag) return
-    // Clean URL params immediately so refreshes don't re-trigger
     params.delete('donate')
     params.delete('session_id')
     const cleanQuery = params.toString()
@@ -356,16 +368,6 @@ export function GiftShopView({
       onClearInitialRecipient?.()
     }
   }, [initialRecipientUserId, myUserId, onClearInitialRecipient])
-
-  useEffect(() => {
-    const dlg = buyDialogRef.current
-    if (!dlg) return
-    if (selectedCurio) {
-      if (!dlg.open) dlg.showModal()
-    } else if (dlg.open) {
-      dlg.close()
-    }
-  }, [selectedCurio])
 
   const colorMap = useMemo(() => {
     const m = new Map<string, CurioColorVariant>()
@@ -545,7 +547,7 @@ export function GiftShopView({
 
   if (loading && !boot) {
     return (
-      <div className="tab-panel-inner">
+      <div className="bento-stage bento-fit">
         <section className="panel-card">
           <p className="muted-copy">Polishing 128 curios &amp; 8 neon glazes...</p>
         </section>
@@ -555,7 +557,7 @@ export function GiftShopView({
 
   if (err || !boot) {
     return (
-      <div className="tab-panel-inner">
+      <div className="bento-stage bento-fit">
         <section className="panel-card">
           <div className="error-note icon-inline-row">
             <CyberIcon name="warning" size={16} />
@@ -580,6 +582,25 @@ export function GiftShopView({
     colorMap.get(modalColorKey) ?? activePreviewColor
   const chosenMember =
     boot.members.find((m) => m.user_id === recipientId) ?? null
+
+  const activeCurioTierLabel =
+    CURIO_TIER_OPTIONS.find(([k]) => k === tierFilter)?.[1] ?? 'All 128'
+
+  const titleTierOptions = [
+    ['ALL', `All ${titlesData?.titles.length ?? 256}`],
+    ['OWNED', 'Unlocked'],
+    [
+      'starter',
+      `Free (${titlesData ? titlesData.titles.filter((t) => t.cost_cxp === 0).length : 16})`,
+    ],
+    ['common', 'Common'],
+    ['rare', 'Rare'],
+    ['epic', 'Epic'],
+    ['mythic', 'Mythic'],
+  ] as const
+
+  const activeTitleTierLabel =
+    titleTierOptions.find(([k]) => k === titleTierFilter)?.[1] ?? 'All Titles'
 
   const handleConfirmPurchase = async () => {
     if (!selectedCurio || busy) return
@@ -628,182 +649,164 @@ export function GiftShopView({
   }
 
   return (
-    <div className="tab-panel-inner">
+    <div className="bento-stage bento-fill cyber-view-enter">
       {/* ================= PAGE 1: GIFTS (128 CURIOS × 8 COLORWAYS) ================= */}
       <div
         role="tabpanel"
         aria-labelledby="shop-tab-gifts"
+        className="bento-tabpanel"
         hidden={activePage !== 'gifts'}
       >
         {activePage === 'gifts' && (
-          <div className="tab-panel-inner cyber-view-enter">
-            <section className="panel-card cyber-bracket-card">
+          <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
+            <header className="bento-card-header">
               <div className="row-between">
                 <h2 className="section-heading icon-inline-row">
                   <CyberIcon name="gift" size={22} />
-                  <span>Gifts</span>
+                  <span>Gifts ({filteredCurios.length})</span>
                 </h2>
-                {onOpenMyInventory ? (
-                  <button
-                    type="button"
-                    className="btn-secondary btn-xs btn-with-icon"
-                    onClick={onOpenMyInventory}
-                  >
-                    <CyberIcon name="diamond" size={13} />
-                    <span>My Inventory ({ownedCountByKey.size}/128)</span>
-                  </button>
-                ) : (
-                  <span className="hud-chip icon-inline-row">
-                    <CyberIcon name="diamond" size={13} />
-                    <span>{ownedCountByKey.size}/128 Owned</span>
-                  </span>
-                )}
+                <div className="cxp-lb-btn-pair">
+                  {chosenMember && (
+                    <button
+                      type="button"
+                      className="bento-modal-trigger is-active"
+                      title="Clear active gift recipient"
+                      onClick={() => {
+                        triggerHaptic('select')
+                        setRecipientId(null)
+                      }}
+                    >
+                      <CyberIcon name="gift" size={13} />
+                      <span>To: {chosenMember.display_name} ✕</span>
+                    </button>
+                  )}
+                  {onOpenMyInventory ? (
+                    <button
+                      type="button"
+                      className="btn-secondary btn-xs btn-with-icon"
+                      onClick={onOpenMyInventory}
+                    >
+                      <CyberIcon name="diamond" size={13} />
+                      <span>Inventory ({ownedCountByKey.size}/128)</span>
+                    </button>
+                  ) : (
+                    <span className="hud-chip icon-inline-row">
+                      <CyberIcon name="diamond" size={13} />
+                      <span>{ownedCountByKey.size}/128 Owned</span>
+                    </span>
+                  )}
+                </div>
               </div>
 
-              {chosenMember && (
-                <div className="compare-ready-banner">
-                  <span className="icon-inline-row">
-                    <CyberIcon name="gift" size={15} />
-                    <span>
-                      Gifting to: <strong>{chosenMember.display_name}</strong>
-                    </span>
+              <div className="bento-toolbar-row">
+                <div className="bento-search-grow">
+                  <label htmlFor={searchInputId} className="visually-hidden">
+                    Search 128 curios
+                  </label>
+                  <input
+                    id={searchInputId}
+                    type="search"
+                    className="text-search-input"
+                    placeholder="Search 128 curios..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  className={`bento-modal-trigger ${
+                    tierFilter !== 'ALL' || previewColorKey !== 'symm_lime'
+                      ? 'is-active'
+                      : ''
+                  }`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setGiftFiltersOpen(true)
+                  }}
+                >
+                  <span
+                    className="store-glaze-mini-dot"
+                    style={{
+                      background: `linear-gradient(135deg, ${activePreviewColor.hex}, ${activePreviewColor.secondary})`,
+                    }}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {tierFilter === 'ALL'
+                      ? 'Filter & Glaze'
+                      : activeCurioTierLabel}
                   </span>
+                </button>
+
+                {(tierFilter !== 'ALL' || searchQuery.trim()) && (
                   <button
                     type="button"
                     className="btn-secondary btn-xs"
-                    onClick={() => setRecipientId(null)}
-                  >
-                    Clear
-                  </button>
-                </div>
-              )}
-
-              <div className="lb-search-row">
-                <label htmlFor={searchInputId} className="visually-hidden">
-                  Search 128 curios
-                </label>
-                <input
-                  id={searchInputId}
-                  type="search"
-                  className="text-search-input"
-                  placeholder="Search 128 curios..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-              </div>
-
-              {/* Price Tier Filter */}
-              <div className="filter-scroll-row">
-                {(
-                  [
-                    ['ALL', 'All 128', 'sparkle'],
-                    ['pocket', 'Pocket', 'coin'],
-                    ['studio', 'Studio', 'music'],
-                    ['artisan', 'Artisan', 'diamond'],
-                    ['relic', 'Relic', 'bank'],
-                    ['monument', 'Monument', 'crown'],
-                    ['mythic', 'Mythic', 'vortex'],
-                  ] as const
-                ).map(([tk, tlbl, tIcon]) => (
-                  <button
-                    key={tk}
-                    type="button"
-                    className={`mini-filter-btn btn-with-icon ${
-                      tierFilter === tk ? 'active' : ''
-                    }`}
                     onClick={() => {
                       triggerHaptic('select')
-                      setTierFilter(tk)
+                      setTierFilter('ALL')
+                      setSearchQuery('')
                     }}
                   >
-                    <CyberIcon name={tIcon} size={13} />
-                    <span>{tlbl}</span>
+                    Reset
                   </button>
-                ))}
+                )}
               </div>
+            </header>
 
-              {/* Progressive Disclosure: Global Colorway Glaze Preview */}
-              <details className="cyber-disclosure">
-                <summary className="cyber-disclosure-summary">
-                  <span>
-                    Preview Glaze Colorway ({activePreviewColor.label})
-                  </span>
-                </summary>
-                <div className="cyber-disclosure-body">
-                  <div className="color-swatch-row">
-                    {boot.catalog.colors.map((cv) => (
+            <div className="bento-scroll-body">
+              {filteredCurios.length === 0 ? (
+                <p className="empty-hint">No curios match that filter.</p>
+              ) : (
+                <div className="curio-shop-grid">
+                  {filteredCurios.map((item) => {
+                    const ownedCnt = ownedCountByKey.get(item.key) ?? 0
+                    const canAfford = boot.cxp >= item.price_cxp
+                    return (
                       <button
-                        key={cv.key}
+                        key={item.key}
                         type="button"
-                        className={`curio-color-dot-btn ${
-                          previewColorKey === cv.key ? 'is-active' : ''
-                        }`}
-                        style={{
-                          background: `linear-gradient(135deg, ${cv.hex}, ${cv.secondary})`,
-                          boxShadow:
-                            previewColorKey === cv.key
-                              ? `0 0 0 2px #fff, 0 0 12px ${cv.glow}`
-                              : undefined,
-                        }}
-                        title={cv.label}
-                        aria-label={`Preview ${cv.label}`}
+                        className={`curio-shop-tile tier-${item.tier}`}
                         onClick={() => {
                           triggerHaptic('select')
-                          setPreviewColorKey(cv.key)
+                          setModalColorKey(previewColorKey)
+                          setSelectedCurio(item)
                         }}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </details>
-
-              <div className="curio-shop-grid">
-                {filteredCurios.map((item) => {
-                  const ownedCnt = ownedCountByKey.get(item.key) ?? 0
-                  const canAfford = boot.cxp >= item.price_cxp
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      className={`curio-shop-tile tier-${item.tier}`}
-                      onClick={() => {
-                        triggerHaptic('select')
-                        setModalColorKey(previewColorKey)
-                        setSelectedCurio(item)
-                      }}
-                    >
-                      <div className="curio-tile-top">
-                        <span className="muted-tag">
-                          #{String(item.number).padStart(2, '0')}
-                        </span>
-                        {ownedCnt > 0 && (
-                          <span className="curio-owned-pill">×{ownedCnt}</span>
-                        )}
-                      </div>
-                      <CurioArtIcon
-                        shapeId={item.shape_id}
-                        icon={item.icon}
-                        colorHex={activePreviewColor.hex}
-                        colorSecondary={activePreviewColor.secondary}
-                        colorGlow={activePreviewColor.glow}
-                        size="md"
-                      />
-                      <strong className="curio-tile-name">{item.name}</strong>
-                      <span className="tiny-hint">{item.tier_label}</span>
-                      <span
-                        className={`curio-price-pill icon-inline-row ${
-                          !canAfford ? 'is-dim' : ''
-                        }`}
                       >
-                        <CyberIcon name="cxp-coin" size={13} />
-                        <span>{item.price_cxp.toLocaleString()} CXP</span>
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            </section>
-          </div>
+                        <div className="curio-tile-top">
+                          <span className="muted-tag">
+                            #{String(item.number).padStart(2, '0')}
+                          </span>
+                          {ownedCnt > 0 && (
+                            <span className="curio-owned-pill">×{ownedCnt}</span>
+                          )}
+                        </div>
+                        <CurioArtIcon
+                          shapeId={item.shape_id}
+                          icon={item.icon}
+                          colorHex={activePreviewColor.hex}
+                          colorSecondary={activePreviewColor.secondary}
+                          colorGlow={activePreviewColor.glow}
+                          size="md"
+                        />
+                        <strong className="curio-tile-name">{item.name}</strong>
+                        <span className="tiny-hint">{item.tier_label}</span>
+                        <span
+                          className={`curio-price-pill icon-inline-row ${
+                            !canAfford ? 'is-dim' : ''
+                          }`}
+                        >
+                          <CyberIcon name="cxp-coin" size={13} />
+                          <span>{item.price_cxp.toLocaleString()} CXP</span>
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
         )}
       </div>
 
@@ -811,11 +814,12 @@ export function GiftShopView({
       <div
         role="tabpanel"
         aria-labelledby="shop-tab-colors"
+        className="bento-tabpanel"
         hidden={activePage !== 'colors'}
       >
         {activePage === 'colors' && (
-          <div className="tab-panel-inner cyber-view-enter">
-            <section className="panel-card cyber-bracket-card profile-content-card">
+          <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
+            <header className="bento-card-header">
               <div className="row-between">
                 <div>
                   <h2 className="section-heading icon-inline-row">
@@ -823,9 +827,9 @@ export function GiftShopView({
                     <span>App &amp; Profile Colors</span>
                   </h2>
                   <p className="tiny-hint">
-                    Styles both your app and your public Citizen Profile for
-                    anyone who visits ({myUnlockedThemes.length}/
-                    {catalogThemes.length} owned). Tap any card to preview.
+                    Styles your app and public Citizen Profile (
+                    {myUnlockedThemes.length}/{catalogThemes.length} owned). Tap
+                    any card to preview.
                   </p>
                 </div>
                 <button
@@ -840,7 +844,9 @@ export function GiftShopView({
                   <span>{motionPaused ? 'Enable Motion' : 'Pause Motion'}</span>
                 </button>
               </div>
+            </header>
 
+            <div className="bento-scroll-body">
               <div className="theme-studio-grid">
                 {catalogThemes.map((theme) => {
                   const isOwned =
@@ -938,20 +944,21 @@ export function GiftShopView({
                   )
                 })}
               </div>
-            </section>
-          </div>
+            </div>
+          </section>
         )}
       </div>
 
-      {/* ================= PAGE 3: ANIMATED APP & PROFILE BACKGROUNDS (8 BACKGROUNDS) ================= */}
+      {/* ================= PAGE 3: ANIMATED APP & PROFILE BACKGROUNDS ================= */}
       <div
         role="tabpanel"
         aria-labelledby="shop-tab-backgrounds"
+        className="bento-tabpanel"
         hidden={activePage !== 'backgrounds'}
       >
         {activePage === 'backgrounds' && (
-          <div className="tab-panel-inner cyber-view-enter">
-            <section className="panel-card cyber-bracket-card profile-content-card">
+          <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
+            <header className="bento-card-header">
               <div className="row-between">
                 <div>
                   <h2 className="section-heading icon-inline-row">
@@ -959,10 +966,9 @@ export function GiftShopView({
                     <span>Animated Backgrounds</span>
                   </h2>
                   <p className="tiny-hint">
-                    Every animated background automatically adapts to your
-                    equipped Color and displays on your public Citizen Profile
-                    for all visitors ({myUnlockedBgs.length}/{catalogBgs.length}{' '}
-                    owned). Tap any card for a full-screen preview.
+                    Adapts automatically to your equipped Color and displays on
+                    your public Citizen Profile ({myUnlockedBgs.length}/
+                    {catalogBgs.length} owned). Tap any card to preview live.
                   </p>
                 </div>
                 <button
@@ -977,7 +983,9 @@ export function GiftShopView({
                   <span>{motionPaused ? 'Enable Motion' : 'Pause Motion'}</span>
                 </button>
               </div>
+            </header>
 
+            <div className="bento-scroll-body">
               <div className="bg-studio-grid">
                 {catalogBgs.map((bg) => {
                   const isOwned =
@@ -990,17 +998,16 @@ export function GiftShopView({
                   return (
                     <div
                       key={bg.key}
-                      className={`bg-choice-card ${isEquipped ? 'equipped' : ''} ${isPreviewing ? 'previewing' : ''}`}
+                      className={`bg-choice-card ${isEquipped ? 'equipped' : ''} ${
+                        isPreviewing ? 'previewing' : ''
+                      }`}
                       style={{ borderColor: bg.accent }}
                       onClick={() => {
                         triggerHaptic('select')
                         setPreviewBgKey(bg.key)
                       }}
                     >
-                      <div
-                        className="bg-preview-stage"
-                        aria-hidden="true"
-                      >
+                      <div className="bg-preview-stage" aria-hidden="true">
                         <CyberBackgroundCanvas
                           bgKey={bg.key}
                           paused={motionPaused}
@@ -1043,98 +1050,103 @@ export function GiftShopView({
                   )
                 })}
               </div>
-            </section>
-          </div>
+            </div>
+          </section>
         )}
       </div>
 
-      {/* ================= PAGE 3: 256 HUMOROUS CITIZEN TITLES (TELEGRAM TAG SYNC) ================= */}
+      {/* ================= PAGE 4: 256 HUMOROUS CITIZEN TITLES (TELEGRAM TAG SYNC) ================= */}
       <div
         role="tabpanel"
         aria-labelledby="shop-tab-titles"
+        className="bento-tabpanel"
         hidden={activePage !== 'titles'}
       >
         {activePage === 'titles' && (
-          <div className="tab-panel-inner cyber-view-enter">
-            <section className="panel-card cyber-bracket-card">
+          <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
+            <header className="bento-card-header">
               <div className="row-between">
                 <div>
                   <h2 className="section-heading icon-inline-row">
                     <CyberIcon name="crown" size={20} />
-                    <span>Citizen Titles ({titlesData?.titles.length ?? 256})</span>
+                    <span>
+                      Citizen Titles ({filteredTitles.length}/
+                      {titlesData?.titles.length ?? 256})
+                    </span>
                   </h2>
                   <p className="tiny-hint">
-                    Equip any title to display it on your Citizen Profile and
-                    set it as your Member Tag in <strong>@symmcity</strong>{' '}
-                    (max 16 chars).
+                    Displays on your Citizen Profile and sets your{' '}
+                    <strong>@symmcity</strong> Telegram Member Tag (max 16 chars).
                   </p>
                 </div>
-                {titlesData?.equipped_title && (
-                  <button
-                    type="button"
-                    className="btn-secondary btn-xs"
-                    disabled={Boolean(busyTitleKey)}
-                    onClick={() => void handleSelectOrBuyTitle(null)}
-                  >
-                    Clear Title
-                  </button>
+
+                {titlesData?.equipped_title_label && (
+                  <div className="cxp-lb-btn-pair">
+                    <span className="citizen-title-tag">
+                      {titlesData.equipped_title_label}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-xs"
+                      disabled={Boolean(busyTitleKey)}
+                      onClick={() => void handleSelectOrBuyTitle(null)}
+                    >
+                      Clear
+                    </button>
+                  </div>
                 )}
               </div>
 
-              {titlesData?.equipped_title_label && (
-                <div className="equipped-title-banner">
-                  <span className="tiny-hint">Currently Equipped:</span>
-                  <span className="citizen-title-tag is-large">
-                    {titlesData.equipped_title_label}
-                  </span>
+              <div className="bento-toolbar-row">
+                <div className="bento-search-grow">
+                  <label htmlFor={titleSearchId} className="visually-hidden">
+                    Search 256 citizen titles
+                  </label>
+                  <input
+                    id={titleSearchId}
+                    type="search"
+                    className="text-search-input"
+                    placeholder="Search 256 titles..."
+                    value={titleSearch}
+                    onChange={(e) => setTitleSearch(e.target.value)}
+                  />
                 </div>
-              )}
 
-              <div className="lb-search-row">
-                <label htmlFor={titleSearchId} className="visually-hidden">
-                  Search 256 citizen titles
-                </label>
-                <input
-                  id={titleSearchId}
-                  type="search"
-                  className="text-search-input"
-                  placeholder="Search 256 titles..."
-                  value={titleSearch}
-                  onChange={(e) => setTitleSearch(e.target.value)}
-                />
-              </div>
+                <button
+                  type="button"
+                  className={`bento-modal-trigger ${
+                    titleTierFilter !== 'ALL' ? 'is-active' : ''
+                  }`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setTitleFiltersOpen(true)
+                  }}
+                >
+                  <CyberIcon name="crown" size={14} />
+                  <span>
+                    {titleTierFilter === 'ALL'
+                      ? 'Filter Tier'
+                      : activeTitleTierLabel}
+                  </span>
+                </button>
 
-              <div className="filter-scroll-row">
-                {(
-                  [
-                    ['ALL', `All ${titlesData?.titles.length ?? 256}`],
-                    ['OWNED', 'Unlocked'],
-                    [
-                      'starter',
-                      `Free (${titlesData ? titlesData.titles.filter((t) => t.cost_cxp === 0).length : 16})`,
-                    ],
-                    ['common', 'Common'],
-                    ['rare', 'Rare'],
-                    ['epic', 'Epic'],
-                    ['mythic', 'Mythic'],
-                  ] as const
-                ).map(([tk, tl]) => (
+                {(titleTierFilter !== 'ALL' || titleSearch.trim()) && (
                   <button
-                    key={tk}
                     type="button"
-                    className={`mini-filter-btn ${
-                      titleTierFilter === tk ? 'active' : ''
-                    }`}
+                    className="btn-secondary btn-xs"
                     onClick={() => {
                       triggerHaptic('select')
-                      setTitleTierFilter(tk)
+                      setTitleTierFilter('ALL')
+                      setTitleSearch('')
                     }}
                   >
-                    {tl}
+                    Reset
                   </button>
-                ))}
+                )}
               </div>
+            </header>
 
+            <div className="bento-scroll-body">
               {titlesLoading && !titlesData ? (
                 <p className="muted-copy">Loading 256 citizen titles...</p>
               ) : filteredTitles.length === 0 ? (
@@ -1153,7 +1165,7 @@ export function GiftShopView({
                         key={t.key}
                         className={`title-shop-card tier-${t.tier} ${
                           isEquipped ? 'is-equipped' : ''
-                        }`}
+                        } ${isOwned ? 'is-unlocked' : ''}`}
                       >
                         <div className="row-between">
                           <span className={`theme-tier-pill tier-${t.tier}`}>
@@ -1196,8 +1208,8 @@ export function GiftShopView({
                   })}
                 </div>
               )}
-            </section>
-          </div>
+            </div>
+          </section>
         )}
       </div>
 
@@ -1205,10 +1217,11 @@ export function GiftShopView({
       <div
         role="tabpanel"
         aria-labelledby="shop-tab-donate"
+        className="bento-tabpanel"
         hidden={activePage !== 'donate'}
       >
         {activePage === 'donate' && (
-          <div className="tab-panel-inner cyber-view-enter">
+          <div className="bento-stage bento-fit">
             <section className="panel-card cyber-bracket-card donate-panel-card">
               <div className="row-between">
                 <div>
@@ -1217,15 +1230,33 @@ export function GiftShopView({
                     <span>Support symm.city</span>
                   </h2>
                   <p className="tiny-hint">
-                    Donate any whole US dollar amount via Stripe Checkout. As a
-                    thank-you gift, you receive{' '}
+                    Donate any whole US dollar amount via Stripe Checkout and
+                    receive{' '}
                     <strong>{cxpPerDollar.toLocaleString()} CXP per $1</strong>{' '}
                     credited straight to your balance!
                   </p>
                 </div>
-                {donateStatus && !donateStatus.livemode && (
-                  <span className="pill-badge">Test Mode</span>
-                )}
+                <div className="cxp-lb-btn-pair">
+                  {donateStatus && !donateStatus.livemode && (
+                    <span className="pill-badge">Test Mode</span>
+                  )}
+                  {donateStatus && donateStatus.donation_count > 0 && (
+                    <button
+                      type="button"
+                      className="bento-modal-trigger"
+                      onClick={() => {
+                        triggerHaptic('select')
+                        setDonateHistoryOpen(true)
+                      }}
+                    >
+                      <CyberIcon name="clock" size={14} />
+                      <span>History</span>
+                      <span className="bento-count-chip">
+                        {donateStatus.donation_count}
+                      </span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {donateBanner && (
@@ -1274,7 +1305,11 @@ export function GiftShopView({
                 </div>
               )}
 
-              <div className="donate-presets-row" role="group" aria-label="Preset dollar amounts">
+              <div
+                className="donate-presets-row"
+                role="group"
+                aria-label="Preset dollar amounts"
+              >
                 {[1, 5, 10, 25, 50, 100].map((amt) => (
                   <button
                     key={amt}
@@ -1308,7 +1343,9 @@ export function GiftShopView({
                     placeholder="5"
                     value={donateAmountStr}
                     onChange={(e) => {
-                      const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 4)
+                      const digits = e.target.value
+                        .replace(/[^0-9]/g, '')
+                        .slice(0, 4)
                       setDonateAmountStr(digits)
                     }}
                   />
@@ -1349,72 +1386,190 @@ export function GiftShopView({
                         : 'Enter a Whole Dollar Amount'}
                 </span>
               </button>
-
-              {donateStatus && donateStatus.donation_count > 0 && (
-                <div className="donate-history-section">
-                  <div className="economy-pulse-grid">
-                    <div className="pulse-tile">
-                      <span className="pulse-lbl">Your Total Donated</span>
-                      <strong>${donateStatus.total_usd.toLocaleString()}</strong>
-                    </div>
-                    <div className="pulse-tile">
-                      <span className="pulse-lbl">CXP Gifted</span>
-                      <strong>
-                        +{donateStatus.total_cxp.toLocaleString()}
-                      </strong>
-                    </div>
-                  </div>
-                  <div className="donate-history-list">
-                    {donateStatus.recent.map((item) => (
-                      <div key={item.session_id} className="donate-history-row">
-                        <div>
-                          <strong>${item.amount_usd.toLocaleString()} USD</strong>
-                          <span className="tiny-hint">
-                            {' '}
-                            &bull;{' '}
-                            {item.completed_at
-                              ? new Date(item.completed_at).toLocaleDateString()
-                              : 'Completed'}
-                            {!item.livemode ? ' (Test)' : ''}
-                          </span>
-                        </div>
-                        <span className="pill-badge">
-                          +{item.cxp_reward.toLocaleString()} CXP
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </section>
           </div>
         )}
       </div>
 
-      {/* ================= NATIVE <dialog>: BUY OR GIFT CURIO INSPECTOR ================= */}
-      <dialog
-        ref={buyDialogRef}
-        className="triad-modal"
-        aria-labelledby="curio-buy-modal-title"
+      {/* ================= MODAL 1: CURIO FILTER & GLAZE COLORWAY ================= */}
+      <CyberDialog
+        open={giftFiltersOpen}
+        onClose={() => setGiftFiltersOpen(false)}
+        title="Filter Curios & Preview Glaze"
+      >
+        <div className="stack-list">
+          <div className="control-group-block">
+            <span className="control-group-label">Filter by Curio Tier</span>
+            <div className="filter-scroll-row">
+              {CURIO_TIER_OPTIONS.map(([tk, tlbl, tIcon]) => (
+                <button
+                  key={tk}
+                  type="button"
+                  className={`mini-filter-btn btn-with-icon ${
+                    tierFilter === tk ? 'active' : ''
+                  }`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setTierFilter(tk)
+                  }}
+                >
+                  <CyberIcon name={tIcon} size={13} />
+                  <span>{tlbl}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="control-group-block">
+            <span className="control-group-label">
+              Catalog Preview Glaze:{' '}
+              <strong style={{ color: activePreviewColor.hex }}>
+                {activePreviewColor.label}
+              </strong>
+            </span>
+            <div className="color-swatch-row">
+              {boot.catalog.colors.map((cv) => (
+                <button
+                  key={cv.key}
+                  type="button"
+                  className={`curio-color-dot-btn ${
+                    previewColorKey === cv.key ? 'is-active' : ''
+                  }`}
+                  style={{
+                    background: `linear-gradient(135deg, ${cv.hex}, ${cv.secondary})`,
+                    boxShadow:
+                      previewColorKey === cv.key
+                        ? `0 0 0 2px #fff, 0 0 12px ${cv.glow}`
+                        : undefined,
+                  }}
+                  title={cv.label}
+                  aria-label={`Preview ${cv.label}`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setPreviewColorKey(cv.key)
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </CyberDialog>
+
+      {/* ================= MODAL 2: CITIZEN TITLE TIER FILTER ================= */}
+      <CyberDialog
+        open={titleFiltersOpen}
+        onClose={() => setTitleFiltersOpen(false)}
+        title="Filter Citizen Titles"
+      >
+        <div className="control-group-block">
+          <span className="control-group-label">Select Tier or Ownership</span>
+          <div className="filter-scroll-row">
+            {titleTierOptions.map(([tk, tl]) => (
+              <button
+                key={tk}
+                type="button"
+                className={`mini-filter-btn ${
+                  titleTierFilter === tk ? 'active' : ''
+                }`}
+                onClick={() => {
+                  triggerHaptic('select')
+                  setTitleTierFilter(tk)
+                  setTitleFiltersOpen(false)
+                }}
+              >
+                {tl}
+              </button>
+            ))}
+          </div>
+        </div>
+      </CyberDialog>
+
+      {/* ================= MODAL 3: DONATION HISTORY ================= */}
+      <CyberDialog
+        open={donateHistoryOpen && Boolean(donateStatus)}
+        onClose={() => setDonateHistoryOpen(false)}
+        title="Your Donation History"
+      >
+        {donateStatus && (
+          <div className="stack-list">
+            <div className="economy-pulse-grid pulse-grid-2col">
+              <div className="pulse-tile">
+                <span className="pulse-lbl">Your Total Donated</span>
+                <strong>${donateStatus.total_usd.toLocaleString()}</strong>
+              </div>
+              <div className="pulse-tile">
+                <span className="pulse-lbl">CXP Gifted</span>
+                <strong>+{donateStatus.total_cxp.toLocaleString()}</strong>
+              </div>
+            </div>
+            <div className="donate-history-list">
+              {donateStatus.recent.map((item) => (
+                <div key={item.session_id} className="donate-history-row">
+                  <div>
+                    <strong>${item.amount_usd.toLocaleString()} USD</strong>
+                    <span className="tiny-hint">
+                      {' '}
+                      &bull;{' '}
+                      {item.completed_at
+                        ? new Date(item.completed_at).toLocaleDateString()
+                        : 'Completed'}
+                      {!item.livemode ? ' (Test)' : ''}
+                    </span>
+                  </div>
+                  <span className="pill-badge">
+                    +{item.cxp_reward.toLocaleString()} CXP
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </CyberDialog>
+
+      {/* ================= MODAL 4: BUY OR GIFT CURIO INSPECTOR ================= */}
+      <CyberDialog
+        open={Boolean(selectedCurio)}
         onClose={() => setSelectedCurio(null)}
+        badge={
+          selectedCurio ? (
+            <span className="pill-badge">
+              #{String(selectedCurio.number).padStart(2, '0')} •{' '}
+              {selectedCurio.tier_label}
+            </span>
+          ) : undefined
+        }
+        title={selectedCurio?.name ?? 'Curio Details'}
+        footer={
+          selectedCurio ? (
+            <button
+              type="button"
+              className="btn-primary btn-wide btn-with-icon"
+              disabled={
+                busy ||
+                boot.cxp < selectedCurio.price_cxp ||
+                (buyMode === 'gift' && !recipientId)
+              }
+              onClick={() => void handleConfirmPurchase()}
+            >
+              <CyberIcon
+                name={buyMode === 'gift' ? 'gift' : 'diamond'}
+                size={16}
+              />
+              <span>
+                {boot.cxp < selectedCurio.price_cxp
+                  ? `Need ${selectedCurio.price_cxp.toLocaleString()} CXP (Have ${boot.cxp.toLocaleString()})`
+                  : buyMode === 'gift'
+                    ? chosenMember
+                      ? `Send Gift to ${chosenMember.display_name} (${selectedCurio.price_cxp.toLocaleString()} CXP)`
+                      : 'Select a Recipient Above'
+                    : `Collect for ${selectedCurio.price_cxp.toLocaleString()} CXP`}
+              </span>
+            </button>
+          ) : undefined
+        }
       >
         {selectedCurio && (
-          <div className="modal-inner slots-paytable-inner">
-            <div className="inspect-header-row">
-              <span className="pill-badge">
-                #{String(selectedCurio.number).padStart(2, '0')} •{' '}
-                {selectedCurio.tier_label}
-              </span>
-              <button
-                type="button"
-                className="modal-close-btn"
-                aria-label="Close curio details"
-                onClick={() => setSelectedCurio(null)}
-              >
-                <CyberIcon name="close" size={16} />
-              </button>
-            </div>
-
+          <div className="stack-list">
             <div className="curio-modal-hero">
               <CurioArtIcon
                 shapeId={selectedCurio.shape_id}
@@ -1424,12 +1579,7 @@ export function GiftShopView({
                 colorGlow={activeModalColor.glow}
                 size="lg"
               />
-              <div>
-                <h1 id="curio-buy-modal-title" className="modal-heading">
-                  {selectedCurio.name}
-                </h1>
-                <p className="tiny-hint">{selectedCurio.description}</p>
-              </div>
+              <p className="tiny-hint">{selectedCurio.description}</p>
             </div>
 
             {/* 8 Color Variant Picker */}
@@ -1532,31 +1682,9 @@ export function GiftShopView({
                 />
               </div>
             )}
-
-            <button
-              type="button"
-              className="btn-primary btn-wide btn-with-icon"
-              disabled={
-                busy ||
-                boot.cxp < selectedCurio.price_cxp ||
-                (buyMode === 'gift' && !recipientId)
-              }
-              onClick={() => void handleConfirmPurchase()}
-            >
-              <CyberIcon name={buyMode === 'gift' ? 'gift' : 'diamond'} size={16} />
-              <span>
-                {boot.cxp < selectedCurio.price_cxp
-                  ? `Need ${selectedCurio.price_cxp.toLocaleString()} CXP (Have ${boot.cxp.toLocaleString()})`
-                  : buyMode === 'gift'
-                    ? chosenMember
-                      ? `Send Gift to ${chosenMember.display_name} (${selectedCurio.price_cxp.toLocaleString()} CXP)`
-                      : 'Select a Recipient Above'
-                    : `Collect for ${selectedCurio.price_cxp.toLocaleString()} CXP`}
-              </span>
-            </button>
           </div>
         )}
-      </dialog>
+      </CyberDialog>
     </div>
   )
 }

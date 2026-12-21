@@ -3,6 +3,7 @@ import { cxpApi } from '../api'
 import { triggerHaptic } from '../telegram'
 import type { CxpActivityItem, CxpCategoryKey } from '../types'
 import { CATEGORY_META, formatCompactCxp } from './CxpGraphsView'
+import { CyberDialog } from './CyberDialog'
 import { CyberIcon } from './CyberIcon'
 
 interface CxpActivityViewProps {
@@ -46,6 +47,7 @@ export function CxpActivityView({ onLiveCxpChange }: CxpActivityViewProps) {
   const [totalCount, setTotalCount] = useState(0)
   const [balance, setBalance] = useState<number | null>(null)
   const [category, setCategory] = useState<'all' | CxpCategoryKey>('all')
+  const [filterModalOpen, setFilterModalOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -103,132 +105,189 @@ export function CxpActivityView({ onLiveCxpChange }: CxpActivityViewProps) {
   const hasMore = items.length < totalCount
 
   return (
-    <div className="tab-panel-inner cyber-view-enter">
-      <section className="panel-card cyber-bracket-card">
-        <div className="row-between">
-          <div>
-            <h2 className="section-heading icon-inline-row">
-              <CyberIcon name="history" size={20} />
-              <span>CXP Activity Log</span>
-            </h2>
-            <div className="tiny-hint" style={{ marginTop: '0.2rem' }}>
-              {totalCount.toLocaleString()} ledger{' '}
-              {totalCount === 1 ? 'event' : 'events'}
-              {balance !== null ? ` • Balance: ${balance.toLocaleString()} CXP` : ''}
+    <div className="bento-stage bento-fill cyber-view-enter">
+      <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
+        <header className="bento-card-header">
+          <div className="row-between">
+            <div>
+              <h2 className="section-heading icon-inline-row">
+                <CyberIcon name="history" size={20} />
+                <span>CXP Activity Log</span>
+              </h2>
+              <div className="tiny-hint" style={{ marginTop: '0.16rem' }}>
+                {totalCount.toLocaleString()} ledger{' '}
+                {totalCount === 1 ? 'event' : 'events'}
+                {balance !== null
+                  ? ` • Balance: ${balance.toLocaleString()} CXP`
+                  : ''}
+              </div>
+            </div>
+
+            <div className="cxp-lb-btn-pair">
+              <button
+                type="button"
+                className={`bento-modal-trigger ${
+                  category !== 'all' ? 'is-active' : ''
+                }`}
+                onClick={() => {
+                  triggerHaptic('select')
+                  setFilterModalOpen(true)
+                }}
+              >
+                <CyberIcon
+                  name={
+                    category !== 'all'
+                      ? CATEGORY_META[category]?.iconName ?? 'history'
+                      : 'diamond'
+                  }
+                  size={13}
+                />
+                <span>
+                  {category === 'all'
+                    ? 'Source'
+                    : CATEGORY_META[category]?.short ?? category}
+                </span>
+              </button>
+
+              {category !== 'all' && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-xs"
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setCategory('all')
+                  }}
+                >
+                  Reset
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="btn-secondary btn-xs btn-with-icon"
+                disabled={refreshing || loading}
+                onClick={() => {
+                  triggerHaptic('select')
+                  void fetchActivity({
+                    offset: 0,
+                    append: false,
+                    isRefresh: true,
+                  })
+                }}
+              >
+                <CyberIcon name="refresh" size={13} />
+                <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
+              </button>
             </div>
           </div>
-          <button
-            type="button"
-            className="btn-secondary btn-compact btn-with-icon"
-            disabled={refreshing || loading}
-            onClick={() => {
-              triggerHaptic('select')
-              void fetchActivity({ offset: 0, append: false, isRefresh: true })
-            }}
-          >
-            <CyberIcon name="refresh" size={14} />
-            <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
-          </button>
-        </div>
+        </header>
 
-        <details className="cyber-disclosure">
-          <summary className="cyber-disclosure-summary">
-            <span>
-              Filter by Source
-              {category !== 'all'
-                ? `: ${CATEGORY_META[category]?.label ?? category}`
-                : ''}
-            </span>
-          </summary>
-          <div className="cyber-disclosure-body">
-            <div className="filter-scroll-row">
-              {FILTER_CATEGORIES.map((ck) => {
-                const active = category === ck
-                const meta = ck === 'all' ? null : CATEGORY_META[ck]
-                return (
-                  <button
-                    key={ck}
-                    type="button"
-                    className={`mini-filter-btn btn-with-icon ${active ? 'active' : ''}`}
-                    onClick={() => {
-                      triggerHaptic('select')
-                      setCategory(ck)
-                    }}
-                  >
-                    {meta && <CyberIcon name={meta.iconName} size={13} />}
-                    <span>{ck === 'all' ? 'All Sources' : meta?.short ?? ck}</span>
-                  </button>
-                )
-              })}
+        <div className="bento-scroll-body">
+          {err && (
+            <div className="error-note icon-inline-row">
+              <CyberIcon name="warning" size={15} />
+              <span>{err}</span>
             </div>
-          </div>
-        </details>
+          )}
 
-        {err && (
-          <div className="error-note icon-inline-row">
-            <CyberIcon name="warning" size={15} />
-            <span>{err}</span>
-          </div>
-        )}
-
-        {loading && items.length === 0 ? (
-          <p className="muted-copy">Loading live CXP activity...</p>
-        ) : items.length === 0 ? (
-          <p className="empty-hint">
-            No CXP events found for this filter yet. Chat, react, or play games
-            to see your live ledger stream here!
-          </p>
-        ) : (
-          <div className="cxp-activity-list">
-            {items.map((item) => {
-              const meta = CATEGORY_META[item.category] ?? CATEGORY_META.other
-              const isPos = item.delta_cxp > 0
-              const isNeg = item.delta_cxp < 0
-              return (
-                <article key={item.id} className="cxp-activity-row">
-                  <span
-                    className="cxp-activity-icon"
-                    style={{ borderColor: `${meta.color}55` }}
-                    aria-hidden="true"
-                  >
-                    <CyberIcon name={meta.iconName} size={18} />
-                  </span>
-                  <div className="cxp-activity-body">
-                    <strong className="cxp-activity-summary">{item.summary}</strong>
-                    <span className="tiny-hint">
-                      {meta.short} &bull; {formatRelativeTime(item.created_at)}
-                    </span>
-                  </div>
-                  <div className="cxp-activity-amount">
-                    <strong
-                      className={isPos ? 'pos-txt' : isNeg ? 'neg-txt' : ''}
+          {loading && items.length === 0 ? (
+            <p className="muted-copy">Loading live CXP activity...</p>
+          ) : items.length === 0 ? (
+            <p className="empty-hint">
+              No CXP events found for this filter yet. Chat, react, or play
+              games to see your live ledger stream here!
+            </p>
+          ) : (
+            <div className="stack-list">
+              <div className="cxp-activity-list">
+                {items.map((item) => {
+                  const meta = CATEGORY_META[item.category] ?? CATEGORY_META.other
+                  const isPos = item.delta_cxp > 0
+                  const isNeg = item.delta_cxp < 0
+                  return (
+                    <article
+                      key={item.id}
+                      className={`cxp-activity-row ${
+                        isPos ? 'is-gain' : isNeg ? 'is-loss' : ''
+                      }`}
                     >
-                      {isPos ? '+' : ''}
-                      {item.delta_cxp.toLocaleString()} CXP
-                    </strong>
-                    <span className="tiny-hint">
-                      Bal {formatCompactCxp(item.balance_after)}
-                    </span>
-                  </div>
-                </article>
-              )
-            })}
-          </div>
-        )}
+                      <span
+                        className="cxp-activity-icon"
+                        style={{ borderColor: `${meta.color}55` }}
+                        aria-hidden="true"
+                      >
+                        <CyberIcon name={meta.iconName} size={18} />
+                      </span>
+                      <div className="cxp-activity-body">
+                        <strong className="cxp-activity-summary">
+                          {item.summary}
+                        </strong>
+                        <span className="tiny-hint">
+                          {meta.short} &bull;{' '}
+                          {formatRelativeTime(item.created_at)}
+                        </span>
+                      </div>
+                      <div className="cxp-activity-amount">
+                        <strong
+                          className={isPos ? 'pos-txt' : isNeg ? 'neg-txt' : ''}
+                        >
+                          {isPos ? '+' : ''}
+                          {item.delta_cxp.toLocaleString()} CXP
+                        </strong>
+                        <span className="tiny-hint">
+                          Bal {formatCompactCxp(item.balance_after)}
+                        </span>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
 
-        {hasMore && (
-          <button
-            type="button"
-            className="btn-secondary btn-wide"
-            disabled={loadingMore}
-            onClick={() =>
-              void fetchActivity({ offset: items.length, append: true })
-            }
-          >
-            {loadingMore ? 'Loading more...' : 'Load Older Activity'}
-          </button>
-        )}
+              {hasMore && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-wide"
+                  disabled={loadingMore}
+                  onClick={() =>
+                    void fetchActivity({ offset: items.length, append: true })
+                  }
+                >
+                  {loadingMore ? 'Loading more...' : 'Load Older Activity'}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </section>
+
+      {/* ================= MODAL: FILTER BY CXP SOURCE ================= */}
+      <CyberDialog
+        open={filterModalOpen}
+        onClose={() => setFilterModalOpen(false)}
+        title="Filter Activity by Source"
+      >
+        <div className="filter-scroll-row">
+          {FILTER_CATEGORIES.map((ck) => {
+            const active = category === ck
+            const meta = ck === 'all' ? null : CATEGORY_META[ck]
+            return (
+              <button
+                key={ck}
+                type="button"
+                className={`mini-filter-btn btn-with-icon ${active ? 'active' : ''}`}
+                onClick={() => {
+                  triggerHaptic('select')
+                  setCategory(ck)
+                  setFilterModalOpen(false)
+                }}
+              >
+                {meta && <CyberIcon name={meta.iconName} size={13} />}
+                <span>{ck === 'all' ? 'All Sources' : meta?.label ?? ck}</span>
+              </button>
+            )
+          })}
+        </div>
+      </CyberDialog>
     </div>
   )
 }

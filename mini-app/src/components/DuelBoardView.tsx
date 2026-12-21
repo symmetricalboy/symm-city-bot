@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { triggerHaptic } from '../telegram'
+import { CyberDialog } from './CyberDialog'
 import { CyberIcon, CyberTokenIcon } from './CyberIcon'
 import { TriadCardView } from './TriadCardView'
 import {
@@ -531,17 +532,6 @@ export function DuelBoardView({
 
       {/* ROW 3: Centered 3x3 Tactical Play Board Stage */}
       <div className="duel-board-stage">
-        {showAnomalyHelp && (
-          <button
-            type="button"
-            className="anomaly-floating-tip"
-            onClick={() => setShowAnomalyHelp(false)}
-          >
-            <strong>{anomalyInfo.name}:</strong> {anomalyInfo.description}{' '}
-            <span className="tip-dismiss">(tap to close)</span>
-          </button>
-        )}
-
         {calloutBanner && (
           <div className="symmetry-floating-callout" role="status">
             {calloutBanner}
@@ -834,6 +824,28 @@ export function DuelBoardView({
           </div>
         </div>
       </dialog>
+
+      {/* Native <dialog> Modal: Active Rule Modifier Details (non-obscuring) */}
+      <CyberDialog
+        open={showAnomalyHelp}
+        onClose={() => setShowAnomalyHelp(false)}
+        badge={
+          <span className="pill-badge">
+            {isChaosShift ? 'Chaos Anomaly Shift' : 'Active Board Rule'}
+          </span>
+        }
+        title={anomalyInfo.name}
+      >
+        <p className="muted-copy" style={{ lineHeight: 1.55 }}>
+          {anomalyInfo.description}
+        </p>
+        {isChaosShift && (
+          <p className="tiny-hint">
+            Chaos Anomaly Shift rolls a fresh board modifier at the start of
+            each round in the Best-of-3 series.
+          </p>
+        )}
+      </CyberDialog>
     </div>
   )
 }

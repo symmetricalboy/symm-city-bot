@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { buildApi } from '../api'
 import { triggerHaptic } from '../telegram'
 import type {
@@ -9,6 +9,7 @@ import type {
   BuildTile,
 } from '../types'
 import { CitizenAvatar } from './CitizenAvatar'
+import { CyberDialog } from './CyberDialog'
 import { CyberIcon } from './CyberIcon'
 
 export type BuildSubTab = 'city' | 'raids' | 'upgrades' | 'style' | 'ranks'
@@ -197,9 +198,11 @@ export function BuildGameView({
   const [liveVaultCxp, setLiveVaultCxp] = useState<number>(0)
   const [harvestBurst, setHarvestBurst] = useState<number | null>(null)
 
-  // City Rename
+  // City Rename, Battle History, & Mobile Style Switcher Modals
   const [editingName, setEditingName] = useState(false)
   const [nameDraft, setNameDraft] = useState('')
+  const [raidLogsOpen, setRaidLogsOpen] = useState(false)
+  const [styleSection, setStyleSection] = useState<'biomes' | 'cores'>('biomes')
 
   // Scout & Battle Report Modals
   const [scoutData, setScoutData] = useState<{
@@ -210,8 +213,6 @@ export function BuildGameView({
     defender_name: string
     result: BuildRaidResult
   } | null>(null)
-  const battleDialogRef = useRef<HTMLDialogElement | null>(null)
-  const scoutDialogRef = useRef<HTMLDialogElement | null>(null)
 
   const applyPayload = useCallback(
     (payload: BuildStatePayload) => {
@@ -249,27 +250,6 @@ export function BuildGameView({
     }, 1000)
     return () => window.clearInterval(id)
   }, [data])
-
-  // Sync native <dialog> modals
-  useEffect(() => {
-    const dlg = battleDialogRef.current
-    if (!dlg) return
-    if (battleReport) {
-      if (!dlg.open) dlg.showModal()
-    } else if (dlg.open) {
-      dlg.close()
-    }
-  }, [battleReport])
-
-  useEffect(() => {
-    const dlg = scoutDialogRef.current
-    if (!dlg) return
-    if (scoutData) {
-      if (!dlg.open) dlg.showModal()
-    } else if (dlg.open) {
-      dlg.close()
-    }
-  }, [scoutData])
 
   const buildingMap = useMemo(() => {
     const m = new Map<string, BuildBuildingDef>()
@@ -600,43 +580,19 @@ export function BuildGameView({
               </div>
 
               <div className="build-hud-identity">
-                {editingName ? (
-                  <div className="build-rename-row">
-                    <input
-                      type="text"
-                      className="text-search-input"
-                      maxLength={32}
-                      value={nameDraft}
-                      onChange={(e) => setNameDraft(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="btn-primary btn-xs"
-                      disabled={busy}
-                      onClick={() => void handleSaveName()}
-                    >
-                      Save
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-ghost btn-xs"
-                      onClick={() => setEditingName(false)}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <div className="build-city-title-row">
-                    <h2 className="section-heading">{city.city_name}</h2>
-                    <button
-                      type="button"
-                      className="btn-text btn-xs"
-                      onClick={() => setEditingName(true)}
-                    >
-                      Rename
-                    </button>
-                  </div>
-                )}
+                <div className="build-city-title-row">
+                  <h2 className="section-heading">{city.city_name}</h2>
+                  <button
+                    type="button"
+                    className="bento-modal-trigger"
+                    onClick={() => {
+                      setNameDraft(city.city_name)
+                      setEditingName(true)
+                    }}
+                  >
+                    Rename
+                  </button>
+                </div>
 
                 <div className="build-hud-badges">
                   <span className="pill-badge">
@@ -982,107 +938,107 @@ export function BuildGameView({
         </div>
       )}
 
-      {/* ================= TAB 2: RAIDS (COMPETITIVE RTS) ================= */}
+      {/* ================= TAB 2: RAIDS (SYMMETRICAL 2-COLUMN RTS BENTO) ================= */}
       {activePage === 'raids' && (
-        <div className="tab-panel-inner">
-          <section className="cyber-hero-card build-raid-hero">
-            <img
-              src="/assets/build-raid-banner.webp"
-              alt=""
-              width={960}
-              height={540}
-              className="cyber-hero-img"
-            />
-            <div className="cyber-hero-overlay">
-              <div className="cyber-kicker">TACTICAL DRONE COMMAND</div>
-              <h2 className="cyber-hero-title">RTS District Raids</h2>
-              <p className="cyber-hero-sub">
-                Train Scout, EMP &amp; Siege drones to siphon rivals&apos;
-                unharvested vaults — or fortify your district with Peace
-                Shields.
-              </p>
-            </div>
-          </section>
-
-          {/* Drone Fleet Training & Peace Shield */}
-          <section className="panel-card cyber-bracket-card">
-            <div className="row-between">
-              <h3 className="sub-heading">
-                Drone Hangar ({city.total_drones}/{city.drone_cap})
-              </h3>
-              <span className="pill-badge">
-                Attack {city.attack_power} PWR • EMP {city.emp_power}
-              </span>
-            </div>
-
-            <div className="build-drone-grid">
-              {catalog.drones.map((unit) => {
-                const owned = city.drones[unit.key] ?? 0
-                const freeSlots = Math.max(0, city.drone_cap - city.total_drones)
-                const can1 =
-                  freeSlots >= 1 &&
-                  user.cxp >= unit.cxp_cost &&
-                  city.alloy >= unit.alloy_cost
-                const can3 =
-                  freeSlots >= 3 &&
-                  user.cxp >= unit.cxp_cost * 3 &&
-                  city.alloy >= unit.alloy_cost * 3
-                return (
-                  <article
-                    key={unit.key}
-                    className="build-drone-card"
-                    style={
-                      { '--tile-accent': unit.accent } as React.CSSProperties
-                    }
+        <div className="bento-stage bento-fill bento-compact-h bento-grid-2 mobile-stack-auto">
+          {/* Left Pane: Drone Fleet Training & Peace Shield */}
+          <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
+            <div className="bento-card-header">
+              <div className="row-between">
+                <div>
+                  <span className="pill-badge">
+                    Attack {city.attack_power} PWR • EMP {city.emp_power}
+                  </span>
+                  <h2 className="section-heading">
+                    Drone Hangar ({city.total_drones}/{city.drone_cap})
+                  </h2>
+                </div>
+                {data.raid_logs.length > 0 && (
+                  <button
+                    type="button"
+                    className="bento-modal-trigger"
+                    onClick={() => setRaidLogsOpen(true)}
                   >
-                    <img
-                      src={DRONE_IMAGES[unit.key]}
-                      alt={unit.name}
-                      width={72}
-                      height={72}
-                      className="build-drone-img"
-                    />
-                    <div className="build-drone-meta">
-                      <div className="row-between">
-                        <strong>{unit.name}</strong>
-                        <span className="pill-badge">×{owned}</span>
-                      </div>
-                      <p className="tiny-hint">{unit.tagline}</p>
-                      <div className="tiny-hint">
-                        ATK {unit.attack} • EMP {unit.emp_power} •{' '}
-                        {unit.cxp_cost} CXP + {unit.alloy_cost} Alloy
-                      </div>
-                    </div>
-                    <div className="build-drone-btns">
-                      <button
-                        type="button"
-                        className="btn-primary btn-xs"
-                        disabled={busy || !can1}
-                        onClick={() => void handleTrainDrone(unit.key, 1)}
-                      >
-                        Train +1
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-secondary btn-xs"
-                        disabled={busy || !can3}
-                        onClick={() => void handleTrainDrone(unit.key, 3)}
-                      >
-                        +3
-                      </button>
-                    </div>
-                  </article>
-                )
-              })}
+                    <CyberIcon name="history" size={14} />
+                    <span>Reports ({data.raid_logs.length})</span>
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div className="build-shield-row">
+            <div className="bento-scroll-body">
+              <div className="build-drone-grid">
+                {catalog.drones.map((unit) => {
+                  const owned = city.drones[unit.key] ?? 0
+                  const freeSlots = Math.max(
+                    0,
+                    city.drone_cap - city.total_drones,
+                  )
+                  const can1 =
+                    freeSlots >= 1 &&
+                    user.cxp >= unit.cxp_cost &&
+                    city.alloy >= unit.alloy_cost
+                  const can3 =
+                    freeSlots >= 3 &&
+                    user.cxp >= unit.cxp_cost * 3 &&
+                    city.alloy >= unit.alloy_cost * 3
+                  return (
+                    <article
+                      key={unit.key}
+                      className="build-drone-card"
+                      style={
+                        { '--tile-accent': unit.accent } as React.CSSProperties
+                      }
+                    >
+                      <img
+                        src={DRONE_IMAGES[unit.key]}
+                        alt={unit.name}
+                        width={60}
+                        height={60}
+                        className="build-drone-img"
+                      />
+                      <div className="build-drone-meta">
+                        <div className="row-between">
+                          <strong>{unit.name}</strong>
+                          <span className="pill-badge">×{owned}</span>
+                        </div>
+                        <p className="tiny-hint">{unit.tagline}</p>
+                        <div className="tiny-hint">
+                          ATK {unit.attack} • EMP {unit.emp_power} •{' '}
+                          {unit.cxp_cost} CXP + {unit.alloy_cost} Alloy
+                        </div>
+                      </div>
+                      <div className="build-drone-btns">
+                        <button
+                          type="button"
+                          className="btn-primary btn-xs"
+                          disabled={busy || !can1}
+                          onClick={() => void handleTrainDrone(unit.key, 1)}
+                        >
+                          Train +1
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-xs"
+                          disabled={busy || !can3}
+                          onClick={() => void handleTrainDrone(unit.key, 3)}
+                        >
+                          +3
+                        </button>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="build-shield-row" style={{ flex: 'none' }}>
               <div>
                 <strong>District Peace Shield</strong>
                 <p className="tiny-hint">
                   {city.shield_seconds_remaining > 0
-                    ? `Active for ${formatDuration(city.shield_seconds_remaining)} — blocks all hostile raids.`
-                    : `Protect your unharvested vault for ${catalog.peace_shield_hours} hours (launching a raid drops your shield).`}
+                    ? `Active for ${formatDuration(city.shield_seconds_remaining)} — blocks hostile raids.`
+                    : `Protect your vault for ${catalog.peace_shield_hours}h (raiding drops shield).`}
                 </p>
               </div>
               <button
@@ -1096,15 +1052,21 @@ export function BuildGameView({
             </div>
           </section>
 
-          {/* Rival Districts */}
-          <section className="panel-card">
-            <div className="row-between">
-              <h3 className="sub-heading">Rival Districts</h3>
-              <span className="pill-badge">
-                {city.raid_cooldown_seconds > 0
-                  ? `Cooldown: ${formatDuration(city.raid_cooldown_seconds)}`
-                  : 'Squad Ready'}
-              </span>
+          {/* Right Pane: Rival Districts Scrollable Target List */}
+          <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
+            <div className="bento-card-header">
+              <div className="row-between">
+                <div>
+                  <span className="pill-badge">
+                    {city.raid_cooldown_seconds > 0
+                      ? `Cooldown: ${formatDuration(city.raid_cooldown_seconds)}`
+                      : 'Squad Ready'}
+                  </span>
+                  <h2 className="section-heading">
+                    Rival Districts ({data.raid_targets.length})
+                  </h2>
+                </div>
+              </div>
             </div>
 
             {data.raid_targets.length === 0 ? (
@@ -1113,7 +1075,7 @@ export function BuildGameView({
                 play Build!
               </p>
             ) : (
-              <div className="build-targets-list">
+              <div className="build-targets-list bento-scroll-body">
                 {data.raid_targets.map((t) => {
                   const shielded = t.shield_seconds_remaining > 0
                   const canRaid =
@@ -1159,219 +1121,244 @@ export function BuildGameView({
               </div>
             )}
           </section>
+        </div>
+      )}
 
-          {/* Recent Battle Reports */}
-          {data.raid_logs.length > 0 && (
-            <section className="panel-card">
-              <h3 className="sub-heading">Recent Battle Reports</h3>
-              <div className="stack-list">
-                {data.raid_logs.slice(0, 8).map((lg) => {
-                  const iAttacked = lg.attacker_id === myUserId
-                  const iWon =
-                    (iAttacked && lg.attacker_won) ||
-                    (!iAttacked && !lg.attacker_won)
+      {/* ================= TAB 3: UPGRADES (TECH LAB BENTO) ================= */}
+      {activePage === 'upgrades' && (
+        <div className="bento-stage bento-fit">
+          <section className="panel-card cyber-bracket-card bento-card">
+            <div className="bento-card-header">
+              <div className="row-between">
+                <h2 className="section-heading icon-inline-row">
+                  <CyberIcon name="bolt" size={20} />
+                  <span>District Tech Lab</span>
+                </h2>
+                <span className="pill-badge">
+                  {city.alloy.toLocaleString()} Alloy Available
+                </span>
+              </div>
+            </div>
+
+            <div className="bento-scroll-body">
+              <div className="build-tech-grid">
+                {catalog.tech_upgrades.map((t) => {
+                  const maxed = t.current_level >= t.max_level
+                  const canAfford =
+                    !maxed &&
+                    user.cxp >= t.next_cxp_cost &&
+                    city.alloy >= t.next_alloy_cost
                   return (
-                    <div
-                      key={lg.id}
-                      className={`build-log-row ${iWon ? 'is-win' : 'is-loss'}`}
+                    <article
+                      key={t.key}
+                      className="build-tech-card"
+                      style={
+                        { '--tile-accent': t.accent } as React.CSSProperties
+                      }
                     >
-                      <div>
-                        <strong>
-                          {iAttacked
-                            ? `Raided ${lg.defender_name}`
-                            : `Defended vs. ${lg.attacker_name}`}
-                        </strong>
-                        <div className="tiny-hint">
-                          {lg.attacker_won
-                            ? `Breach! +${(lg.cxp_looted + lg.victory_bonus_cxp).toLocaleString()} CXP • +${lg.alloy_looted.toLocaleString()} Alloy`
-                            : `Repelled! Defender salvaged +${lg.salvage_alloy.toLocaleString()} Alloy`}
-                        </div>
+                      <div className="row-between">
+                        <strong>{t.name}</strong>
+                        <span className="pill-badge">
+                          Lvl {t.current_level}/{t.max_level}
+                        </span>
                       </div>
-                      <span className="pill-badge">
-                        {iWon ? 'VICTORY' : 'DEFEAT'}
-                      </span>
-                    </div>
+                      <p className="tiny-hint">{t.effect_label}</p>
+                      <div className="build-tech-pips">
+                        {Array.from({ length: t.max_level }).map((_, i) => (
+                          <span
+                            key={i}
+                            className={`build-tech-pip ${i < t.current_level ? 'is-filled' : ''}`}
+                          />
+                        ))}
+                      </div>
+                      {maxed ? (
+                        <span className="pill-badge gold-pill">MAXED</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn-primary btn-wide btn-xs"
+                          disabled={busy || !canAfford}
+                          onClick={() => void handleBuyTech(t.key)}
+                        >
+                          Upgrade ({t.next_cxp_cost.toLocaleString()} CXP •{' '}
+                          {t.next_alloy_cost.toLocaleString()} Alloy)
+                        </button>
+                      )}
+                    </article>
                   )
                 })}
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* ================= TAB 4: STYLE (BIOMES & NEXUS CORES BENTO) ================= */}
+      {activePage === 'style' && (
+        <div className="bento-stage bento-fit">
+          <div
+            className="segmented-two-switch"
+            role="group"
+            aria-label="District cosmetics category"
+            style={{ flex: 'none' }}
+          >
+            <button
+              type="button"
+              aria-pressed={styleSection === 'biomes'}
+              className={`mini-filter-btn btn-with-icon ${styleSection === 'biomes' ? 'active' : ''}`}
+              onClick={() => {
+                triggerHaptic('select')
+                setStyleSection('biomes')
+              }}
+            >
+              <CyberIcon name="palette" size={14} />
+              <span>City Grid Biomes ({catalog.biomes.length})</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={styleSection === 'cores'}
+              className={`mini-filter-btn btn-with-icon ${styleSection === 'cores' ? 'active' : ''}`}
+              onClick={() => {
+                triggerHaptic('select')
+                setStyleSection('cores')
+              }}
+            >
+              <CyberIcon name="crystal" size={14} />
+              <span>Nexus Core Skins ({catalog.core_skins.length})</span>
+            </button>
+          </div>
+
+          {styleSection === 'biomes' ? (
+            <section className="panel-card cyber-bracket-card bento-card">
+              <div className="bento-card-header">
+                <h2 className="section-heading icon-inline-row">
+                  <CyberIcon name="palette" size={20} />
+                  <span>City Grid Biomes</span>
+                </h2>
+              </div>
+              <div className="bento-scroll-body">
+                <div className="build-cosmetic-grid">
+                  {catalog.biomes.map((b) => {
+                    const unlocked = city.unlocked_biomes.includes(b.key)
+                    const equipped = city.equipped_biome === b.key
+                    const canAfford = user.cxp >= b.cost_cxp
+                    return (
+                      <article
+                        key={b.key}
+                        className={`build-cosmetic-card ${equipped ? 'is-equipped' : ''}`}
+                        style={{ background: b.bg, borderColor: b.accent }}
+                      >
+                        <div className="row-between">
+                          <strong style={{ color: b.accent }}>{b.name}</strong>
+                          <span className="pill-badge">{b.tier}</span>
+                        </div>
+                        <p className="tiny-hint">{b.tagline}</p>
+                        <button
+                          type="button"
+                          className={
+                            equipped
+                              ? 'btn-secondary btn-xs'
+                              : 'btn-primary btn-xs'
+                          }
+                          disabled={
+                            busy || equipped || (!unlocked && !canAfford)
+                          }
+                          onClick={() =>
+                            void handleSelectCosmetic('biome', b.key)
+                          }
+                        >
+                          {equipped
+                            ? 'Equipped'
+                            : unlocked
+                              ? 'Equip Biome'
+                              : `Unlock (${b.cost_cxp.toLocaleString()} CXP)`}
+                        </button>
+                      </article>
+                    )
+                  })}
+                </div>
+              </div>
+            </section>
+          ) : (
+            <section className="panel-card cyber-bracket-card bento-card">
+              <div className="bento-card-header">
+                <h2 className="section-heading icon-inline-row">
+                  <CyberIcon name="crystal" size={20} />
+                  <span>Nexus Core Skins</span>
+                </h2>
+              </div>
+              <div className="bento-scroll-body">
+                <div className="build-cosmetic-grid">
+                  {catalog.core_skins.map((c) => {
+                    const unlocked = city.unlocked_cores.includes(c.key)
+                    const equipped = city.equipped_core === c.key
+                    const canAfford = user.cxp >= c.cost_cxp
+                    return (
+                      <article
+                        key={c.key}
+                        className={`build-cosmetic-card ${equipped ? 'is-equipped' : ''}`}
+                        style={{ borderColor: c.accent }}
+                      >
+                        <div className="build-core-preview-row">
+                          <img
+                            src="/assets/build-nexus-core.webp"
+                            alt={c.name}
+                            width={46}
+                            height={46}
+                            className="build-core-thumb"
+                            style={{ boxShadow: `0 0 18px ${c.glow}` }}
+                          />
+                          <div>
+                            <strong style={{ color: c.accent }}>
+                              {c.name}
+                            </strong>
+                            <p className="tiny-hint">{c.tagline}</p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className={
+                            equipped
+                              ? 'btn-secondary btn-xs'
+                              : 'btn-primary btn-xs'
+                          }
+                          disabled={
+                            busy || equipped || (!unlocked && !canAfford)
+                          }
+                          onClick={() =>
+                            void handleSelectCosmetic('core', c.key)
+                          }
+                        >
+                          {equipped
+                            ? 'Equipped'
+                            : unlocked
+                              ? 'Equip Core'
+                              : `Unlock (${c.cost_cxp.toLocaleString()} CXP)`}
+                        </button>
+                      </article>
+                    )
+                  })}
+                </div>
               </div>
             </section>
           )}
         </div>
       )}
 
-      {/* ================= TAB 3: UPGRADES (TECH LAB) ================= */}
-      {activePage === 'upgrades' && (
-        <div className="tab-panel-inner">
-          <section className="panel-card cyber-bracket-card">
-            <div className="row-between">
-              <h2 className="section-heading icon-inline-row">
-                <CyberIcon name="bolt" size={20} />
-                <span>District Tech Lab</span>
-              </h2>
-              <span className="pill-badge">
-                {city.alloy.toLocaleString()} Alloy
-              </span>
-            </div>
-
-            <div className="build-tech-grid">
-              {catalog.tech_upgrades.map((t) => {
-                const maxed = t.current_level >= t.max_level
-                const canAfford =
-                  !maxed &&
-                  user.cxp >= t.next_cxp_cost &&
-                  city.alloy >= t.next_alloy_cost
-                return (
-                  <article
-                    key={t.key}
-                    className="build-tech-card"
-                    style={
-                      { '--tile-accent': t.accent } as React.CSSProperties
-                    }
-                  >
-                    <div className="row-between">
-                      <strong>{t.name}</strong>
-                      <span className="pill-badge">
-                        Lvl {t.current_level}/{t.max_level}
-                      </span>
-                    </div>
-                    <p className="tiny-hint">{t.effect_label}</p>
-                    <div className="build-tech-pips">
-                      {Array.from({ length: t.max_level }).map((_, i) => (
-                        <span
-                          key={i}
-                          className={`build-tech-pip ${i < t.current_level ? 'is-filled' : ''}`}
-                        />
-                      ))}
-                    </div>
-                    {maxed ? (
-                      <span className="pill-badge gold-pill">MAXED</span>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn-primary btn-wide btn-xs"
-                        disabled={busy || !canAfford}
-                        onClick={() => void handleBuyTech(t.key)}
-                      >
-                        Upgrade ({t.next_cxp_cost.toLocaleString()} CXP •{' '}
-                        {t.next_alloy_cost.toLocaleString()} Alloy)
-                      </button>
-                    )}
-                  </article>
-                )
-              })}
-            </div>
-          </section>
-        </div>
-      )}
-
-      {/* ================= TAB 4: STYLE (BIOMES & NEXUS CORES) ================= */}
-      {activePage === 'style' && (
-        <div className="tab-panel-inner">
-          <section className="panel-card cyber-bracket-card">
-            <h2 className="section-heading icon-inline-row">
-              <CyberIcon name="palette" size={20} />
-              <span>City Grid Biomes</span>
-            </h2>
-            <div className="build-cosmetic-grid">
-              {catalog.biomes.map((b) => {
-                const unlocked = city.unlocked_biomes.includes(b.key)
-                const equipped = city.equipped_biome === b.key
-                const canAfford = user.cxp >= b.cost_cxp
-                return (
-                  <article
-                    key={b.key}
-                    className={`build-cosmetic-card ${equipped ? 'is-equipped' : ''}`}
-                    style={{ background: b.bg, borderColor: b.accent }}
-                  >
-                    <div className="row-between">
-                      <strong style={{ color: b.accent }}>{b.name}</strong>
-                      <span className="pill-badge">{b.tier}</span>
-                    </div>
-                    <p className="tiny-hint">{b.tagline}</p>
-                    <button
-                      type="button"
-                      className={
-                        equipped ? 'btn-secondary btn-xs' : 'btn-primary btn-xs'
-                      }
-                      disabled={busy || equipped || (!unlocked && !canAfford)}
-                      onClick={() => void handleSelectCosmetic('biome', b.key)}
-                    >
-                      {equipped
-                        ? 'Equipped'
-                        : unlocked
-                          ? 'Equip Biome'
-                          : `Unlock (${b.cost_cxp.toLocaleString()} CXP)`}
-                    </button>
-                  </article>
-                )
-              })}
-            </div>
-          </section>
-
-          <section className="panel-card cyber-bracket-card">
-            <h2 className="section-heading icon-inline-row">
-              <CyberIcon name="crystal" size={20} />
-              <span>Nexus Core Skins</span>
-            </h2>
-            <div className="build-cosmetic-grid">
-              {catalog.core_skins.map((c) => {
-                const unlocked = city.unlocked_cores.includes(c.key)
-                const equipped = city.equipped_core === c.key
-                const canAfford = user.cxp >= c.cost_cxp
-                return (
-                  <article
-                    key={c.key}
-                    className={`build-cosmetic-card ${equipped ? 'is-equipped' : ''}`}
-                    style={{ borderColor: c.accent }}
-                  >
-                    <div className="build-core-preview-row">
-                      <img
-                        src="/assets/build-nexus-core.webp"
-                        alt={c.name}
-                        width={46}
-                        height={46}
-                        className="build-core-thumb"
-                        style={{ boxShadow: `0 0 18px ${c.glow}` }}
-                      />
-                      <div>
-                        <strong style={{ color: c.accent }}>{c.name}</strong>
-                        <p className="tiny-hint">{c.tagline}</p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className={
-                        equipped ? 'btn-secondary btn-xs' : 'btn-primary btn-xs'
-                      }
-                      disabled={busy || equipped || (!unlocked && !canAfford)}
-                      onClick={() => void handleSelectCosmetic('core', c.key)}
-                    >
-                      {equipped
-                        ? 'Equipped'
-                        : unlocked
-                          ? 'Equip Core'
-                          : `Unlock (${c.cost_cxp.toLocaleString()} CXP)`}
-                    </button>
-                  </article>
-                )
-              })}
-            </div>
-          </section>
-        </div>
-      )}
-
-      {/* ================= TAB 5: RANKS (CENTERED SINGLE-COLUMN LEADERBOARD) ================= */}
+      {/* ================= TAB 5: RANKS (CENTERED SINGLE-COLUMN LEADERBOARD BENTO) ================= */}
       {activePage === 'ranks' && (
-        <div className="tab-panel-inner">
-          <section className="panel-card cyber-bracket-card leaderboard-centered-panel">
-            <div className="row-between">
-              <h2 className="section-heading icon-inline-row">
-                <CyberIcon name="trophy" size={20} />
-                <span>Build Leaderboard</span>
-              </h2>
-              <span className="pill-badge">
-                {data.leaderboard.length} Mayors
-              </span>
+        <div className="bento-stage bento-fit">
+          <section className="panel-card cyber-bracket-card leaderboard-centered-panel bento-card">
+            <div className="bento-card-header">
+              <div className="row-between">
+                <h2 className="section-heading icon-inline-row">
+                  <CyberIcon name="trophy" size={20} />
+                  <span>Build Leaderboard</span>
+                </h2>
+                <span className="pill-badge">
+                  {data.leaderboard.length} Mayors
+                </span>
+              </div>
             </div>
 
             {data.leaderboard.length === 0 ? (
@@ -1379,7 +1366,7 @@ export function BuildGameView({
                 No districts built yet — place your first buildings to claim #1!
               </p>
             ) : (
-              <div className="leaderboard-list">
+              <div className="leaderboard-list bento-scroll-body">
                 {data.leaderboard.map((row, idx) => (
                   <div
                     key={row.user_id}
@@ -1434,77 +1421,159 @@ export function BuildGameView({
         </div>
       )}
 
-      {/* ================= NATIVE <dialog>: 3-WAVE BATTLE REPORT ================= */}
-      <dialog
-        ref={battleDialogRef}
-        className="triad-modal"
-        onClose={() => setBattleReport(null)}
-      >
-        {battleReport && (
-          <div className="modal-inner">
-            <div className="inspect-header-row">
-              <span
-                className={`pill-badge ${battleReport.result.attacker_won ? 'gold-pill' : ''}`}
-              >
-                {battleReport.result.attacker_won
-                  ? 'RAID VICTORY!'
-                  : 'RAID REPELLED'}
-              </span>
-              <button
-                type="button"
-                className="modal-close-btn"
-                onClick={() => setBattleReport(null)}
-              >
-                ✕
-              </button>
-            </div>
-            <h2 className="modal-heading">
-              Raid vs. {battleReport.defender_name}
-            </h2>
-            <div className="build-battle-waves">
-              {battleReport.result.waves.map((w) => (
-                <div key={w.wave} className="build-wave-card">
-                  <strong>
-                    Wave {w.wave}: {w.title}
-                  </strong>
-                  <p className="tiny-hint">{w.detail}</p>
-                </div>
-              ))}
-            </div>
+      {/* ================= MODAL: RENAME DISTRICT ================= */}
+      <CyberDialog
+        open={editingName}
+        onClose={() => setEditingName(false)}
+        badge={<span className="pill-badge">District Identity</span>}
+        title="Rename Your District"
+        footer={
+          <>
             <button
               type="button"
-              className="btn-primary btn-wide"
-              onClick={() => setBattleReport(null)}
+              className="btn-ghost btn-compact"
+              onClick={() => setEditingName(false)}
             >
-              Close Report
+              Cancel
             </button>
+            <button
+              type="button"
+              className="btn-primary btn-compact"
+              disabled={busy || nameDraft.trim().length < 2}
+              onClick={() => void handleSaveName()}
+            >
+              Save Name
+            </button>
+          </>
+        }
+      >
+        <label className="control-group-block">
+          <span className="control-group-label">District Name (max 32 chars)</span>
+          <input
+            type="text"
+            className="text-search-input"
+            maxLength={32}
+            autoFocus
+            value={nameDraft}
+            onChange={(e) => setNameDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                void handleSaveName()
+              }
+            }}
+          />
+        </label>
+      </CyberDialog>
+
+      {/* ================= MODAL: RECENT BATTLE REPORTS ================= */}
+      <CyberDialog
+        open={raidLogsOpen}
+        onClose={() => setRaidLogsOpen(false)}
+        badge={
+          <span className="pill-badge">
+            {data.raid_logs.length} Recent Skirmishes
+          </span>
+        }
+        title="Recent Battle Reports"
+      >
+        {data.raid_logs.map((lg) => {
+          const iAttacked = lg.attacker_id === myUserId
+          const iWon =
+            (iAttacked && lg.attacker_won) || (!iAttacked && !lg.attacker_won)
+          return (
+            <div
+              key={lg.id}
+              className={`build-log-row ${iWon ? 'is-win' : 'is-loss'}`}
+            >
+              <div>
+                <strong>
+                  {iAttacked
+                    ? `Raided ${lg.defender_name}`
+                    : `Defended vs. ${lg.attacker_name}`}
+                </strong>
+                <div className="tiny-hint">
+                  {lg.attacker_won
+                    ? `Breach! +${(lg.cxp_looted + lg.victory_bonus_cxp).toLocaleString()} CXP • +${lg.alloy_looted.toLocaleString()} Alloy`
+                    : `Repelled! Defender salvaged +${lg.salvage_alloy.toLocaleString()} Alloy`}
+                </div>
+              </div>
+              <span className="pill-badge">{iWon ? 'VICTORY' : 'DEFEAT'}</span>
+            </div>
+          )
+        })}
+      </CyberDialog>
+
+      {/* ================= MODAL: 3-WAVE BATTLE REPORT ================= */}
+      <CyberDialog
+        open={Boolean(battleReport)}
+        onClose={() => setBattleReport(null)}
+        badge={
+          battleReport ? (
+            <span
+              className={`pill-badge ${battleReport.result.attacker_won ? 'gold-pill' : ''}`}
+            >
+              {battleReport.result.attacker_won
+                ? 'RAID VICTORY!'
+                : 'RAID REPELLED'}
+            </span>
+          ) : undefined
+        }
+        title={
+          battleReport ? `Raid vs. ${battleReport.defender_name}` : 'Battle Report'
+        }
+        footer={
+          <button
+            type="button"
+            className="btn-primary btn-wide"
+            onClick={() => setBattleReport(null)}
+          >
+            Close Report
+          </button>
+        }
+      >
+        {battleReport && (
+          <div className="build-battle-waves" style={{ marginBlock: 0 }}>
+            {battleReport.result.waves.map((w) => (
+              <div key={w.wave} className="build-wave-card">
+                <strong>
+                  Wave {w.wave}: {w.title}
+                </strong>
+                <p className="tiny-hint">{w.detail}</p>
+              </div>
+            ))}
           </div>
         )}
-      </dialog>
+      </CyberDialog>
 
-      {/* ================= NATIVE <dialog>: RIVAL CITY SCOUT ================= */}
-      <dialog
-        ref={scoutDialogRef}
-        className="triad-modal"
+      {/* ================= MODAL: RIVAL CITY SCOUT ================= */}
+      <CyberDialog
+        open={Boolean(scoutData)}
         onClose={() => setScoutData(null)}
+        badge={
+          scoutData ? (
+            <span className="pill-badge">
+              Scout Recon • Lvl {scoutData.city.district_level}
+            </span>
+          ) : undefined
+        }
+        title={
+          scoutData
+            ? `${scoutData.display_name} — ${scoutData.city.city_name}`
+            : 'Scout Recon'
+        }
+        footer={
+          <button
+            type="button"
+            className="btn-primary btn-wide"
+            onClick={() => setScoutData(null)}
+          >
+            Done Scouting
+          </button>
+        }
       >
         {scoutData && (
-          <div className="modal-inner">
-            <div className="inspect-header-row">
-              <span className="pill-badge">
-                Scout Recon • Lvl {scoutData.city.district_level}
-              </span>
-              <button
-                type="button"
-                className="modal-close-btn"
-                onClick={() => setScoutData(null)}
-              >
-                ✕
-              </button>
-            </div>
-            <h2 className="modal-heading">
-              {scoutData.display_name} — {scoutData.city.city_name}
-            </h2>
+          <>
             <p className="tiny-hint">
               Defense {scoutData.city.defense_power} PWR • Symmetry{' '}
               {scoutData.city.symmetry_pct}% • Est. Vault ~
@@ -1544,16 +1613,9 @@ export function BuildGameView({
                 }),
               )}
             </div>
-            <button
-              type="button"
-              className="btn-primary btn-wide"
-              onClick={() => setScoutData(null)}
-            >
-              Done Scouting
-            </button>
-          </div>
+          </>
         )}
-      </dialog>
+      </CyberDialog>
     </div>
   )
 }

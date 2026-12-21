@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { stealApi } from '../api'
 import { triggerHaptic } from '../telegram'
 import { CitizenAvatar } from './CitizenAvatar'
+import { CyberDialog } from './CyberDialog'
 import type {
   StealBootstrapPayload,
   StealConsumableKey,
@@ -51,6 +52,9 @@ export function StealMenuView({
   const [selectedTargetId, setSelectedTargetId] = useState<number | null>(null)
   const [targetSearch, setTargetSearch] = useState('')
   const [lastResult, setLastResult] = useState<StealExecutionResult | null>(null)
+  const [targetPickerOpen, setTargetPickerOpen] = useState(false)
+  const [heistLogOpen, setHeistLogOpen] = useState(false)
+  const [defenseRulesOpen, setDefenseRulesOpen] = useState(false)
 
   const [liveCooldownSec, setLiveCooldownSec] = useState(0)
   const [liveHalfShieldSec, setLiveHalfShieldSec] = useState(0)
@@ -251,68 +255,81 @@ export function StealMenuView({
     }
   }
 
-  return (
-    <div className="tab-panel-inner cyber-view-enter">
-      {/* Compact Heist & Vault Defense Status Strip */}
-      <section className="panel-card steal-status-hero cyber-bracket-card">
-        <div className="economy-pulse-grid">
-          <div className="pulse-tile">
-            <span className="pulse-lbl">Heist Range</span>
-            <strong>
-              {state.min_steal}&ndash;{state.max_steal} CXP
-            </strong>
-          </div>
-          <div className="pulse-tile">
-            <span className="pulse-lbl">Cooldown</span>
-            <strong className={liveCooldownSec > 0 ? 'neg-txt' : 'pos-txt'}>
-              {liveCooldownSec > 0
-                ? formatDuration(liveCooldownSec)
-                : `Ready (${state.cooldown_minutes}m)`}
-            </strong>
-          </div>
-          <div className="pulse-tile">
-            <span className="pulse-lbl">Armed Defenses</span>
-            <strong className="icon-inline-row" style={{ justifyContent: 'center' }}>
-              <CyberIcon name="reversal-trap" size={15} />
-              <span>{state.traps}</span>
+  const statusPulseGrid = (
+    <div className="economy-pulse-grid">
+      <div className="pulse-tile">
+        <span className="pulse-lbl">Heist Range</span>
+        <strong>
+          {state.min_steal}&ndash;{state.max_steal} CXP
+        </strong>
+      </div>
+      <div className="pulse-tile">
+        <span className="pulse-lbl">Cooldown</span>
+        <strong className={liveCooldownSec > 0 ? 'neg-txt' : 'pos-txt'}>
+          {liveCooldownSec > 0
+            ? formatDuration(liveCooldownSec)
+            : `Ready (${state.cooldown_minutes}m)`}
+        </strong>
+      </div>
+      <div className="pulse-tile">
+        <span className="pulse-lbl">Armed Defenses</span>
+        <strong
+          className="icon-inline-row"
+          style={{ justifyContent: 'center' }}
+        >
+          <CyberIcon name="reversal-trap" size={15} />
+          <span>{state.traps}</span>
+          <span>&bull;</span>
+          <CyberIcon name="aegis-shield" size={15} />
+          <span>{state.single_shields}</span>
+          {liveHalfShieldSec > 0 && (
+            <>
               <span>&bull;</span>
-              <CyberIcon name="aegis-shield" size={15} />
-              <span>{state.single_shields}</span>
-              {liveHalfShieldSec > 0 && (
-                <>
-                  <span>&bull;</span>
-                  <CyberIcon name="dampener-field" size={15} />
-                </>
-              )}
-            </strong>
-          </div>
-        </div>
-      </section>
+              <CyberIcon name="dampener-field" size={15} />
+            </>
+          )}
+        </strong>
+      </div>
+    </div>
+  )
 
-      {/* ================= PAGE 1: EXECUTE HEIST (RANDOM OR 50-CXP TARGETED) ================= */}
+  return (
+    <div className="bento-stage bento-fill bento-compact-h cyber-view-enter">
+      {/* ================= PAGE 1: EXECUTE HEIST (SYMMETRICAL 2-COLUMN BENTO + TARGET/LOG MODALS) ================= */}
       <div
         role="tabpanel"
         aria-labelledby="steal-tab-heist"
+        className="bento-tabpanel"
         hidden={activePage !== 'heist'}
       >
         {activePage === 'heist' && (
-          <div className="tab-panel-inner">
-            <section className="panel-card cyber-bracket-card">
-              <span className="pill-badge">
-                Works in Mini App &amp; Chat (<code>/steal</code> or{' '}
-                <code>/steal @user</code>)
-              </span>
-              <h2 className="section-heading icon-inline-row">
-                <CyberIcon name="stealth" size={20} />
-                <span>Launch a CXP Heist</span>
-              </h2>
-              <p className="muted-copy">
-                Steal <strong>{state.min_steal}&ndash;{state.max_steal} CXP</strong> every{' '}
-                <strong>{state.cooldown_minutes} minutes</strong>! Random steals are
-                free, or pay <strong>{targetFee} CXP</strong> to pick your exact mark.
-                Watch out for armed <strong>Reversal Traps</strong> &amp;{' '}
-                <strong>Shields</strong>!
-              </p>
+          <div className="bento-stage bento-fill heist-main-bento">
+            <section className="panel-card cyber-bracket-card bento-card">
+              <div className="bento-card-header">
+                <div className="row-between">
+                  <div>
+                    <span className="pill-badge">
+                      Mini App &amp; Chat (<code>/steal</code>)
+                    </span>
+                    <h2 className="section-heading icon-inline-row">
+                      <CyberIcon name="stealth" size={20} />
+                      <span>Launch a CXP Heist</span>
+                    </h2>
+                  </div>
+                  {recent_events.length > 0 && (
+                    <button
+                      type="button"
+                      className="bento-modal-trigger heist-mobile-log-btn"
+                      onClick={() => setHeistLogOpen(true)}
+                    >
+                      <CyberIcon name="history" size={14} />
+                      <span>Log ({recent_events.length})</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {statusPulseGrid}
 
               <div className="toggle-pill-group wide-mode-switch">
                 <button
@@ -336,56 +353,43 @@ export function StealMenuView({
                   onClick={() => {
                     triggerHaptic('select')
                     setHeistMode('targeted')
+                    if (!selectedTargetId) {
+                      setTargetPickerOpen(true)
+                    }
                   }}
                 >
                   <CyberIcon name="target-reticle" size={16} />
-                  <span>Targeted Mark ({targetFee} CXP Fee)</span>
+                  <span>Targeted Mark ({targetFee} CXP)</span>
                 </button>
               </div>
 
               {heistMode === 'targeted' && (
-                <div className="target-picker-panel">
-                  <label htmlFor={targetSearchId} className="control-group-label">
-                    Choose Target Member ({targetFee} CXP fee deducted up-front):
-                  </label>
-                  <input
-                    id={targetSearchId}
-                    type="search"
-                    className="text-search-input"
-                    placeholder="Search member name or @username..."
-                    value={targetSearch}
-                    onChange={(e) => setTargetSearch(e.target.value)}
-                  />
-                  <div className="target-member-scroll">
-                    {filteredTargets.slice(0, 25).map((t) => {
-                      const isSel = selectedTargetId === t.user_id
-                      return (
-                        <button
-                          key={t.user_id}
-                          type="button"
-                          className={`target-member-row ${isSel ? 'is-selected' : ''}`}
-                          onClick={() => {
-                            triggerHaptic('select')
-                            setSelectedTargetId(t.user_id)
-                          }}
-                        >
-                          <div>
-                            <strong>{t.display_name}</strong>{' '}
-                            <span className="muted-tag">Lvl {t.level}</span>
-                          </div>
-                          <span className="target-cxp-tag">
-                            {t.cxp.toLocaleString()} CXP
-                          </span>
-                        </button>
-                      )
-                    })}
+                <div className="heist-selected-target-bar">
+                  <div className="icon-inline-row" style={{ minInlineSize: 0 }}>
+                    <CyberIcon name="target-reticle" size={15} />
+                    {selectedTarget ? (
+                      <span className="truncate-1">
+                        Mark: <strong>{selectedTarget.display_name}</strong> (
+                        {selectedTarget.cxp.toLocaleString()} CXP)
+                      </span>
+                    ) : (
+                      <span className="muted-copy">No target selected</span>
+                    )}
                   </div>
+                  <button
+                    type="button"
+                    className="bento-modal-trigger"
+                    onClick={() => setTargetPickerOpen(true)}
+                  >
+                    {selectedTarget ? 'Change Mark' : 'Choose Mark'}
+                  </button>
                 </div>
               )}
 
               <button
                 type="button"
                 className="btn-primary btn-wide btn-with-icon"
+                style={{ marginBlockStart: 'auto' }}
                 disabled={
                   busy ||
                   liveCooldownSec > 0 ||
@@ -412,7 +416,7 @@ export function StealMenuView({
                         ? state.cxp >= targetFee
                           ? `Steal from ${selectedTarget.display_name} (-${targetFee} CXP Fee)`
                           : `Need ${targetFee} CXP for Targeted Heist`
-                        : 'Select a Target Member Above'
+                        : 'Choose a Target Citizen First'
                       : `Steal ${state.min_steal}–${state.max_steal} CXP (Random Target)`}
                 </span>
               </button>
@@ -425,318 +429,360 @@ export function StealMenuView({
                   {lastResult.outcome === 'trapped' && (
                     <>
                       <strong className="icon-inline-row">
-                        <CyberIcon name="reversal-trap" size={20} />
-                        <span>UNO-REVERSE VAULT TRAP TRIGGERED!</span>
+                        <CyberIcon name="reversal-trap" size={18} />
+                        <span>
+                          TRAP SPRUNG! -{lastResult.reversed_amount.toLocaleString()}{' '}
+                          CXP to {lastResult.target_name}
+                        </span>
                       </strong>
-                      <p>
-                        <strong>{lastResult.target_name}</strong> had a Reversal Trap
-                        armed &mdash; you lost{' '}
-                        <strong>
-                          -{lastResult.reversed_amount.toLocaleString()} CXP
-                        </strong>{' '}
-                        straight into their vault!
-                      </p>
                     </>
                   )}
                   {lastResult.outcome === 'shielded' && (
                     <>
                       <strong className="icon-inline-row">
-                        <CyberIcon name="aegis-shield" size={20} />
-                        <span>SINGLE-USE AEGIS SHIELD SHATTERED!</span>
+                        <CyberIcon name="aegis-shield" size={18} />
+                        <span>
+                          AEGIS SHIELD BLOCKED HEIST vs. {lastResult.target_name}!
+                        </span>
                       </strong>
-                      <p>
-                        <strong>{lastResult.target_name}</strong>&apos;s purchased Aegis
-                        Shield blocked 100% of your heist!
-                      </p>
                     </>
                   )}
                   {lastResult.outcome === 'half_shielded' && (
                     <>
                       <strong className="icon-inline-row">
-                        <CyberIcon name="dampener-field" size={20} />
+                        <CyberIcon name="dampener-field" size={18} />
                         <span>
-                          50% DAMPENED HEIST: +
-                          {lastResult.stolen_amount.toLocaleString()} CXP!
+                          50% DAMPENED: +{lastResult.stolen_amount.toLocaleString()}{' '}
+                          CXP from {lastResult.target_name}!
                         </span>
                       </strong>
-                      <p>
-                        Stole from <strong>{lastResult.target_name}</strong> (their
-                        Timed Dampener Field protected{' '}
-                        {lastResult.protected_amount.toLocaleString()} CXP).
-                      </p>
                     </>
                   )}
                   {lastResult.outcome === 'stolen' && (
                     <>
                       <strong className="icon-inline-row">
-                        <CyberIcon name="steal" size={20} />
+                        <CyberIcon name="steal" size={18} />
                         <span>
-                          CLEAN GETAWAY: +
-                          {lastResult.stolen_amount.toLocaleString()} CXP!
+                          CLEAN GETAWAY: +{lastResult.stolen_amount.toLocaleString()}{' '}
+                          CXP from {lastResult.target_name}!
                         </span>
                       </strong>
-                      <p>
-                        Pilfered from <strong>{lastResult.target_name}</strong>
-                        {lastResult.targeted
-                          ? ` (${lastResult.fee_paid_cxp} CXP targeting fee paid)`
-                          : ''}
-                        !
-                      </p>
                     </>
                   )}
                 </div>
               )}
             </section>
 
-            {/* Recent Heist Wire (Progressive Disclosure) */}
-            {recent_events.length > 0 && (
-              <section className="panel-card">
-                <details className="cyber-disclosure">
-                  <summary className="cyber-disclosure-summary">
-                    <span>Recent Heist Log ({recent_events.length})</span>
-                  </summary>
-                  <div className="cyber-disclosure-body">
-                    <div className="activity-feed-list">
-                      {recent_events.map((ev) => (
-                        <div key={ev.id} className="activity-feed-item">
-                          <span>{ev.summary}</span>
-                        </div>
-                      ))}
-                    </div>
+            {/* Right Bento Column on Desktop: Stationary Live Heist Wire */}
+            <section className="panel-card cyber-bracket-card bento-card heist-desktop-log-pane">
+              <div className="bento-card-header">
+                <div className="row-between">
+                  <h3 className="sub-heading icon-inline-row">
+                    <CyberIcon name="history" size={17} />
+                    <span>Live Heist Wire ({recent_events.length})</span>
+                  </h3>
+                  <button
+                    type="button"
+                    className="btn-text btn-xs"
+                    onClick={() => void loadState(true)}
+                  >
+                    Refresh
+                  </button>
+                </div>
+              </div>
+
+              {recent_events.length === 0 ? (
+                <p className="empty-hint" style={{ marginBlock: 'auto' }}>
+                  No recent heist events yet — execute a steal to light up the
+                  wire!
+                </p>
+              ) : (
+                <div className="bento-scroll-body">
+                  <div className="stack-list">
+                    {recent_events.map((ev) => (
+                      <div key={ev.id} className="activity-feed-item">
+                        <span>{ev.summary}</span>
+                      </div>
+                    ))}
                   </div>
-                </details>
-              </section>
-            )}
+                </div>
+              )}
+            </section>
           </div>
         )}
       </div>
 
-      {/* ================= PAGE 2: PERMANENT STEAL UPGRADES ================= */}
+      {/* ================= PAGE 2: PERMANENT STEAL UPGRADES (SYMMETRICAL 3-COLUMN BENTO) ================= */}
       <div
         role="tabpanel"
         aria-labelledby="steal-tab-upgrades"
+        className="bento-tabpanel"
         hidden={activePage !== 'upgrades'}
       >
         {activePage === 'upgrades' && (
-          <div className="tab-panel-inner">
-            <section className="panel-card cyber-bracket-card">
-              <span className="pill-badge">Applies to Both Mini App &amp; /steal</span>
-              <h2 className="section-heading icon-inline-row">
-                <CyberIcon name="bolt" size={20} />
-                <span>Permanent Thief Upgrades</span>
-              </h2>
-              <p className="muted-copy">
-                Raise your maximum steal ceiling up to <strong>850 CXP</strong>, lift
-                your guaranteed floor up to <strong>250 CXP</strong>, and shave your
-                getaway cooldown down to <strong>30 minutes</strong>!
-              </p>
+          <div className="bento-stage bento-fit">
+            <section className="panel-card cyber-bracket-card bento-card">
+              <div className="bento-card-header">
+                <div className="row-between">
+                  <div>
+                    <span className="pill-badge">
+                      Range {state.min_steal}–{state.max_steal} CXP •{' '}
+                      {state.cooldown_minutes}m Cooldown
+                    </span>
+                    <h2 className="section-heading icon-inline-row">
+                      <CyberIcon name="bolt" size={20} />
+                      <span>Permanent Thief Upgrades</span>
+                    </h2>
+                  </div>
+                </div>
+              </div>
 
-              <div className="clicker-upgrades-list">
-                {(['max_steal', 'min_steal', 'cooldown'] as const).map((tKey) => {
-                  const track = catalog.upgrades[tKey]
-                  const curLvl =
-                    tKey === 'max_steal'
-                      ? state.max_steal_level
-                      : tKey === 'min_steal'
-                        ? state.min_steal_level
-                        : state.cooldown_level
-                  const curVal =
-                    tKey === 'max_steal'
-                      ? `${state.max_steal} CXP Max`
-                      : tKey === 'min_steal'
-                        ? `${state.min_steal} CXP Floor`
-                        : `${state.cooldown_minutes}m Cooldown`
-                  const isMaxed = curLvl >= track.max_level
-                  const nextCost = isMaxed ? 0 : track.costs[curLvl]
-                  const nextVal =
-                    tKey === 'max_steal'
-                      ? `${state.max_steal + (track.step_value || 50)} CXP Max`
-                      : tKey === 'min_steal'
-                        ? `${state.min_steal + (track.step_value || 30)} CXP Floor`
-                        : `${state.cooldown_minutes - 5}m Cooldown`
-                  const canAfford = !isMaxed && state.cxp >= nextCost
+              <div className="bento-scroll-body">
+                <div className="steal-three-col-grid">
+                  {(['max_steal', 'min_steal', 'cooldown'] as const).map(
+                    (tKey) => {
+                      const track = catalog.upgrades[tKey]
+                      const curLvl =
+                        tKey === 'max_steal'
+                          ? state.max_steal_level
+                          : tKey === 'min_steal'
+                            ? state.min_steal_level
+                            : state.cooldown_level
+                      const curVal =
+                        tKey === 'max_steal'
+                          ? `${state.max_steal} CXP Max`
+                          : tKey === 'min_steal'
+                            ? `${state.min_steal} CXP Floor`
+                            : `${state.cooldown_minutes}m Cooldown`
+                      const isMaxed = curLvl >= track.max_level
+                      const nextCost = isMaxed ? 0 : track.costs[curLvl]
+                      const nextVal =
+                        tKey === 'max_steal'
+                          ? `${state.max_steal + (track.step_value || 50)} CXP Max`
+                          : tKey === 'min_steal'
+                            ? `${state.min_steal + (track.step_value || 30)} CXP Floor`
+                            : `${state.cooldown_minutes - 5}m Cooldown`
+                      const canAfford = !isMaxed && state.cxp >= nextCost
 
-                  return (
-                    <article key={tKey} className="upgrade-track-card">
-                      <div className="row-between">
-                        <div className="upgrade-track-title">
-                          <span className="upgrade-icon" aria-hidden="true">
-                            <CyberTokenIcon
-                              semanticKey={tKey}
-                              token={track.icon}
-                              size={22}
-                            />
-                          </span>
-                          <div>
-                            <h3 className="sub-heading">{track.name}</h3>
-                            <div className="tiny-hint">
-                              Lv.{curLvl}/{track.max_level}
+                      return (
+                        <article key={tKey} className="upgrade-track-card">
+                          <div className="row-between">
+                            <div className="upgrade-track-title">
+                              <span className="upgrade-icon" aria-hidden="true">
+                                <CyberTokenIcon
+                                  semanticKey={tKey}
+                                  token={track.icon}
+                                  size={22}
+                                />
+                              </span>
+                              <div>
+                                <h3 className="sub-heading">{track.name}</h3>
+                                <div className="tiny-hint">
+                                  Lv.{curLvl}/{track.max_level}
+                                </div>
+                              </div>
                             </div>
+                            <span className="upgrade-stat-badge">{curVal}</span>
                           </div>
-                        </div>
-                        <span className="upgrade-stat-badge">{curVal}</span>
-                      </div>
 
-                      <p className="upgrade-desc">{track.description}</p>
+                          <p className="upgrade-desc">{track.description}</p>
 
-                      <div className="upgrade-pips-row" aria-hidden="true">
-                        {Array.from({ length: track.max_level }).map((_, idx) => (
-                          <span
-                            key={idx}
-                            className={`upgrade-pip ${curLvl > idx ? 'filled' : ''}`}
-                          />
-                        ))}
-                      </div>
+                          <div className="upgrade-pips-row" aria-hidden="true">
+                            {Array.from({ length: track.max_level }).map(
+                              (_, idx) => (
+                                <span
+                                  key={idx}
+                                  className={`upgrade-pip ${curLvl > idx ? 'filled' : ''}`}
+                                />
+                              ),
+                            )}
+                          </div>
 
-                      {isMaxed ? (
-                        <div className="maxed-pill-banner icon-inline-row">
-                          <CyberIcon name="sparkle" size={14} />
-                          <span>MAX LEVEL REACHED</span>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn-primary btn-wide"
-                          disabled={busy || !canAfford}
-                          onClick={() => void handleBuyUpgrade(tKey)}
-                        >
-                          {canAfford
-                            ? `Upgrade → ${nextVal} (${nextCost.toLocaleString()} CXP)`
-                            : `Need ${nextCost.toLocaleString()} CXP (Next: ${nextVal})`}
-                        </button>
-                      )}
-                    </article>
-                  )
-                })}
+                          {isMaxed ? (
+                            <div className="maxed-pill-banner icon-inline-row">
+                              <CyberIcon name="sparkle" size={14} />
+                              <span>MAX LEVEL REACHED</span>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn-primary btn-wide"
+                              disabled={busy || !canAfford}
+                              onClick={() => void handleBuyUpgrade(tKey)}
+                            >
+                              {canAfford
+                                ? `Upgrade → ${nextVal} (${nextCost.toLocaleString()} CXP)`
+                                : `Need ${nextCost.toLocaleString()} CXP`}
+                            </button>
+                          )}
+                        </article>
+                      )
+                    },
+                  )}
+                </div>
               </div>
             </section>
           </div>
         )}
       </div>
 
-      {/* ================= PAGE 3: SHIELDS, DAMPENERS & REVERSAL TRAPS ================= */}
+      {/* ================= PAGE 3: SHIELDS, DAMPENERS & REVERSAL TRAPS (SYMMETRICAL 3-COLUMN BENTO) ================= */}
       <div
         role="tabpanel"
         aria-labelledby="steal-tab-defenses"
+        className="bento-tabpanel"
         hidden={activePage !== 'defenses'}
       >
         {activePage === 'defenses' && (
-          <div className="tab-panel-inner">
-            <section className="panel-card cyber-bracket-card">
-              <span className="pill-badge">
-                Priority: 1. Reversal Trap &rarr; 2. Single Shield &rarr; 3. 50% Dampener
-              </span>
-              <h2 className="section-heading icon-inline-row">
-                <CyberIcon name="aegis-shield" size={24} />
-                <span>Vault Shields &amp; Reversal Traps</span>
-              </h2>
-              <p className="muted-copy">
-                Random shields are gone — every block or reversal is earned! Arm{' '}
-                <strong>Uno-Reverse Traps</strong> to steal CXP back from thieves,{' '}
-                <strong>Single-Use Shields</strong> for 100% blocks, or{' '}
-                <strong>Timed Dampener Fields</strong> for multi-use 50% protection.
-              </p>
+          <div className="bento-stage bento-fit">
+            <section className="panel-card cyber-bracket-card bento-card">
+              <div className="bento-card-header">
+                <div className="row-between">
+                  <div>
+                    <span className="pill-badge">
+                      Armed: {state.traps} Traps • {state.single_shields}{' '}
+                      Shields
+                      {liveHalfShieldSec > 0
+                        ? ` • Dampener ${formatDuration(liveHalfShieldSec)}`
+                        : ''}
+                    </span>
+                    <h2 className="section-heading icon-inline-row">
+                      <CyberIcon name="aegis-shield" size={22} />
+                      <span>Vault Shields &amp; Reversal Traps</span>
+                    </h2>
+                  </div>
 
-              <div className="slots-pack-grid">
-                {catalog.consumables.map((item) => {
-                  const canAfford = state.cxp >= item.cost_cxp
-                  const canAfford3 = state.cxp >= item.cost_cxp * 3
-                  const ownedCount =
-                    item.kind === 'single_shield'
-                      ? state.single_shields
-                      : item.kind === 'trap'
-                        ? state.traps
-                        : null
+                  <button
+                    type="button"
+                    className="bento-modal-trigger"
+                    onClick={() => setDefenseRulesOpen(true)}
+                  >
+                    <CyberIcon name="info" size={14} />
+                    <span>Priority &amp; Rules</span>
+                  </button>
+                </div>
+              </div>
 
-                  return (
-                    <article
-                      key={item.key}
-                      className={`slots-pack-card ${
-                        item.kind === 'trap' ? 'is-popular-pack' : ''
-                      }`}
-                    >
-                      <div className="row-between">
-                        <div className="slots-pack-head">
-                          <span className="slots-pack-badge" aria-hidden="true">
-                            <CyberIcon
-                              name={
-                                item.kind === 'trap'
-                                  ? 'reversal-trap'
-                                  : item.kind === 'single_shield'
-                                    ? 'aegis-shield'
-                                    : 'dampener-field'
-                              }
-                              size={36}
-                            />
-                          </span>
-                          <div>
-                            <div className="slots-pack-title-row">
-                              <h3 className="sub-heading">{item.name}</h3>
+              <div className="bento-scroll-body">
+                <div className="steal-three-col-grid">
+                  {catalog.consumables.map((item) => {
+                    const canAfford = state.cxp >= item.cost_cxp
+                    const canAfford3 = state.cxp >= item.cost_cxp * 3
+                    const ownedCount =
+                      item.kind === 'single_shield'
+                        ? state.single_shields
+                        : item.kind === 'trap'
+                          ? state.traps
+                          : null
+
+                    return (
+                      <article
+                        key={item.key}
+                        className={`slots-pack-card ${
+                          item.kind === 'trap' ? 'is-popular-pack' : ''
+                        }`}
+                      >
+                        <div className="row-between">
+                          <div className="slots-pack-head">
+                            <span
+                              className="slots-pack-badge"
+                              aria-hidden="true"
+                            >
+                              <CyberIcon
+                                name={
+                                  item.kind === 'trap'
+                                    ? 'reversal-trap'
+                                    : item.kind === 'single_shield'
+                                      ? 'aegis-shield'
+                                      : 'dampener-field'
+                                }
+                                size={34}
+                              />
+                            </span>
+                            <div>
+                              <div className="slots-pack-title-row">
+                                <h3 className="sub-heading">{item.name}</h3>
+                              </div>
+                              <span className="pill-badge">{item.badge}</span>
                             </div>
-                            <span className="pill-badge">{item.badge}</span>
                           </div>
+                          <span className="slots-pack-amount">
+                            {ownedCount !== null
+                              ? `${ownedCount}/${item.max_stack ?? 25} Armed`
+                              : liveHalfShieldSec > 0
+                                ? `${formatDuration(liveHalfShieldSec)} Active`
+                                : 'Ready'}
+                          </span>
                         </div>
-                        <span className="slots-pack-amount">
-                          {ownedCount !== null
-                            ? `${ownedCount}/${item.max_stack ?? 25} Armed`
-                            : liveHalfShieldSec > 0
-                              ? `${formatDuration(liveHalfShieldSec)} Active`
-                              : 'Ready'}
-                        </span>
-                      </div>
 
-                      <p className="tiny-hint">{item.description}</p>
+                        <p className="tiny-hint">{item.description}</p>
 
-                      <div className="defense-buy-btn-row">
-                        <button
-                          type="button"
-                          className="btn-primary btn-wide"
-                          disabled={busy || !canAfford}
-                          onClick={() => void handleBuyConsumable(item.key, 1)}
+                        <div
+                          className="defense-buy-btn-row"
+                          style={{ marginBlockStart: 'auto' }}
                         >
-                          {canAfford
-                            ? `Buy 1× (${item.cost_cxp.toLocaleString()} CXP)`
-                            : `Need ${item.cost_cxp.toLocaleString()} CXP`}
-                        </button>
-                        {item.kind !== 'half_shield' && (
                           <button
                             type="button"
-                            className="btn-secondary btn-compact"
-                            disabled={busy || !canAfford3}
-                            onClick={() => void handleBuyConsumable(item.key, 3)}
+                            className="btn-primary btn-wide"
+                            disabled={busy || !canAfford}
+                            onClick={() =>
+                              void handleBuyConsumable(item.key, 1)
+                            }
                           >
-                            3× ({(item.cost_cxp * 3).toLocaleString()})
+                            {canAfford
+                              ? `Buy 1× (${item.cost_cxp.toLocaleString()} CXP)`
+                              : `Need ${item.cost_cxp.toLocaleString()} CXP`}
                           </button>
-                        )}
-                      </div>
-                    </article>
-                  )
-                })}
+                          {item.kind !== 'half_shield' && (
+                            <button
+                              type="button"
+                              className="btn-secondary btn-compact"
+                              disabled={busy || !canAfford3}
+                              onClick={() =>
+                                void handleBuyConsumable(item.key, 3)
+                              }
+                            >
+                              3× ({(item.cost_cxp * 3).toLocaleString()})
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
               </div>
             </section>
           </div>
         )}
       </div>
 
-      {/* ================= PAGE 4: CXP HEISTS LEADERBOARD ================= */}
+      {/* ================= PAGE 4: CXP HEISTS LEADERBOARD (CENTERED BENTO) ================= */}
       <div
         role="tabpanel"
         aria-labelledby="steal-tab-ranks"
+        className="bento-tabpanel"
         hidden={activePage !== 'ranks'}
       >
         {activePage === 'ranks' && (
-          <div className="tab-panel-inner">
-            <section className="panel-card cyber-bracket-card leaderboard-centered-panel">
-              <h2 className="section-heading icon-inline-row">
-                <CyberIcon name="trophy" size={20} />
-                <span>CXP Heists Leaderboard</span>
-              </h2>
+          <div className="bento-stage bento-fit">
+            <section className="panel-card cyber-bracket-card leaderboard-centered-panel bento-card">
+              <div className="bento-card-header">
+                <div className="row-between">
+                  <h2 className="section-heading icon-inline-row">
+                    <CyberIcon name="trophy" size={20} />
+                    <span>CXP Heists Leaderboard</span>
+                  </h2>
+                  <span className="pill-badge">
+                    {boot.leaderboard.length} Raiders
+                  </span>
+                </div>
+              </div>
               {boot.leaderboard.length === 0 ? (
                 <p className="empty-hint">
                   No heists completed yet — run a heist to top the board!
                 </p>
               ) : (
-                <div className="leaderboard-list">
+                <div className="leaderboard-list bento-scroll-body">
                   {boot.leaderboard.map((row, idx) => (
                     <div
                       key={row.user_id}
@@ -783,7 +829,9 @@ export function StealMenuView({
                         <strong>
                           +{row.total_stolen_cxp.toLocaleString()} CXP
                         </strong>
-                        <span>+{row.trap_reversed_cxp.toLocaleString()} trap</span>
+                        <span>
+                          +{row.trap_reversed_cxp.toLocaleString()} trap
+                        </span>
                       </div>
                     </div>
                   ))}
@@ -793,6 +841,103 @@ export function StealMenuView({
           </div>
         )}
       </div>
+
+      {/* ================= MODAL: CHOOSE HEIST TARGET CITIZEN ================= */}
+      <CyberDialog
+        open={targetPickerOpen}
+        onClose={() => setTargetPickerOpen(false)}
+        badge={
+          <span className="pill-badge">{targetFee} CXP Targeting Fee</span>
+        }
+        title="Select Target Citizen"
+      >
+        <label htmlFor={targetSearchId} className="visually-hidden">
+          Search member name or username
+        </label>
+        <input
+          id={targetSearchId}
+          type="search"
+          autoFocus
+          className="text-search-input"
+          placeholder="Search citizen name or @username..."
+          value={targetSearch}
+          onChange={(e) => setTargetSearch(e.target.value)}
+        />
+        <div className="stack-list">
+          {filteredTargets.slice(0, 40).map((t) => {
+            const isSel = selectedTargetId === t.user_id
+            return (
+              <button
+                key={t.user_id}
+                type="button"
+                className={`target-member-row ${isSel ? 'is-selected' : ''}`}
+                onClick={() => {
+                  triggerHaptic('select')
+                  setSelectedTargetId(t.user_id)
+                  setHeistMode('targeted')
+                  setTargetPickerOpen(false)
+                }}
+              >
+                <div>
+                  <strong>{t.display_name}</strong>{' '}
+                  <span className="muted-tag">Lvl {t.level}</span>
+                </div>
+                <span className="target-cxp-tag">
+                  {t.cxp.toLocaleString()} CXP
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </CyberDialog>
+
+      {/* ================= MODAL: RECENT HEIST LOG (MOBILE) ================= */}
+      <CyberDialog
+        open={heistLogOpen}
+        onClose={() => setHeistLogOpen(false)}
+        badge={
+          <span className="pill-badge">
+            {recent_events.length} Recent Events
+          </span>
+        }
+        title="Recent Heist Wire"
+      >
+        <div className="stack-list">
+          {recent_events.map((ev) => (
+            <div key={ev.id} className="activity-feed-item">
+              <span>{ev.summary}</span>
+            </div>
+          ))}
+        </div>
+      </CyberDialog>
+
+      {/* ================= MODAL: DEFENSE PRIORITY & RULES ================= */}
+      <CyberDialog
+        open={defenseRulesOpen}
+        onClose={() => setDefenseRulesOpen(false)}
+        badge={<span className="pill-badge">Vault Protection Mechanics</span>}
+        title="Defense Priority Order"
+      >
+        <p className="muted-copy" style={{ lineHeight: 1.5 }}>
+          Random shields are gone — every block or reversal is earned! When a
+          thief targets you, armed defenses trigger in this priority order:
+        </p>
+        <ol className="rules-list" style={{ margin: 0 }}>
+          <li>
+            <strong>1. Uno-Reverse Vault Trap:</strong> Consumes 1 trap, blocks
+            the heist, and reverses the steal so you pilfer CXP from the
+            would-be thief!
+          </li>
+          <li>
+            <strong>2. Single-Use Aegis Shield:</strong> Consumes 1 shield to
+            block 100% of an incoming heist.
+          </li>
+          <li>
+            <strong>3. Timed 50% Dampener Field:</strong> Operates continuously
+            for its active duration, cutting every incoming heist in half.
+          </li>
+        </ol>
+      </CyberDialog>
     </div>
   )
 }

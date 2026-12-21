@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { socialApi } from '../api'
 import { triggerHaptic } from '../telegram'
 import { DEFAULT_APP_BACKGROUNDS, DEFAULT_APP_THEMES } from '../themes'
@@ -12,6 +12,7 @@ import type {
 import { CitizenAvatar } from './CitizenAvatar'
 import { CurioArtIcon } from './CurioArtIcon'
 import { formatCompactCxp } from './CxpGraphsView'
+import { CyberDialog } from './CyberDialog'
 import { CyberIcon, CyberTokenIcon } from './CyberIcon'
 
 export type ProfileSectionTab = 'dossier' | 'achievements' | 'inventory'
@@ -75,24 +76,25 @@ export function ProfileView({
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState<string | null>(null)
 
+  // Citizen Switcher Modal (<CyberDialog>)
   const [showMemberSwitcher, setShowMemberSwitcher] = useState(false)
   const [memberQuery, setMemberQuery] = useState('')
 
-  // Detailed Achievements filters
+  // Detailed Achievements filters + Modal (<CyberDialog>)
   const [achCategoryFilter, setAchCategoryFilter] = useState<string>('ALL')
   const [achStatusFilter, setAchStatusFilter] = useState<
     'all' | 'in_progress' | 'unlocked' | 'locked'
   >('all')
   const [achSearchQuery, setAchSearchQuery] = useState('')
+  const [achFilterOpen, setAchFilterOpen] = useState(false)
 
-  // Curio Inventory Re-Gift Modal (<dialog>)
+  // Curio Inventory Re-Gift Modal (<CyberDialog>)
   const [regiftTargetCurio, setRegiftTargetCurio] =
     useState<OwnedCurioItem | null>(null)
   const [regiftRecipientId, setRegiftRecipientId] = useState<number | null>(null)
   const [regiftMemberQuery, setRegiftMemberQuery] = useState('')
   const [regiftNote, setRegiftNote] = useState('')
   const [busyRegift, setBusyRegift] = useState(false)
-  const regiftDialogRef = useRef<HTMLDialogElement | null>(null)
 
   const effectiveUid = targetUserId > 0 ? targetUserId : myUserId
 
@@ -140,17 +142,6 @@ export function ProfileView({
     }
   }, [onProfileDisplayThemeChange, onProfileDisplayBgChange])
 
-  // Sync Re-Gift native <dialog>
-  useEffect(() => {
-    const dlg = regiftDialogRef.current
-    if (!dlg) return
-    if (regiftTargetCurio) {
-      if (!dlg.open) dlg.showModal()
-    } else if (dlg.open) {
-      dlg.close()
-    }
-  }, [regiftTargetCurio])
-
   const catalogThemes =
     themesCatalog.length > 0 ? themesCatalog : DEFAULT_APP_THEMES
 
@@ -190,7 +181,7 @@ export function ProfileView({
     )
   }, [data?.members, myUserId, regiftMemberQuery])
 
-  // Build unified full achievement items list (falls back cleanly if backend returns legacy unlocked+in_progress)
+  // Build unified full achievement items list
   const allAchievementItems: AchievementItem[] = useMemo(() => {
     if (!data) return []
     if (data.achievements.items && data.achievements.items.length > 0) {
@@ -306,9 +297,11 @@ export function ProfileView({
 
   if (loading && !data) {
     return (
-      <div className="tab-panel-inner">
+      <div className="bento-stage bento-fit">
         <section className="panel-card">
-          <p className="muted-copy">Loading citizen dossier, achievements &amp; inventory...</p>
+          <p className="muted-copy">
+            Loading citizen dossier, achievements &amp; inventory...
+          </p>
         </section>
       </div>
     )
@@ -316,7 +309,7 @@ export function ProfileView({
 
   if (err || !data) {
     return (
-      <div className="tab-panel-inner">
+      <div className="bento-stage bento-fit">
         <section className="panel-card">
           <div className="error-note icon-inline-row">
             <CyberIcon name="warning" size={16} />
@@ -349,474 +342,369 @@ export function ProfileView({
   }
   const effectiveTab: ProfileSectionTab = activeTab
   const achievementCategories = achievements.categories ?? []
+  const activeAchFilterCount =
+    (achStatusFilter !== 'all' ? 1 : 0) + (achCategoryFilter !== 'ALL' ? 1 : 0)
 
   return (
     <div
-      className="tab-panel-inner profile-workspace-layout cyber-view-enter"
+      className="bento-stage bento-fill profile-bento-layout cyber-view-enter"
       data-app-theme={profileOwnerThemeKey}
     >
-      {/* Citizen Identity & Switcher Hero Card */}
-      <section className="panel-card profile-hero-card cyber-bracket-card">
-        <div className="row-between">
-          <span className="pill-badge">
-            Rank #{profile.rank} &bull; Level {profile.level} {profile.title}
-          </span>
-          <div className="cxp-lb-btn-pair">
-            {!is_self && (
-              <button
-                type="button"
-                className="btn-secondary btn-xs btn-with-icon"
-                onClick={() => {
-                  triggerHaptic('select')
-                  onSelectTargetUser(myUserId)
-                }}
-              >
-                <CyberIcon name="user" size={13} />
-                <span>My Profile</span>
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn-secondary btn-xs btn-with-icon"
-              aria-expanded={showMemberSwitcher}
-              onClick={() => {
-                triggerHaptic('select')
-                setShowMemberSwitcher((v) => !v)
-              }}
-            >
-              <CyberIcon name={showMemberSwitcher ? 'close' : 'search'} size={13} />
-              <span>{showMemberSwitcher ? 'Close' : 'Find Citizen'}</span>
-            </button>
-          </div>
-        </div>
-
-        {showMemberSwitcher && (
-          <div className="target-picker-panel">
-            <label htmlFor={memberSearchId} className="visually-hidden">
-              Search community citizens
-            </label>
-            <input
-              id={memberSearchId}
-              type="search"
-              className="text-search-input"
-              placeholder="Search any @symmcity citizen..."
-              value={memberQuery}
-              onChange={(e) => setMemberQuery(e.target.value)}
-            />
-            <div className="target-member-scroll">
-              {filteredMembers.slice(0, 36).map((m) => (
+      {/* LEFT BENTO COLUMN: Stationary Citizen Identity & Actions Card */}
+      <section className="panel-card profile-hero-card cyber-bracket-card bento-card">
+        <div className="profile-hero-top-group">
+          <div className="row-between">
+            <span className="pill-badge">
+              Rank #{profile.rank} &bull; Level {profile.level} {profile.title}
+            </span>
+            <div className="cxp-lb-btn-pair">
+              {!is_self && (
                 <button
-                  key={m.user_id}
                   type="button"
-                  className={`target-member-row ${
-                    m.user_id === profile.user_id ? 'is-selected' : ''
-                  }`}
+                  className="btn-secondary btn-xs btn-with-icon"
                   onClick={() => {
                     triggerHaptic('select')
-                    setShowMemberSwitcher(false)
-                    onSelectTargetUser(m.user_id)
+                    onSelectTargetUser(myUserId)
                   }}
                 >
-                  <div>
-                    <strong>{m.display_name}</strong>{' '}
-                    <span className="muted-tag">Lvl {m.level}</span>
-                  </div>
-                  <span className="target-cxp-tag">
-                    {formatCompactCxp(m.cxp)} CXP
-                  </span>
+                  <CyberIcon name="user" size={13} />
+                  <span>My Profile</span>
                 </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="profile-identity-block">
-          <CitizenAvatar
-            userId={profile.user_id}
-            name={profile.display_name}
-            size={60}
-            className="profile-hero-avatar"
-          />
-          <div className="profile-identity-text">
-            <h2 className="section-heading">{profile.display_name}</h2>
-            <div className="tiny-hint icon-inline-row">
-              {profile.username ? `@${profile.username} • ` : ''}
-              {profile.location ? (
-                <>
-                  <CyberIcon name="location" size={12} />
-                  <span>{profile.location}</span>
-                </>
-              ) : profile.timezone ? (
-                <>
-                  <CyberIcon name="clock" size={12} />
-                  <span>{profile.timezone}</span>
-                </>
-              ) : (
-                <span>symm.city Citizen</span>
               )}
-            </div>
-            <div className="profile-theme-signature-row">
-              {profile.equipped_title_label && (
-                <span className="citizen-title-tag">
-                  {profile.equipped_title_label}
-                </span>
-              )}
-              {is_self ? (
-                <>
-                  <button
-                    type="button"
-                    className="micro-toggle-chip btn-with-icon"
-                    onClick={() => {
-                      triggerHaptic('select')
-                      onOpenStoreTab('titles')
-                    }}
-                  >
-                    <CyberIcon name="crown" size={13} />
-                    <span>
-                      {profile.equipped_title_label ? 'Change Title' : 'Set Title'}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="micro-toggle-chip btn-with-icon"
-                    onClick={() => {
-                      triggerHaptic('select')
-                      onOpenStoreTab('colors')
-                    }}
-                  >
-                    <CyberIcon name="themes" size={13} />
-                    <span>Color: {ownerThemeDef.name}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="micro-toggle-chip btn-with-icon"
-                    onClick={() => {
-                      triggerHaptic('select')
-                      onOpenStoreTab('backgrounds')
-                    }}
-                  >
-                    <CyberIcon name="sparkle" size={13} />
-                    <span>Background: {ownerBgDef.name}</span>
-                  </button>
-                </>
-              ) : (
-                <>
-                  <span className="micro-toggle-chip icon-inline-row">
-                    <CyberIcon name="themes" size={13} />
-                    <span>Color: {ownerThemeDef.name}</span>
-                  </span>
-                  <span className="micro-toggle-chip icon-inline-row">
-                    <CyberIcon name="sparkle" size={13} />
-                    <span>Background: {ownerBgDef.name}</span>
-                  </span>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Clean 3-Pillar Citizen Summary */}
-        <div className="economy-pulse-grid">
-          <div className="pulse-tile">
-            <span className="pulse-lbl">CXP Balance</span>
-            <strong>{formatCompactCxp(is_self ? myCxp : profile.cxp)}</strong>
-          </div>
-          <div className="pulse-tile">
-            <span className="pulse-lbl">Achievements</span>
-            <strong>
-              {achievements.unlocked_count}/{achievements.total_count}
-            </strong>
-          </div>
-          <div className="pulse-tile">
-            <span className="pulse-lbl">Inventory</span>
-            <strong>
-              {curios.total_owned}{' '}
-              {curios.total_owned === 1 ? 'Curio' : 'Curios'}
-            </strong>
-          </div>
-        </div>
-
-        {/* Contextual Citizen Actions */}
-        <div className="profile-actions-grid">
-          <button
-            type="button"
-            className="btn-secondary btn-compact btn-with-icon"
-            onClick={() => {
-              triggerHaptic('select')
-              onExploreUserMemories({
-                userId: profile.user_id,
-                displayName: profile.display_name,
-              })
-            }}
-          >
-            <CyberIcon name="memories" size={15} />
-            <span>
-              AI Memories
-              {dossier.memory_count > 0 ? ` (${dossier.memory_count})` : ''}
-            </span>
-          </button>
-
-          {!is_self && (
-            <>
               <button
                 type="button"
-                className="btn-primary btn-compact btn-with-icon"
-                onClick={() => {
-                  triggerHaptic('medium')
-                  onSendCurioGift(profile.user_id)
-                }}
-              >
-                <CyberIcon name="gift" size={15} />
-                <span>Send Gift</span>
-              </button>
-              <button
-                type="button"
-                className="btn-secondary btn-compact btn-with-icon"
-                onClick={() => {
-                  triggerHaptic('medium')
-                  onTargetedSteal(profile.user_id)
-                }}
-              >
-                <CyberIcon name="crosshair" size={15} />
-                <span>Heist</span>
-              </button>
-              <button
-                type="button"
-                className="btn-secondary btn-compact btn-with-icon"
+                className="bento-modal-trigger"
                 onClick={() => {
                   triggerHaptic('select')
-                  onCompareGraph([myUserId, profile.user_id])
+                  setShowMemberSwitcher(true)
                 }}
               >
-                <CyberIcon name="chart-up" size={15} />
-                <span>Compare CXP</span>
+                <CyberIcon name="search" size={13} />
+                <span>Find Citizen</span>
               </button>
-            </>
-          )}
+            </div>
+          </div>
+
+          <div className="profile-identity-block">
+            <CitizenAvatar
+              userId={profile.user_id}
+              name={profile.display_name}
+              size={58}
+              className="profile-hero-avatar"
+            />
+            <div className="profile-identity-text">
+              <h2 className="section-heading">{profile.display_name}</h2>
+              <div className="tiny-hint icon-inline-row">
+                {profile.username ? `@${profile.username} • ` : ''}
+                {profile.location ? (
+                  <>
+                    <CyberIcon name="location" size={12} />
+                    <span>{profile.location}</span>
+                  </>
+                ) : profile.timezone ? (
+                  <>
+                    <CyberIcon name="clock" size={12} />
+                    <span>{profile.timezone}</span>
+                  </>
+                ) : (
+                  <span>symm.city Citizen</span>
+                )}
+              </div>
+              <div className="profile-theme-signature-row">
+                {profile.equipped_title_label && (
+                  <span className="citizen-title-tag">
+                    {profile.equipped_title_label}
+                  </span>
+                )}
+                {is_self ? (
+                  <>
+                    <button
+                      type="button"
+                      className="micro-toggle-chip btn-with-icon"
+                      onClick={() => {
+                        triggerHaptic('select')
+                        onOpenStoreTab('titles')
+                      }}
+                    >
+                      <CyberIcon name="crown" size={13} />
+                      <span>
+                        {profile.equipped_title_label
+                          ? 'Change Title'
+                          : 'Set Title'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="micro-toggle-chip btn-with-icon"
+                      onClick={() => {
+                        triggerHaptic('select')
+                        onOpenStoreTab('colors')
+                      }}
+                    >
+                      <CyberIcon name="themes" size={13} />
+                      <span>Color: {ownerThemeDef.name}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="micro-toggle-chip btn-with-icon"
+                      onClick={() => {
+                        triggerHaptic('select')
+                        onOpenStoreTab('backgrounds')
+                      }}
+                    >
+                      <CyberIcon name="sparkle" size={13} />
+                      <span>Background: {ownerBgDef.name}</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span className="micro-toggle-chip icon-inline-row">
+                      <CyberIcon name="themes" size={13} />
+                      <span>Color: {ownerThemeDef.name}</span>
+                    </span>
+                    <span className="micro-toggle-chip icon-inline-row">
+                      <CyberIcon name="sparkle" size={13} />
+                      <span>Background: {ownerBgDef.name}</span>
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="profile-hero-bottom-group">
+          {/* Clean 3-Pillar Citizen Summary */}
+          <div className="economy-pulse-grid">
+            <div className="pulse-tile">
+              <span className="pulse-lbl">CXP Balance</span>
+              <strong>{formatCompactCxp(is_self ? myCxp : profile.cxp)}</strong>
+            </div>
+            <div className="pulse-tile">
+              <span className="pulse-lbl">Achievements</span>
+              <strong>
+                {achievements.unlocked_count}/{achievements.total_count}
+              </strong>
+            </div>
+            <div className="pulse-tile">
+              <span className="pulse-lbl">Inventory</span>
+              <strong>
+                {curios.total_owned}{' '}
+                {curios.total_owned === 1 ? 'Curio' : 'Curios'}
+              </strong>
+            </div>
+          </div>
+
+          {/* Contextual Citizen Actions */}
+          <div className="profile-actions-grid">
+            <button
+              type="button"
+              className="btn-secondary btn-compact btn-with-icon"
+              onClick={() => {
+                triggerHaptic('select')
+                onExploreUserMemories({
+                  userId: profile.user_id,
+                  displayName: profile.display_name,
+                })
+              }}
+            >
+              <CyberIcon name="memories" size={15} />
+              <span>
+                AI Memories
+                {dossier.memory_count > 0 ? ` (${dossier.memory_count})` : ''}
+              </span>
+            </button>
+
+            {!is_self && (
+              <>
+                <button
+                  type="button"
+                  className="btn-primary btn-compact btn-with-icon"
+                  onClick={() => {
+                    triggerHaptic('medium')
+                    onSendCurioGift(profile.user_id)
+                  }}
+                >
+                  <CyberIcon name="gift" size={15} />
+                  <span>Send Gift</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-compact btn-with-icon"
+                  onClick={() => {
+                    triggerHaptic('medium')
+                    onTargetedSteal(profile.user_id)
+                  }}
+                >
+                  <CyberIcon name="crosshair" size={15} />
+                  <span>Heist</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-compact btn-with-icon"
+                  onClick={() => {
+                    triggerHaptic('select')
+                    onCompareGraph([myUserId, profile.user_id])
+                  }}
+                >
+                  <CyberIcon name="chart-up" size={15} />
+                  <span>Compare CXP</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </section>
 
-      {/* ==================== TAB 1: CITIZEN DOSSIER ==================== */}
+      {/* RIGHT BENTO COLUMN: TAB 1 — CITIZEN DOSSIER */}
       {effectiveTab === 'dossier' && (
-        <section className="panel-card cyber-bracket-card profile-content-card">
-          <div className="row-between">
-            <h3 className="sub-heading icon-inline-row">
-              <CyberIcon name="dossiers" size={18} />
-              <span>AI Citizen Dossier</span>
-            </h3>
-            {dossier.memory_count > 0 && (
-              <span className="pill-badge">
-                {dossier.memory_count} Indexed{' '}
-                {dossier.memory_count === 1 ? 'Memory' : 'Memories'}
-              </span>
+        <section className="panel-card cyber-bracket-card profile-content-card bento-card bento-card-expand">
+          <header className="bento-card-header">
+            <div className="row-between">
+              <h3 className="sub-heading icon-inline-row">
+                <CyberIcon name="dossiers" size={18} />
+                <span>AI Citizen Dossier</span>
+              </h3>
+              {dossier.memory_count > 0 && (
+                <span className="pill-badge">
+                  {dossier.memory_count} Indexed{' '}
+                  {dossier.memory_count === 1 ? 'Memory' : 'Memories'}
+                </span>
+              )}
+            </div>
+          </header>
+
+          <div className="bento-scroll-body">
+            {!dossier.has_dossier ? (
+              <div className="dossier-empty-block">
+                <p className="muted-copy">
+                  @symmcitybot hasn&apos;t compiled a long-term biography dossier
+                  for <strong>{profile.display_name}</strong> yet. As citizens
+                  chat and hang out in <strong>@symmcity</strong>, the AI weaves
+                  their stories, projects, and interests here automatically.
+                </p>
+              </div>
+            ) : (
+              <div className="profile-dossier-stack">
+                {dossier.bio_summary && (
+                  <div className="dossier-section-box">
+                    <span className="control-group-label">Biography</span>
+                    <p className="memory-dossier-bio">{dossier.bio_summary}</p>
+                  </div>
+                )}
+
+                {dossier.personality_and_style && (
+                  <div className="dossier-section-box">
+                    <span className="control-group-label">
+                      Personality &amp; Chat Vibe
+                    </span>
+                    <div className="memory-dossier-vibe">
+                      {dossier.personality_and_style}
+                    </div>
+                  </div>
+                )}
+
+                {dossier.notable_facts.length > 0 && (
+                  <div className="dossier-section-box">
+                    <span className="control-group-label">
+                      Notable Facts &amp; Lore
+                    </span>
+                    <ul className="dossier-facts-ul">
+                      {dossier.notable_facts.map((fact) => (
+                        <li key={fact}>{fact}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {dossier.interests.length > 0 && (
+                  <div className="dossier-section-box">
+                    <span className="control-group-label">
+                      Interests &amp; Passions (tap to search memories)
+                    </span>
+                    <div className="quiz-pill-wrap">
+                      {dossier.interests.map((interest) => (
+                        <button
+                          key={interest}
+                          type="button"
+                          className="memory-kw-chip"
+                          onClick={() => {
+                            triggerHaptic('select')
+                            onExploreUserMemories({
+                              userId: profile.user_id,
+                              displayName: profile.display_name,
+                              initialQuery: interest,
+                            })
+                          }}
+                        >
+                          {interest}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {dossier.known_aliases.length > 0 && (
+                  <div className="tiny-hint">
+                    Known aliases: {dossier.known_aliases.join(', ')}
+                  </div>
+                )}
+              </div>
             )}
           </div>
 
-          {!dossier.has_dossier ? (
-            <div className="dossier-empty-block">
-              <p className="muted-copy">
-                @symmcitybot hasn&apos;t compiled a long-term biography dossier for{' '}
-                <strong>{profile.display_name}</strong> yet. As citizens chat and hang
-                out in <strong>@symmcity</strong>, the AI weaves their stories,
-                projects, and interests here automatically.
-              </p>
-            </div>
-          ) : (
-            <div className="profile-dossier-stack">
-              {dossier.bio_summary && (
-                <div className="dossier-section-box">
-                  <span className="control-group-label">Biography</span>
-                  <p className="memory-dossier-bio">{dossier.bio_summary}</p>
-                </div>
-              )}
-
-              {dossier.personality_and_style && (
-                <div className="dossier-section-box">
-                  <span className="control-group-label">
-                    Personality &amp; Chat Vibe
-                  </span>
-                  <div className="memory-dossier-vibe">
-                    {dossier.personality_and_style}
-                  </div>
-                </div>
-              )}
-
-              {dossier.notable_facts.length > 0 && (
-                <div className="dossier-section-box">
-                  <span className="control-group-label">Notable Facts &amp; Lore</span>
-                  <ul className="dossier-facts-ul">
-                    {dossier.notable_facts.map((fact) => (
-                      <li key={fact}>{fact}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {dossier.interests.length > 0 && (
-                <div className="dossier-section-box">
-                  <span className="control-group-label">
-                    Interests &amp; Passions (tap to search memories)
-                  </span>
-                  <div className="quiz-pill-wrap">
-                    {dossier.interests.map((interest) => (
-                      <button
-                        key={interest}
-                        type="button"
-                        className="memory-kw-chip"
-                        onClick={() => {
-                          triggerHaptic('select')
-                          onExploreUserMemories({
-                            userId: profile.user_id,
-                            displayName: profile.display_name,
-                            initialQuery: interest,
-                          })
-                        }}
-                      >
-                        {interest}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {dossier.known_aliases.length > 0 && (
-                <div className="tiny-hint">
-                  Known aliases: {dossier.known_aliases.join(', ')}
-                </div>
-              )}
-            </div>
-          )}
-
-          <button
-            type="button"
-            className="btn-primary btn-wide btn-with-icon"
-            onClick={() => {
-              triggerHaptic('medium')
-              onExploreUserMemories({
-                userId: profile.user_id,
-                displayName: profile.display_name,
-              })
-            }}
-          >
-            <CyberIcon name="memories" size={16} />
-            <span>
-              {dossier.memory_count > 0
-                ? `Read All ${dossier.memory_count} Memories About ${profile.display_name}`
-                : `Search AI Memory Library for ${profile.display_name}`}
-            </span>
-          </button>
+          <footer className="bento-card-footer">
+            <button
+              type="button"
+              className="btn-primary btn-wide btn-with-icon"
+              onClick={() => {
+                triggerHaptic('medium')
+                onExploreUserMemories({
+                  userId: profile.user_id,
+                  displayName: profile.display_name,
+                })
+              }}
+            >
+              <CyberIcon name="memories" size={16} />
+              <span>
+                {dossier.memory_count > 0
+                  ? `Read All ${dossier.memory_count} Memories About ${profile.display_name}`
+                  : `Search AI Memory Library for ${profile.display_name}`}
+              </span>
+            </button>
+          </footer>
         </section>
       )}
 
-      {/* ==================== TAB 2: DETAILED ACHIEVEMENTS ==================== */}
+      {/* RIGHT BENTO COLUMN: TAB 2 — DETAILED ACHIEVEMENTS */}
       {effectiveTab === 'achievements' && (
-        <section className="panel-card cyber-bracket-card profile-content-card">
-          <div className="row-between">
-            <div>
-              <h3 className="sub-heading icon-inline-row">
-                <CyberIcon name="achievements" size={18} />
-                <span>
-                  Achievements ({achievements.unlocked_count}/
-                  {achievements.total_count})
+        <section className="panel-card cyber-bracket-card profile-content-card bento-card bento-card-expand">
+          <header className="bento-card-header">
+            <div className="row-between">
+              <div>
+                <h3 className="sub-heading icon-inline-row">
+                  <CyberIcon name="achievements" size={18} />
+                  <span>
+                    Achievements ({achievements.unlocked_count}/
+                    {achievements.total_count})
+                  </span>
+                </h3>
+                <span className="tiny-hint">
+                  {achievements.completion_pct}% Complete &bull; +
+                  {achievements.bonus_cxp_earned.toLocaleString()} Bonus CXP
                 </span>
-              </h3>
-              <span className="tiny-hint">
-                {achievements.completion_pct}% Complete &bull; +
-                {achievements.bonus_cxp_earned.toLocaleString()} Bonus CXP Earned
-              </span>
+              </div>
             </div>
-          </div>
 
-          <progress
-            className="slots-native-progress hype-progress"
-            value={achievements.unlocked_count}
-            max={Math.max(1, achievements.total_count)}
-            aria-label="Achievement completion progress"
-          />
+            <progress
+              className="slots-native-progress hype-progress"
+              value={achievements.unlocked_count}
+              max={Math.max(1, achievements.total_count)}
+              aria-label="Achievement completion progress"
+            />
 
-          {/* Clean Status Filter */}
-          <div className="filter-scroll-row">
-            {(
-              [
-                ['all', `All (${allAchievementItems.length})`],
-                ['in_progress', 'In Progress'],
-                ['unlocked', `Unlocked (${achievements.unlocked_count})`],
-                [
-                  'locked',
-                  `Remaining (${Math.max(
-                    0,
-                    achievements.total_count - achievements.unlocked_count,
-                  )})`,
-                ],
-              ] as const
-            ).map(([sk, slbl]) => (
-              <button
-                key={sk}
-                type="button"
-                className={`mini-filter-btn ${
-                  achStatusFilter === sk ? 'active' : ''
-                }`}
-                onClick={() => {
-                  triggerHaptic('select')
-                  setAchStatusFilter(sk)
-                }}
-              >
-                {slbl}
-              </button>
-            ))}
-          </div>
-
-          {/* Progressive Disclosure: Filter by Category or Search */}
-          <details className="cyber-disclosure">
-            <summary className="cyber-disclosure-summary">
-              <span>
-                Filter by Category or Search
-                {achCategoryFilter !== 'ALL' || achSearchQuery.trim()
-                  ? ' (Active)'
-                  : ''}
-              </span>
-            </summary>
-            <div className="cyber-disclosure-body">
-              {achievementCategories.length > 0 && (
-                <div className="filter-scroll-row">
-                  <button
-                    type="button"
-                    className={`mini-filter-btn ${
-                      achCategoryFilter === 'ALL' ? 'active' : ''
-                    }`}
-                    onClick={() => {
-                      triggerHaptic('select')
-                      setAchCategoryFilter('ALL')
-                    }}
-                  >
-                    All Categories
-                  </button>
-                  {achievementCategories.map((cat) => (
-                    <button
-                      key={cat.key}
-                      type="button"
-                      className={`mini-filter-btn btn-with-icon ${
-                        achCategoryFilter === cat.key ? 'active' : ''
-                      }`}
-                      onClick={() => {
-                        triggerHaptic('select')
-                        setAchCategoryFilter(cat.key)
-                      }}
-                    >
-                      <CyberTokenIcon
-                        token={cat.icon}
-                        semanticKey={cat.key}
-                        size={14}
-                      />
-                      <span>
-                        {cat.label ?? cat.name} ({cat.unlocked}/{cat.total})
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div className="lb-search-row">
+            <div className="bento-toolbar-row">
+              <div className="bento-search-grow">
                 <label htmlFor={achSearchId} className="visually-hidden">
                   Search achievements
                 </label>
@@ -824,192 +712,360 @@ export function ProfileView({
                   id={achSearchId}
                   type="search"
                   className="text-search-input"
-                  placeholder="Search 109 achievements..."
+                  placeholder="Search achievements..."
                   value={achSearchQuery}
                   onChange={(e) => setAchSearchQuery(e.target.value)}
                 />
               </div>
-            </div>
-          </details>
 
-          {filteredAchievements.length === 0 ? (
-            <p className="empty-hint">
-              No achievements match the selected filter.
-            </p>
-          ) : (
-            <div className="achievements-card-list">
-              {filteredAchievements.map((a) => (
-                <article
-                  key={a.key}
-                  className={`achievement-row-card tier-${a.tier} ${
-                    a.unlocked ? 'is-unlocked' : 'is-locked'
-                  }`}
-                >
-                  <div className="ach-icon-orb" aria-hidden="true">
-                    {a.unlocked ? (
-                      <CyberTokenIcon
-                        token={a.icon}
-                        semanticKey={a.category}
-                        size={22}
-                      />
-                    ) : (
-                      <CyberIcon name="lock" size={18} />
-                    )}
-                  </div>
-                  <div className="ach-main-body">
-                    <div className="ach-title-line">
-                      <strong>{a.name}</strong>
-                      <span className={`ach-tier-badge tier-${a.tier}`}>
-                        {TIER_LABELS[a.tier] ?? a.tier.toUpperCase()}
-                      </span>
-                    </div>
-                    <p className="tiny-hint">{a.desc}</p>
-                    {!a.unlocked && (
-                      <div className="ach-progress-wrap">
-                        <progress
-                          className="ach-native-progress"
-                          value={a.progress_pct}
-                          max={100}
-                          aria-label={`${a.name} progress`}
-                        />
-                        <span className="ach-progress-label">
-                          {a.current.toLocaleString()} / {a.target.toLocaleString()}{' '}
-                          ({a.progress_pct}%)
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="ach-reward-col">
-                    <strong className={a.unlocked ? 'pos-txt' : ''}>
-                      +{a.reward_cxp.toLocaleString()}
-                    </strong>
-                    <span className="tiny-hint">
-                      {a.unlocked ? 'Earned' : 'CXP'}
-                    </span>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* ==================== TAB 3: INVENTORY (CURIOS) ==================== */}
-      {effectiveTab === 'inventory' && (
-        <section className="panel-card cyber-bracket-card profile-content-card">
-          <div className="row-between">
-            <div>
-              <h3 className="sub-heading icon-inline-row">
-                <CyberIcon name="shop" size={18} />
-                <span>Curio Inventory ({curios.total_owned})</span>
-              </h3>
-              <span className="tiny-hint">
-                {curios.unique_owned}/128 Unique Designs &bull;{' '}
-                {curios.total_value_cxp.toLocaleString()} CXP Collection Value
-              </span>
-            </div>
-            <button
-              type="button"
-              className="btn-secondary btn-xs btn-with-icon"
-              onClick={() => {
-                triggerHaptic('select')
-                if (is_self) {
-                  onOpenStoreTab('gifts')
-                } else {
-                  onSendCurioGift(profile.user_id)
-                }
-              }}
-            >
-              <CyberIcon name="gift" size={13} />
-              <span>{is_self ? 'Gift Shop' : 'Send Curio'}</span>
-            </button>
-          </div>
-
-          {curios.items.length === 0 ? (
-            <p className="empty-hint">
-              No curios in this inventory yet.
-              {is_self
-                ? ' Visit the Curio Gift Shop to start your collection!'
-                : ` Tap Send Curio above to gift ${profile.display_name} their first item!`}
-            </p>
-          ) : (
-            <div className="curio-cabinet-list">
-              {curios.items.map((c) => (
-                <article key={c.instance_id} className="curio-owned-row">
-                  <CurioArtIcon
-                    shapeId={c.shape_id}
-                    icon={c.icon}
-                    colorHex={c.color_hex}
-                    colorSecondary={c.color_secondary}
-                    colorGlow={c.color_glow}
-                    size="sm"
-                  />
-                  <div className="curio-owned-meta">
-                    <strong>
-                      {c.name}{' '}
-                      <span style={{ color: c.color_hex }}>
-                        &bull; {c.color_label}
-                      </span>
-                    </strong>
-                    <span className="tiny-hint">
-                      {c.tier_label} ({c.price_cxp.toLocaleString()} CXP)
-                      {c.gifted_by_name
-                        ? ` • Gifted by ${c.gifted_by_name}`
-                        : ''}
-                    </span>
-                    {c.gift_message && (
-                      <div className="curio-gift-note-quote">
-                        &ldquo;{c.gift_message}&rdquo;
-                      </div>
-                    )}
-                  </div>
-                  {is_self && (
-                    <button
-                      type="button"
-                      className="btn-secondary btn-xs btn-with-icon"
-                      onClick={() => {
-                        triggerHaptic('select')
-                        setRegiftRecipientId(null)
-                        setRegiftMemberQuery('')
-                        setRegiftNote('')
-                        setRegiftTargetCurio(c)
-                      }}
-                    >
-                      <CyberIcon name="gift" size={13} />
-                      <span>Gift</span>
-                    </button>
-                  )}
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* Re-Gift Curio Dialog */}
-      <dialog
-        ref={regiftDialogRef}
-        className="triad-modal"
-        onClose={() => setRegiftTargetCurio(null)}
-        onClick={(e) => {
-          if (e.target === regiftDialogRef.current) setRegiftTargetCurio(null)
-        }}
-      >
-        {regiftTargetCurio && (
-          <div className="modal-inner">
-            <div className="inspect-header-row">
-              <h3 className="modal-heading">Gift Curio to Citizen</h3>
               <button
                 type="button"
-                className="modal-close-btn"
-                aria-label="Close gift modal"
-                onClick={() => setRegiftTargetCurio(null)}
+                className={`bento-modal-trigger ${
+                  activeAchFilterCount > 0 ? 'is-active' : ''
+                }`}
+                onClick={() => {
+                  triggerHaptic('select')
+                  setAchFilterOpen(true)
+                }}
               >
-                ✕
+                <CyberIcon name="achievements" size={14} />
+                <span>Filters</span>
+                {activeAchFilterCount > 0 && (
+                  <span className="bento-count-chip">
+                    {activeAchFilterCount}
+                  </span>
+                )}
+              </button>
+
+              {(activeAchFilterCount > 0 || achSearchQuery.trim()) && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-xs"
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setAchStatusFilter('all')
+                    setAchCategoryFilter('ALL')
+                    setAchSearchQuery('')
+                  }}
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </header>
+
+          <div className="bento-scroll-body">
+            {filteredAchievements.length === 0 ? (
+              <p className="empty-hint">
+                No achievements match the selected filter.
+              </p>
+            ) : (
+              <div className="achievements-card-list">
+                {filteredAchievements.map((a) => (
+                  <article
+                    key={a.key}
+                    className={`achievement-row-card tier-${a.tier} ${
+                      a.unlocked ? 'is-unlocked' : 'is-locked'
+                    }`}
+                  >
+                    <div className="ach-icon-orb" aria-hidden="true">
+                      {a.unlocked ? (
+                        <CyberTokenIcon
+                          token={a.icon}
+                          semanticKey={a.category}
+                          size={22}
+                        />
+                      ) : (
+                        <CyberIcon name="lock" size={18} />
+                      )}
+                    </div>
+                    <div className="ach-main-body">
+                      <div className="ach-title-line">
+                        <strong>{a.name}</strong>
+                        <span className={`ach-tier-badge tier-${a.tier}`}>
+                          {TIER_LABELS[a.tier] ?? a.tier.toUpperCase()}
+                        </span>
+                      </div>
+                      <p className="tiny-hint">{a.desc}</p>
+                      {!a.unlocked && (
+                        <div className="ach-progress-wrap">
+                          <progress
+                            className="ach-native-progress"
+                            value={a.progress_pct}
+                            max={100}
+                            aria-label={`${a.name} progress`}
+                          />
+                          <span className="ach-progress-label">
+                            {a.current.toLocaleString()} /{' '}
+                            {a.target.toLocaleString()} ({a.progress_pct}%)
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="ach-reward-col">
+                      <strong className={a.unlocked ? 'pos-txt' : ''}>
+                        +{a.reward_cxp.toLocaleString()}
+                      </strong>
+                      <span className="tiny-hint">
+                        {a.unlocked ? 'Earned' : 'CXP'}
+                      </span>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* RIGHT BENTO COLUMN: TAB 3 — INVENTORY (CURIOS) */}
+      {effectiveTab === 'inventory' && (
+        <section className="panel-card cyber-bracket-card profile-content-card bento-card bento-card-expand">
+          <header className="bento-card-header">
+            <div className="row-between">
+              <div>
+                <h3 className="sub-heading icon-inline-row">
+                  <CyberIcon name="shop" size={18} />
+                  <span>Curio Inventory ({curios.total_owned})</span>
+                </h3>
+                <span className="tiny-hint">
+                  {curios.unique_owned}/128 Unique Designs &bull;{' '}
+                  {curios.total_value_cxp.toLocaleString()} CXP Value
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary btn-xs btn-with-icon"
+                onClick={() => {
+                  triggerHaptic('select')
+                  if (is_self) {
+                    onOpenStoreTab('gifts')
+                  } else {
+                    onSendCurioGift(profile.user_id)
+                  }
+                }}
+              >
+                <CyberIcon name="gift" size={13} />
+                <span>{is_self ? 'Gift Shop' : 'Send Curio'}</span>
               </button>
             </div>
+          </header>
 
-            <div className="curio-owned-row" style={{ textAlign: 'left' }}>
+          <div className="bento-scroll-body">
+            {curios.items.length === 0 ? (
+              <p className="empty-hint">
+                No curios in this inventory yet.
+                {is_self
+                  ? ' Visit the Curio Gift Shop to start your collection!'
+                  : ` Tap Send Curio above to gift ${profile.display_name} their first item!`}
+              </p>
+            ) : (
+              <div className="curio-cabinet-list">
+                {curios.items.map((c) => (
+                  <article key={c.instance_id} className="curio-owned-row">
+                    <CurioArtIcon
+                      shapeId={c.shape_id}
+                      icon={c.icon}
+                      colorHex={c.color_hex}
+                      colorSecondary={c.color_secondary}
+                      colorGlow={c.color_glow}
+                      size="sm"
+                    />
+                    <div className="curio-owned-meta">
+                      <strong>
+                        {c.name}{' '}
+                        <span style={{ color: c.color_hex }}>
+                          &bull; {c.color_label}
+                        </span>
+                      </strong>
+                      <span className="tiny-hint">
+                        {c.tier_label} ({c.price_cxp.toLocaleString()} CXP)
+                        {c.gifted_by_name
+                          ? ` • Gifted by ${c.gifted_by_name}`
+                          : ''}
+                      </span>
+                      {c.gift_message && (
+                        <div className="curio-gift-note-quote">
+                          &ldquo;{c.gift_message}&rdquo;
+                        </div>
+                      )}
+                    </div>
+                    {is_self && (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-xs btn-with-icon"
+                        onClick={() => {
+                          triggerHaptic('select')
+                          setRegiftRecipientId(null)
+                          setRegiftMemberQuery('')
+                          setRegiftNote('')
+                          setRegiftTargetCurio(c)
+                        }}
+                      >
+                        <CyberIcon name="gift" size={13} />
+                        <span>Gift</span>
+                      </button>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* ==================== MODAL 1: FIND CITIZEN SWITCHER ==================== */}
+      <CyberDialog
+        open={showMemberSwitcher}
+        onClose={() => setShowMemberSwitcher(false)}
+        title="Switch Citizen Profile"
+      >
+        <div className="stack-list">
+          <label htmlFor={memberSearchId} className="visually-hidden">
+            Search community citizens
+          </label>
+          <input
+            id={memberSearchId}
+            type="search"
+            className="text-search-input"
+            placeholder="Search any @symmcity citizen..."
+            value={memberQuery}
+            onChange={(e) => setMemberQuery(e.target.value)}
+          />
+          <div className="target-member-scroll">
+            {filteredMembers.slice(0, 48).map((m) => (
+              <button
+                key={m.user_id}
+                type="button"
+                className={`target-member-row ${
+                  m.user_id === profile.user_id ? 'is-selected' : ''
+                }`}
+                onClick={() => {
+                  triggerHaptic('select')
+                  setShowMemberSwitcher(false)
+                  onSelectTargetUser(m.user_id)
+                }}
+              >
+                <div>
+                  <strong>{m.display_name}</strong>{' '}
+                  <span className="muted-tag">Lvl {m.level}</span>
+                </div>
+                <span className="target-cxp-tag">
+                  {formatCompactCxp(m.cxp)} CXP
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </CyberDialog>
+
+      {/* ==================== MODAL 2: ACHIEVEMENT STATUS & CATEGORY FILTERS ==================== */}
+      <CyberDialog
+        open={achFilterOpen}
+        onClose={() => setAchFilterOpen(false)}
+        title="Filter Achievements"
+      >
+        <div className="stack-list">
+          <div className="control-group-block">
+            <span className="control-group-label">Completion Status</span>
+            <div className="filter-scroll-row">
+              {(
+                [
+                  ['all', `All (${allAchievementItems.length})`],
+                  ['in_progress', 'In Progress'],
+                  ['unlocked', `Unlocked (${achievements.unlocked_count})`],
+                  [
+                    'locked',
+                    `Remaining (${Math.max(
+                      0,
+                      achievements.total_count - achievements.unlocked_count,
+                    )})`,
+                  ],
+                ] as const
+              ).map(([sk, slbl]) => (
+                <button
+                  key={sk}
+                  type="button"
+                  className={`mini-filter-btn ${
+                    achStatusFilter === sk ? 'active' : ''
+                  }`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setAchStatusFilter(sk)
+                  }}
+                >
+                  {slbl}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {achievementCategories.length > 0 && (
+            <div className="control-group-block">
+              <span className="control-group-label">Category</span>
+              <div className="filter-scroll-row">
+                <button
+                  type="button"
+                  className={`mini-filter-btn ${
+                    achCategoryFilter === 'ALL' ? 'active' : ''
+                  }`}
+                  onClick={() => {
+                    triggerHaptic('select')
+                    setAchCategoryFilter('ALL')
+                  }}
+                >
+                  All Categories
+                </button>
+                {achievementCategories.map((cat) => (
+                  <button
+                    key={cat.key}
+                    type="button"
+                    className={`mini-filter-btn btn-with-icon ${
+                      achCategoryFilter === cat.key ? 'active' : ''
+                    }`}
+                    onClick={() => {
+                      triggerHaptic('select')
+                      setAchCategoryFilter(cat.key)
+                    }}
+                  >
+                    <CyberTokenIcon
+                      token={cat.icon}
+                      semanticKey={cat.key}
+                      size={14}
+                    />
+                    <span>
+                      {cat.label ?? cat.name} ({cat.unlocked}/{cat.total})
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </CyberDialog>
+
+      {/* ==================== MODAL 3: RE-GIFT CURIO DIALOG ==================== */}
+      <CyberDialog
+        open={Boolean(regiftTargetCurio)}
+        onClose={() => setRegiftTargetCurio(null)}
+        title="Gift Curio to Citizen"
+        footer={
+          regiftTargetCurio ? (
+            <button
+              type="button"
+              className="btn-primary btn-wide btn-with-icon"
+              disabled={busyRegift || !regiftRecipientId}
+              onClick={() => void handleConfirmRegift()}
+            >
+              <CyberIcon name="gift" size={15} />
+              <span>{busyRegift ? 'Sending Gift...' : 'Send Curio Gift'}</span>
+            </button>
+          ) : undefined
+        }
+      >
+        {regiftTargetCurio && (
+          <div className="stack-list">
+            <div className="curio-owned-row">
               <CurioArtIcon
                 shapeId={regiftTargetCurio.shape_id}
                 icon={regiftTargetCurio.icon}
@@ -1020,13 +1076,16 @@ export function ProfileView({
               />
               <div className="curio-owned-meta">
                 <strong>
-                  {regiftTargetCurio.name} &bull; {regiftTargetCurio.color_label}
+                  {regiftTargetCurio.name} &bull;{' '}
+                  {regiftTargetCurio.color_label}
                 </strong>
-                <span className="tiny-hint">{regiftTargetCurio.tier_label}</span>
+                <span className="tiny-hint">
+                  {regiftTargetCurio.tier_label}
+                </span>
               </div>
             </div>
 
-            <div className="target-picker-panel" style={{ textAlign: 'left' }}>
+            <div className="target-picker-panel">
               <input
                 type="search"
                 className="text-search-input"
@@ -1054,7 +1113,7 @@ export function ProfileView({
               </div>
             </div>
 
-            <div style={{ textAlign: 'left' }}>
+            <div>
               <label htmlFor={regiftNoteId} className="control-group-label">
                 Optional Gift Note
               </label>
@@ -1068,19 +1127,9 @@ export function ProfileView({
                 onChange={(e) => setRegiftNote(e.target.value)}
               />
             </div>
-
-            <button
-              type="button"
-              className="btn-primary btn-wide btn-with-icon"
-              disabled={busyRegift || !regiftRecipientId}
-              onClick={() => void handleConfirmRegift()}
-            >
-              <CyberIcon name="gift" size={15} />
-              <span>{busyRegift ? 'Sending Gift...' : 'Send Curio Gift'}</span>
-            </button>
           </div>
         )}
-      </dialog>
+      </CyberDialog>
     </div>
   )
 }

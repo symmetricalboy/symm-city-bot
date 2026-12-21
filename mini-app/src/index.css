@@ -10307,7 +10307,7 @@ html[data-motion-paused='true'] .bg-preview-stage > div {
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.06em;
-  color: var(--muted-text);
+  color: var(--text-muted);
 }
 
 .donate-reward-preview {
@@ -10352,4 +10352,1290 @@ html[data-motion-paused='true'] .bg-preview-stage > div {
   border-radius: 0.75rem;
   border: 1px solid var(--card-border);
   background: var(--elevated-bg);
+}
+
+/* ==========================================================================
+   PHASE 10: UNIFIED VIEWPORT-LOCKED SYMMETRICAL BENTO & MODAL SYSTEM
+   - Non-scrolling 100dvh outer page shell (mirrors Home & Games centering)
+   - Clean rectangular symmetrical bentos across desktop & mobile
+   - Internal scrollable divs (.bento-scroll-body) with overscroll containment
+   - Native <dialog closedby="any"> modals (.cyber-dialog) replacing layout-shifting disclosures
+   ========================================================================== */
+
+/* 1. Shared Native <dialog> Modal System (CyberDialog) */
+.cyber-dialog {
+  inline-size: min(94vw, 31rem);
+  max-block-size: min(86dvh, 46rem);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--card-border));
+  border-radius: 1.2rem;
+  background: color-mix(in srgb, var(--card-bg) 96%, #040711);
+  box-shadow:
+    0 24px 56px rgba(0, 0, 0, 0.62),
+    0 0 28px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.cyber-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.cyber-dialog.cyber-dialog-wide {
+  inline-size: min(94vw, 44rem);
+}
+
+@media (min-width: 960px) {
+  :root:not([data-tg-desktop='true']) {
+    .cyber-dialog {
+      inline-size: min(90vw, 34rem);
+    }
+    .cyber-dialog.cyber-dialog-wide {
+      inline-size: min(90vw, 50rem);
+    }
+  }
+}
+
+.cyber-dialog-shell {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  max-block-size: min(86dvh, 46rem);
+  min-block-size: 0;
+  text-align: left;
+}
+
+@media (max-width: 959px) {
+  .cyber-dialog-shell {
+    max-block-size: calc(100dvh - var(--mobile-top-clearance) - 1.5rem);
+  }
+}
+
+.cyber-dialog-header {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.95rem 1.1rem 0.8rem;
+  border-block-end: 1px solid var(--card-border);
+  background: color-mix(in srgb, var(--elevated-bg) 65%, transparent);
+}
+
+.cyber-dialog-title-group {
+  display: grid;
+  gap: 0.28rem;
+  min-inline-size: 0;
+}
+
+.cyber-dialog-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.cyber-dialog-heading {
+  font-size: 1.12rem;
+  line-height: 1.25;
+  text-align: left;
+}
+
+.cyber-dialog-body {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 0.95rem 1.1rem 1.1rem;
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+}
+
+.cyber-dialog-footer {
+  flex: none;
+  padding: 0.75rem 1.1rem 0.95rem;
+  border-block-start: 1px solid var(--card-border);
+  background: color-mix(in srgb, var(--elevated-bg) 55%, transparent);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+/* Modal Trigger Pill Button (replaces <details> summary bars cleanly in card headers) */
+.bento-modal-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.38rem;
+  padding: 0.38rem 0.68rem;
+  border-radius: 0.72rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--card-border));
+  background: color-mix(in srgb, var(--accent) 11%, var(--elevated-bg));
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1.15;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
+}
+
+.bento-modal-trigger:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 20%, var(--elevated-bg));
+}
+
+.bento-modal-trigger:active {
+  transform: scale(0.97);
+}
+
+.bento-modal-trigger.has-active-badge {
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.bento-count-chip {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 1.18rem;
+  padding: 0.06rem 0.34rem;
+  border-radius: 999px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.66rem;
+  font-weight: 900;
+  background: var(--accent);
+  color: var(--btn-primary-fg, #04111f);
+}
+
+/* 2. Viewport-Locked Non-Scrolling App Shell (Active whenever viewport >= 520px tall) */
+@media (min-height: 520px) {
+  html,
+  body {
+    block-size: 100dvh;
+    max-block-size: 100dvh;
+    overflow: hidden;
+  }
+
+  .miniapp-root {
+    block-size: 100dvh;
+    max-block-size: 100dvh;
+    overflow: clip;
+  }
+
+  .miniapp-workspace-col {
+    block-size: 100dvh;
+    max-block-size: 100dvh;
+    min-block-size: 0;
+    overflow: clip;
+  }
+
+  .hud-header,
+  .subapp-tabbar-shell,
+  .resume-duel-banner {
+    flex: none;
+  }
+
+  .main-scroll-area {
+    flex: 1 1 0;
+    min-block-size: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: safe center;
+    align-items: stretch;
+    gap: 0.55rem;
+    padding: 0.55rem 0.75rem
+      calc(3.85rem + max(env(safe-area-inset-bottom), var(--tg-safe-bottom, 0px)));
+  }
+
+  .main-scroll-area.main-scroll-no-tabs {
+    padding: 0.55rem 0.75rem
+      max(0.65rem, env(safe-area-inset-bottom), var(--tg-safe-bottom, 0px));
+  }
+}
+
+@media (min-width: 960px) and (min-height: 520px) {
+  :root:not([data-tg-desktop='true']) {
+    .main-scroll-area,
+    .main-scroll-area.main-scroll-no-tabs {
+      padding: 0.9rem clamp(1.25rem, 2.5vw, 2.25rem) 1rem;
+    }
+  }
+}
+
+/* Ensure active tabpanels participate cleanly in viewport height constraints without breaking [hidden] */
+.bento-tabpanel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  max-block-size: 100%;
+  min-block-size: 0;
+  inline-size: 100%;
+  justify-content: safe center;
+}
+
+/* 3. Symmetrical Bento Stage, Bento Cards & Internal Scroll Containers */
+.bento-stage {
+  inline-size: 100%;
+  max-block-size: 100%;
+  min-block-size: 0;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.bento-stage.bento-fill {
+  flex: 1 1 0;
+  block-size: 100%;
+}
+
+.bento-stage.bento-fit {
+  flex: 0 1 auto;
+  margin-block: auto;
+}
+
+@media (min-width: 960px) and (min-height: 520px) {
+  :root:not([data-tg-desktop='true']) {
+    .bento-stage.bento-fill {
+      max-block-size: min(100%, 50rem);
+      margin-block: auto;
+    }
+
+    .bento-stage.bento-fill.bento-compact-h {
+      max-block-size: min(100%, 44.5rem);
+    }
+  }
+}
+
+/* Symmetrical Multi-Column Rectangular Bento Grids */
+.bento-grid-2,
+.bento-grid-3,
+.bento-grid-asymmetric {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.65rem;
+  inline-size: 100%;
+  max-block-size: 100%;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+.bento-fill.bento-grid-2,
+.bento-fill.bento-grid-3,
+.bento-fill.bento-grid-asymmetric {
+  flex: 1 1 0;
+  block-size: 100%;
+  grid-auto-rows: minmax(0, 1fr);
+}
+
+@media (max-width: 959px) {
+  /* When 2 cards stack on mobile inside a non-scrolling stage, split height cleanly or scroll inner list */
+  .bento-fill.bento-grid-2.mobile-stack-auto {
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+@media (min-width: 960px) {
+  :root:not([data-tg-desktop='true']) {
+    .bento-grid-2 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: minmax(0, 1fr);
+      gap: 0.9rem;
+      align-items: stretch;
+    }
+
+    .bento-grid-3 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-rows: minmax(0, 1fr);
+      gap: 0.85rem;
+      align-items: stretch;
+    }
+
+    .bento-grid-asymmetric {
+      grid-template-columns: minmax(19rem, 0.82fr) minmax(0, 1.18fr);
+      grid-template-rows: minmax(0, 1fr);
+      gap: 0.95rem;
+      align-items: stretch;
+    }
+
+    .bento-grid-asymmetric.is-chart-split {
+      grid-template-columns: minmax(0, 1.42fr) minmax(18.5rem, 0.85fr);
+    }
+  }
+}
+
+/* Bento Card: Stationary outer border + fixed header/toolbar + internally scrolling body */
+.panel-card.bento-card,
+.panel.bento-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  max-block-size: 100%;
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+
+.bento-card.bento-card-expand {
+  flex: 1 1 0;
+  block-size: 100%;
+}
+
+.bento-card-header {
+  flex: none;
+  display: grid;
+  gap: 0.48rem;
+  min-inline-size: 0;
+}
+
+.bento-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  min-inline-size: 0;
+}
+
+.bento-toolbar-row > .bento-search-grow {
+  flex: 1 1 11rem;
+  min-inline-size: 0;
+}
+
+/* The Inner Scrollable Div inside non-scrolling Bento Pages */
+.bento-scroll-body {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-inline-end: 0.2rem;
+  align-content: start;
+}
+
+.bento-scroll-body.is-xy-scroll {
+  overflow-x: auto;
+}
+
+.bento-card-footer {
+  flex: none;
+  padding-block-start: 0.45rem;
+  border-block-start: 1px solid var(--card-border);
+}
+
+/* Centered Leaderboard Bento Card (fits short lists centered; scrolls tall lists internally) */
+.leaderboard-centered-panel.bento-card {
+  inline-size: 100%;
+  max-inline-size: 42rem;
+  margin-inline: auto;
+  max-block-size: 100%;
+}
+
+/* 4. DuelBoardView 3-Zone Desktop Tabletop & Fog-of-War Stability Fixes */
+.fog-card-back {
+  aspect-ratio: 3 / 3.22;
+}
+
+@media (min-width: 960px) {
+  :root:not([data-tg-desktop='true']) {
+    .duel-arena-screen {
+      display: grid;
+      grid-template-columns: minmax(10.5rem, 14.5rem) minmax(19rem, 26.5rem) minmax(
+          10.5rem,
+          14.5rem
+        );
+      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-areas:
+        'hud hud hud'
+        'opp board you';
+      justify-content: center;
+      gap: 0.75rem 1rem;
+      align-items: center;
+      block-size: 100%;
+      max-block-size: 100%;
+      min-block-size: 0;
+    }
+
+    .duel-arena-screen > .duel-hud-card {
+      grid-area: hud;
+    }
+
+    .duel-arena-screen > .opponent-hand-dock {
+      grid-area: opp;
+      align-self: stretch;
+      min-block-size: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    .duel-arena-screen > .duel-board-stage {
+      grid-area: board;
+      block-size: 100%;
+      min-block-size: 0;
+    }
+
+    .duel-arena-screen > .player-hand-dock,
+    .duel-arena-screen > .duel-footer-dock {
+      grid-area: you;
+      align-self: stretch;
+      min-block-size: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    .duel-arena-screen .hand-five-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.45rem;
+      max-inline-size: 12.6rem;
+      margin-inline: auto;
+    }
+  }
+}
+
+/* 5. Build RTS Symmetrical Single-Screen Bento Refinements (Desktop & Mobile) */
+.build-view-root {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  block-size: 100%;
+  max-block-size: 100%;
+  min-block-size: 0;
+  inline-size: 100%;
+}
+
+@media (max-width: 959px) and (min-height: 520px) {
+  .build-city-bento {
+    flex: 1 1 0;
+    block-size: 100%;
+    max-block-size: 100%;
+    min-block-size: 0;
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    gap: 0.45rem;
+  }
+
+  .build-bento-hud {
+    padding: 0.55rem 0.68rem;
+    gap: 0.4rem;
+  }
+
+  .build-bento-hud .build-nexus-orb {
+    inline-size: 2.5rem;
+    block-size: 2.5rem;
+  }
+
+  .build-bento-hud .section-heading {
+    font-size: 0.96rem;
+    margin: 0;
+  }
+
+  .build-bento-hud .build-resource-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.3rem;
+  }
+
+  .build-bento-hud .build-res-box {
+    padding: 0.3rem 0.38rem;
+    gap: 0.05rem;
+  }
+
+  .build-bento-hud .build-res-box strong {
+    font-size: 0.72rem;
+  }
+
+  .build-bento-hud .build-res-box .tiny-hint {
+    font-size: 0.62rem;
+  }
+
+  .build-bento-hud .btn-primary {
+    padding: 0.42rem 0.65rem;
+    font-size: 0.78rem;
+  }
+
+  .build-bento-grid {
+    padding: 0.48rem 0.6rem;
+    gap: 0.35rem;
+  }
+
+  .build-bento-grid .build-grid-wrapper {
+    inline-size: min(100%, 24dvh, 14.5rem);
+    margin-inline: auto;
+  }
+
+  .build-bento-grid .build-hex-grid {
+    gap: 0.22rem;
+  }
+
+  .build-bento-inspector {
+    padding: 0.55rem 0.68rem;
+    min-block-size: 0;
+    max-block-size: 100%;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .build-tile-detail,
+  .build-construct-drawer {
+    flex: 1 1 0;
+    min-block-size: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    align-content: start;
+    gap: 0.42rem;
+  }
+
+  .build-construct-drawer {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .build-construct-drawer .build-catalog-list {
+    flex: 1 1 0;
+    min-block-size: 0;
+    max-block-size: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (min-width: 960px) and (min-height: 520px) {
+  :root:not([data-tg-desktop='true']) {
+    .build-city-bento {
+      flex: 1 1 0;
+      block-size: 100%;
+      max-block-size: min(100%, 44.5rem);
+      min-block-size: 0;
+      margin-block: auto;
+      grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-areas:
+        'grid hud'
+        'grid inspector';
+      gap: 0.85rem;
+      align-items: stretch;
+    }
+
+    .build-bento-grid {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-block-size: 0;
+      overflow: hidden;
+    }
+
+    .build-bento-grid .build-grid-wrapper {
+      flex: 1 1 0;
+      min-block-size: 0;
+      display: grid;
+      place-items: center;
+    }
+
+    .build-bento-grid .build-hex-grid {
+      inline-size: min(100%, calc(100dvh - 14.5rem), 34rem);
+    }
+
+    .build-bento-inspector {
+      display: flex;
+      flex-direction: column;
+      min-block-size: 0;
+      overflow: hidden;
+    }
+
+    .build-tile-detail {
+      flex: 1 1 0;
+      min-block-size: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      align-content: start;
+    }
+
+    .build-construct-drawer {
+      flex: 1 1 0;
+      min-block-size: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .build-bento-inspector .build-catalog-list {
+      flex: 1 1 0;
+      min-block-size: 0;
+      max-block-size: none;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-gutter: stable;
+    }
+  }
+}
+
+/* 6. Symm Triad Bento Overrides */
+@media (min-width: 960px) {
+  :root:not([data-tg-desktop='true']) {
+    .triad-play-bento-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.9rem;
+      align-items: stretch;
+      min-block-size: 0;
+    }
+
+    .triad-story-bento {
+      display: grid;
+      grid-template-columns: minmax(18rem, 0.78fr) minmax(0, 1.22fr);
+      gap: 0.9rem;
+      align-items: stretch;
+      flex: 1 1 0;
+      block-size: 100%;
+      min-block-size: 0;
+    }
+  }
+}
+
+.triad-chapter-grid-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.42rem;
+}
+
+@media (max-width: 480px) {
+  .triad-chapter-grid-buttons {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* 7. Slots, Clicker, Heist & Quiz Symmetrical Bento Layouts */
+.stack-list {
+  display: grid;
+  gap: 0.48rem;
+}
+
+/* Symm Slots Machine Bento */
+.slots-machine-bento {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  inline-size: 100%;
+  max-block-size: 100%;
+  min-block-size: 0;
+}
+
+.slots-mobile-compact-hud {
+  padding: 0.55rem 0.72rem;
+  gap: 0.35rem;
+  flex: none;
+}
+
+.slots-bento-side {
+  display: none;
+}
+
+.slots-mobile-wager-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  inline-size: 100%;
+  padding: 0.42rem 0.65rem;
+  border-radius: 0.78rem;
+  border: 1px solid var(--card-border);
+  background: rgba(6, 10, 22, 0.72);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+@media (max-width: 959px) and (min-height: 520px) {
+  .slots-bento-cabinet {
+    padding: 0.62rem 0.68rem;
+    gap: 0.45rem;
+  }
+
+  .slots-bento-cabinet .slot-reel-drum {
+    block-size: clamp(8.4rem, 22.5dvh, 12.3rem);
+  }
+
+  .slots-bento-cabinet .slot-symbol-cell {
+    block-size: calc(clamp(8.4rem, 22.5dvh, 12.3rem) / 3);
+  }
+
+  .slots-bento-cabinet .slots-readout-banner {
+    min-block-size: 2.35rem;
+    padding: 0.35rem 0.55rem;
+  }
+
+  .slots-bento-cabinet .slots-controls-deck {
+    min-block-size: 3.1rem;
+  }
+}
+
+@media (min-width: 960px) {
+  :root:not([data-tg-desktop='true']) {
+    .slots-mobile-compact-hud,
+    .slots-mobile-wager-btn {
+      display: none !important;
+    }
+
+    .slots-machine-bento {
+      display: grid;
+      grid-template-columns: minmax(22rem, 1.05fr) minmax(20rem, 0.95fr);
+      gap: 0.9rem;
+      align-items: stretch;
+      margin-block: auto;
+    }
+
+    .slots-bento-cabinet {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-block-size: 0;
+    }
+
+    .slots-bento-cabinet .slot-reel-drum {
+      block-size: clamp(10.2rem, 26dvh, 13.5rem);
+    }
+
+    .slots-bento-cabinet .slot-symbol-cell {
+      block-size: calc(clamp(10.2rem, 26dvh, 13.5rem) / 3);
+    }
+
+    .slots-bento-side {
+      display: grid;
+      grid-template-rows: auto 1fr;
+      gap: 0.9rem;
+      min-block-size: 0;
+    }
+
+    .slots-bento-wager-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+  }
+}
+
+/* CXP Clicker Bento */
+.clicker-play-bento {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  inline-size: 100%;
+  max-block-size: 100%;
+  min-block-size: 0;
+}
+
+.clicker-bento-side {
+  display: grid;
+  gap: 0.55rem;
+  flex: none;
+}
+
+.clicker-desktop-telemetry {
+  display: none;
+}
+
+.clicker-bento-stage {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.clicker-bento-stage .big-dumb-button {
+  inline-size: min(50vw, 27dvh, 12.2rem);
+  block-size: min(50vw, 27dvh, 12.2rem);
+}
+
+@media (min-width: 960px) {
+  :root:not([data-tg-desktop='true']) {
+    .clicker-play-bento {
+      display: grid;
+      grid-template-columns: minmax(23rem, 1.18fr) minmax(19rem, 0.82fr);
+      gap: 0.95rem;
+      align-items: stretch;
+      flex: 1 1 0;
+      block-size: 100%;
+      max-block-size: min(100%, 36rem);
+      margin-block: auto;
+    }
+
+    .clicker-bento-side {
+      display: grid;
+      grid-template-rows: auto 1fr;
+      gap: 0.9rem;
+      min-block-size: 0;
+    }
+
+    .clicker-desktop-telemetry {
+      display: flex;
+      flex-direction: column;
+      gap: 0.7rem;
+    }
+  }
+}
+
+/* CXP Heist Bento */
+.heist-main-bento {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-block: auto;
+}
+
+.heist-desktop-log-pane {
+  display: none;
+}
+
+.heist-selected-target-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  padding: 0.52rem 0.72rem;
+  border-radius: 0.82rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--card-border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--elevated-bg));
+  font-size: 0.82rem;
+}
+
+.steal-three-col-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.68rem;
+}
+
+@media (min-width: 960px) {
+  :root:not([data-tg-desktop='true']) {
+    .heist-mobile-log-btn {
+      display: none !important;
+    }
+
+    .heist-main-bento {
+      display: grid;
+      grid-template-columns: minmax(22rem, 1.08fr) minmax(18rem, 0.92fr);
+      grid-template-rows: minmax(0, 1fr);
+      gap: 0.95rem;
+      align-items: stretch;
+      max-block-size: min(100%, 34rem);
+    }
+
+    .heist-desktop-log-pane {
+      display: flex !important;
+    }
+
+    .steal-three-col-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.85rem;
+      align-items: stretch;
+    }
+  }
+}
+
+/* Quiz Show Bento & Floating Toast */
+.quiz-toast-floating {
+  position: fixed;
+  inset-block-start: calc(var(--mobile-top-clearance, 0.75rem) + 3.6rem);
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 65;
+  inline-size: min(92vw, 29rem);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+}
+
+.quiz-stage-bento {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.quiz-desktop-archive-pane {
+  display: none !important;
+}
+
+@media (min-width: 960px) {
+  :root:not([data-tg-desktop='true']) {
+    .quiz-mobile-archive-btn {
+      display: none !important;
+    }
+
+    .quiz-stage-bento {
+      display: grid;
+      grid-template-columns: minmax(22rem, 1.12fr) minmax(19rem, 0.88fr);
+      grid-template-rows: minmax(0, 1fr);
+      gap: 0.95rem;
+      align-items: stretch;
+    }
+
+    .quiz-desktop-archive-pane {
+      display: flex !important;
+    }
+  }
+}
+
+/* 8. Symmetrical Store, Citizen Directory, Profiles & Memory Library Bento Layouts */
+.store-glaze-mini-dot {
+  inline-size: 0.78rem;
+  block-size: 0.78rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  flex-shrink: 0;
+}
+
+.pulse-grid-2col {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+
+.bento-scroll-body .theme-studio-grid {
+  max-block-size: none;
+  overflow-y: visible;
+  padding-inline-end: 0;
+  gap: 0.72rem;
+}
+
+@media (max-width: 389px) {
+  .titles-catalog-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.48rem;
+  }
+}
+
+/* Citizen Directory Stage */
+.citizen-directory-stage {
+  max-inline-size: 56rem;
+  margin-inline: auto;
+}
+
+.citizen-directory-stage > .citizen-self-cta-card {
+  flex: none;
+}
+
+/* Citizen Profile Symmetrical 2-Column Bento */
+.profile-bento-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.profile-hero-card.bento-card {
+  flex: none;
+  position: static !important;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.profile-hero-top-group,
+.profile-hero-bottom-group {
+  display: grid;
+  gap: 0.6rem;
+}
+
+@media (max-width: 959px) and (min-height: 520px) {
+  .profile-hero-card.bento-card {
+    padding: 0.68rem 0.78rem;
+    gap: 0.48rem;
+  }
+
+  .profile-hero-top-group,
+  .profile-hero-bottom-group {
+    gap: 0.42rem;
+  }
+
+  .profile-hero-card .profile-hero-avatar {
+    inline-size: 2.85rem !important;
+    block-size: 2.85rem !important;
+  }
+
+  .profile-hero-card .section-heading {
+    font-size: 1.02rem;
+  }
+
+  .profile-hero-card .pulse-tile {
+    padding: 0.36rem 0.45rem;
+  }
+}
+
+@media (min-width: 960px) {
+  :root:not([data-tg-desktop='true']) {
+    .profile-bento-layout {
+      display: grid;
+      grid-template-columns: minmax(20rem, 24.5rem) minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+      gap: 0.95rem;
+      align-items: stretch;
+      max-block-size: min(100%, 46rem);
+      margin-block: auto;
+    }
+
+    .profile-hero-card.bento-card {
+      block-size: 100%;
+    }
+  }
+}
+
+/* AI Memory Library Symmetrical 2-Pane / 3-Pane Bento Workstation */
+.memory-library-bento {
+  gap: 0.58rem;
+}
+
+.memory-library-bento > .memory-search-bar-card {
+  flex: none;
+  padding: 0.68rem 0.85rem;
+  gap: 0.5rem;
+}
+
+.memory-library-bento > .memory-explorer-workspace {
+  flex: 1 1 0;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.memory-facets-rail.bento-card {
+  flex: none;
+  position: static !important;
+  max-block-size: none;
+  padding: 0.48rem 0.65rem;
+  gap: 0.35rem;
+}
+
+.memory-shelves-scroll {
+  min-inline-size: 0;
+}
+
+@media (max-width: 959px) {
+  .memory-facets-rail .memory-facet-heading {
+    display: none;
+  }
+}
+
+@media (min-width: 960px) {
+  :root:not([data-tg-desktop='true']) {
+    .memory-library-bento > .memory-explorer-workspace {
+      display: grid;
+      grid-template-columns: 15.2rem minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+      gap: 0.9rem;
+      align-items: stretch;
+    }
+
+    .memory-facets-rail.bento-card {
+      padding: 0.82rem;
+      gap: 0.55rem;
+      block-size: 100%;
+    }
+
+    .memory-shelves-scroll {
+      flex: 1 1 auto;
+      min-block-size: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    .memory-desktop-reader.bento-card {
+      position: static !important;
+      max-block-size: 100%;
+      block-size: 100%;
+    }
+  }
+}
+
+@media (min-width: 1180px) {
+  :root:not([data-tg-desktop='true']) {
+    .memory-library-bento > .memory-explorer-workspace {
+      grid-template-columns: 15rem minmax(0, 1fr) 23.5rem;
+    }
+
+    .memory-desktop-reader.bento-card {
+      display: flex !important;
+    }
+  }
+}
+
+/* 9. CXP Statistics (Leaderboard, History Charts & Activity Log) Bento Layouts */
+.cxp-stats-bento {
+  gap: 0.58rem;
+}
+
+.stats-toolbar-card {
+  flex: none;
+  padding: 0.65rem 0.82rem;
+  gap: 0.48rem;
+}
+
+.stats-inline-mode-pills,
+.stats-horizontal-pills {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-block-end: 0.08rem;
+}
+
+.stats-inline-mode-pills::-webkit-scrollbar,
+.stats-horizontal-pills::-webkit-scrollbar {
+  display: none;
+}
+
+/* Podium + Standings 2-Column Bento */
+.stats-podium-bento {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-block-size: 0;
+}
+
+.stats-podium-left-card {
+  flex: none;
+  justify-content: space-between;
+}
+
+.stats-desktop-pulse {
+  display: none;
+}
+
+@media (max-width: 959px) and (min-height: 520px) {
+  .stats-podium-left-card {
+    padding: 0.58rem 0.72rem;
+    gap: 0.45rem;
+  }
+
+  .stats-podium-left-card .podium-col {
+    padding: 0.45rem 0.35rem;
+    gap: 0.14rem;
+  }
+
+  .stats-podium-left-card .my-rank-callout {
+    padding: 0.42rem 0.6rem;
+  }
+}
+
+/* Movers Mobile Switch & 3-Column Desktop Bento */
+.movers-mobile-switch {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.38rem;
+}
+
+@media (max-width: 959px) {
+  .stats-movers-bento {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-block-size: 0;
+  }
+
+  .stats-mover-pane {
+    display: none !important;
+  }
+
+  .stats-mover-pane.is-mobile-active {
+    display: flex !important;
+    flex: 1 1 0;
+    min-block-size: 0;
+  }
+}
+
+/* Sticky Table Header inside Internal Scroll Container */
+.sticky-head-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: color-mix(in srgb, var(--elevated-bg) 96%, #040711);
+  box-shadow: 0 1px 0 var(--card-border);
+}
+
+/* History SVG Chart Viewport Containment & 2-Column Bento */
+.chart-stage-bento-card {
+  justify-content: space-between;
+}
+
+.chart-stage-bento-body {
+  flex: 1 1 0;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chart-stage-bento-body > .chart-canvas-box {
+  flex: 1 1 0;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.chart-svg-viewport-wrap {
+  flex: 1 1 0;
+  min-block-size: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.chart-svg-viewport-wrap > .cxp-line-svg {
+  inline-size: 100%;
+  block-size: auto;
+  max-block-size: min(44dvh, 21rem);
+}
+
+.chart-desktop-summary-pane {
+  display: none !important;
+}
+
+.compare-summary-grid.is-rail-single-col {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+@media (min-width: 960px) {
+  :root:not([data-tg-desktop='true']) {
+    .stats-podium-bento {
+      display: grid;
+      grid-template-columns: minmax(19.5rem, 0.84fr) minmax(0, 1.16fr);
+      grid-template-rows: minmax(0, 1fr);
+      gap: 0.9rem;
+      align-items: stretch;
+    }
+
+    .stats-podium-bento:not(:has(> .stats-podium-left-card)) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .stats-desktop-pulse {
+      display: grid;
+    }
+
+    .movers-mobile-switch,
+    .chart-mobile-summary-btn {
+      display: none !important;
+    }
+
+    .chart-desktop-summary-pane {
+      display: flex !important;
+    }
+
+    .chart-svg-viewport-wrap > .cxp-line-svg {
+      max-block-size: min(50dvh, 23.5rem);
+    }
+
+    .cxp-activity-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.62rem;
+    }
+  }
 }
