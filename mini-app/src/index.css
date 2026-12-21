@@ -615,6 +615,37 @@ dialog::backdrop {
   padding-bottom: calc(0.85rem + env(safe-area-inset-bottom));
 }
 
+.main-scroll-area.main-scroll-centered-hub {
+  --hub-gap: clamp(0.42rem, 1.15dvh, 0.68rem);
+  --menu-card-h: clamp(3.3rem, calc((100dvh - 10.5rem) / 8), 4.55rem);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding-block: var(--hub-gap) calc(var(--hub-gap) + env(safe-area-inset-bottom));
+  overflow-y: auto;
+}
+
+.main-scroll-area.main-scroll-centered-hub > .home-stack,
+.main-scroll-area.main-scroll-centered-hub > .menu-card-grid {
+  inline-size: 100%;
+  gap: var(--hub-gap);
+}
+
+.main-scroll-area.main-scroll-centered-hub .menu-card-grid {
+  gap: var(--hub-gap);
+}
+
+.main-scroll-area.main-scroll-centered-hub .menu-card-icon-orb {
+  inline-size: calc(var(--menu-card-h) * 0.68);
+  block-size: calc(var(--menu-card-h) * 0.68);
+}
+
+.main-scroll-area.main-scroll-centered-hub .menu-card-arrow {
+  inline-size: calc(var(--menu-card-h) * 0.48);
+  block-size: calc(var(--menu-card-h) * 0.48);
+}
+
 .main-scroll-area.duel-viewport-main {
   flex: 1 1 0;
   min-block-size: 0;
@@ -6701,6 +6732,7 @@ html[data-motion-paused='true'] .cyber-view-enter {
 .miniapp-workspace-col {
   flex: 1;
   min-inline-size: 0;
+  min-block-size: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -9194,6 +9226,12 @@ html[data-motion-paused='true'] .symm-pixel-wordmark::after {
       inline-size: 100%;
       margin-inline: auto;
       padding: 1rem clamp(1.5rem, 3vw, 2.5rem) 2.5rem;
+    }
+
+    .main-scroll-area.main-scroll-centered-hub {
+      --hub-gap: clamp(0.75rem, 1.6dvh, 1.05rem);
+      --menu-card-h: clamp(4.75rem, calc((100dvh - 11.5rem) / 5), 6.75rem);
+      padding-block: 1.25rem;
     }
   }
 }

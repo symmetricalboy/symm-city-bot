@@ -2192,6 +2192,10 @@ export function App() {
           <main
             className={`main-scroll-area ${
               hasSubAppTabBar ? '' : 'main-scroll-no-tabs'
+            } ${
+              appView === 'home' || appView === 'games'
+                ? 'main-scroll-centered-hub'
+                : ''
             }`}
           >
             {/* Global Active Match Resume Banner */}
