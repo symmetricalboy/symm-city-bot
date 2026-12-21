@@ -2897,7 +2897,7 @@ export function App() {
                       </div>
 
                       <div
-                        className="triad-chapter-grid-buttons bento-scroll-body"
+                        className="triad-chapter-grid-buttons"
                         role="tablist"
                         aria-label="Story chapters"
                       >
@@ -3226,7 +3226,7 @@ export function App() {
                   className="bento-tabpanel"
                   hidden={triadTab !== 'shop'}
                 >
-                  <div className="bento-stage bento-fit">
+                  <div className="bento-stage bento-fill bento-compact-h">
                     <div
                       className="segmented-two-switch"
                       role="group"
@@ -3264,7 +3264,7 @@ export function App() {
                     </div>
 
                     {triadShopSection === 'packs' ? (
-                      <section className="panel-card cyber-bracket-card bento-card">
+                      <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
                         <div className="bento-card-header">
                           <div className="row-between">
                             <h2 className="section-heading icon-inline-row">
@@ -3332,7 +3332,7 @@ export function App() {
                         </div>
                       </section>
                     ) : (
-                      <div className="bento-grid-2 mobile-stack-auto">
+                      <div className="bento-fill bento-grid-2 mobile-stack-auto">
                         <section className="panel-card cyber-bracket-card bento-card bento-card-expand">
                           <div className="bento-card-header">
                             <div className="row-between">
