@@ -1839,6 +1839,14 @@ export function App() {
         <div className="sidebar-top-row">
           <button
             type="button"
+            className="sidebar-drawer-close-btn"
+            aria-label="Close navigation menu"
+            onClick={() => setMobileNavOpen(false)}
+          >
+            <CyberIcon name="close" size={20} />
+          </button>
+          <button
+            type="button"
             className="desktop-brand-card sidebar-user-btn"
             onClick={() => openUserProfile(myUserId, 'dossier')}
           >
@@ -1849,18 +1857,18 @@ export function App() {
               const len = label.length
               const autoFontSize =
                 len > 22
-                  ? '0.72rem'
+                  ? '0.78rem'
                   : len > 18
-                    ? '0.8rem'
+                    ? '0.86rem'
                     : len > 14
-                      ? '0.88rem'
-                      : '0.96rem'
+                      ? '0.94rem'
+                      : '1.04rem'
               return (
                 <span className="sidebar-user-inner">
                   <CitizenAvatar
                     userId={myUserId}
                     name={label}
-                    size={26}
+                    size={32}
                   />
                   <span
                     className="sidebar-user-name"
@@ -1871,14 +1879,6 @@ export function App() {
                 </span>
               )
             })()}
-          </button>
-          <button
-            type="button"
-            className="sidebar-drawer-close-btn"
-            aria-label="Close navigation menu"
-            onClick={() => setMobileNavOpen(false)}
-          >
-            <CyberIcon name="close" size={18} />
           </button>
         </div>
 
@@ -1893,7 +1893,7 @@ export function App() {
               navigateTo('home')
             }}
           >
-            <CyberIcon name="home" size={18} />
+            <CyberIcon name="home" size={24} />
             <span>Home</span>
           </button>
 
@@ -1909,7 +1909,7 @@ export function App() {
               navigateTo('games')
             }}
           >
-            <CyberIcon name="games" size={18} />
+            <CyberIcon name="games" size={24} />
             <span>Games</span>
           </button>
 
@@ -1923,7 +1923,7 @@ export function App() {
               navigateTo('shop')
             }}
           >
-            <CyberIcon name="shop" size={18} />
+            <CyberIcon name="shop" size={24} />
             <span>Store</span>
           </button>
 
@@ -1939,7 +1939,7 @@ export function App() {
               navigateTo('profile')
             }}
           >
-            <CyberIcon name="profile" size={18} />
+            <CyberIcon name="profile" size={24} />
             <span>Profiles</span>
           </button>
 
@@ -1953,7 +1953,7 @@ export function App() {
               navigateTo('memories')
             }}
           >
-            <CyberIcon name="memories" size={18} />
+            <CyberIcon name="memories" size={24} />
             <span>Memories</span>
           </button>
 
@@ -1967,7 +1967,7 @@ export function App() {
               navigateTo('stats')
             }}
           >
-            <CyberIcon name="graphs" size={18} />
+            <CyberIcon name="graphs" size={24} />
             <span>Statistics</span>
           </button>
 
@@ -1986,7 +1986,7 @@ export function App() {
               }
             }}
           >
-            <CyberIcon name="telegram-portal" size={18} />
+            <CyberIcon name="telegram-portal" size={24} />
             <span>Chat</span>
           </a>
         </nav>
@@ -1998,7 +1998,7 @@ export function App() {
               className="desktop-rail-theme-btn btn-with-icon"
               onClick={handleWebLogout}
             >
-              <CyberIcon name="logout" size={16} />
+              <CyberIcon name="logout" size={20} />
               <span>Log Out</span>
             </button>
           </div>
