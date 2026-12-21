@@ -1654,7 +1654,7 @@ export function SlotsGameView({
                             }`}
                     </span>
                     <span className="slots-spin-hold-label">
-                      {autoSpin ? 'AUTO ON • TAP TO STOP' : 'HOLD FOR AUTO'}
+                      {autoSpin ? 'AUTO ON • STOP' : 'HOLD FOR AUTO'}
                     </span>
                   </button>
                 ) : state.daily_drop_available ? (
