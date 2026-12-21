@@ -3,8 +3,10 @@ Unified async Gemini API client wrapper for symm.city bot.
 Uses:
   - `gemini-helium` (Gemini Helium, with `gemini-4-helium` alias normalization and downward-only
     fallback to `gemini-3.5-flash-lite`) via the GA Interactions API (`client.aio.interactions.create`)
-    at `thinking_level="high"` for AI chat, agentic memory retrieval, continuous chat digestion,
-    vision inspection, and message translations
+    at `thinking_level="medium"` for real AI chat banter, nuanced reasoning, and final synthesis
+  - `gemini-3.5-flash-lite` at `thinking_level="minimal"` / `"low"` for fast message translations,
+    multi-hop URL crawling/extraction subagents (`explore_urls_chained`), audio/fallback document
+    inspection, and background memory digestion, dossier compilation, & curation
   - `gemini-nano-banana-3` (Nano Banana 3) at `thinking_level="high"` for contextual image generation
     & conversational editing
   - `gemini-embedding-2` (`768` dimensions) via `client.aio.models.embed_content`
@@ -20,6 +22,7 @@ import mimetypes
 import os
 import posixpath
 import re
+import xml.etree.ElementTree as ET
 import zipfile
 from typing import Any, Awaitable, Callable
 from urllib.parse import urlparse, urlunparse
@@ -33,6 +36,7 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 DEFAULT_CHAT_MODEL = "gemini-helium"
+DEFAULT_LIGHT_MODEL = "gemini-3.5-flash-lite"
 _MODEL_ID_ALIASES: dict[str, str] = {
     "gemini-4-helium": "gemini-helium",
 }
@@ -50,7 +54,19 @@ def _normalize_model_id(model_name: str | None) -> str:
 
 
 GEMINI_CHAT_MODEL = _normalize_model_id(os.getenv("GEMINI_MODEL", DEFAULT_CHAT_MODEL))
-GEMINI_TRANSLATION_MODEL = GEMINI_CHAT_MODEL
+GEMINI_LIGHT_MODEL = _normalize_model_id(os.getenv("GEMINI_LIGHT_MODEL", DEFAULT_LIGHT_MODEL))
+GEMINI_TRANSLATION_MODEL = _normalize_model_id(
+    os.getenv("GEMINI_TRANSLATION_MODEL", GEMINI_LIGHT_MODEL)
+)
+GEMINI_BACKGROUND_MODEL = _normalize_model_id(
+    os.getenv("GEMINI_BACKGROUND_MODEL", GEMINI_LIGHT_MODEL)
+)
+DEFAULT_ASK_THINKING_LEVEL = (
+    os.getenv("GEMINI_ASK_THINKING_LEVEL") or "medium"
+).strip().lower()
+DEFAULT_ASK_MAX_OUTPUT_TOKENS = max(
+    1024, int(os.getenv("GEMINI_ASK_MAX_OUTPUT_TOKENS") or "4096")
+)
 GEMINI_FALLBACK_MODELS: tuple[str, ...] = (
     "gemini-helium",
     "gemini-3.5-flash-lite",
@@ -512,6 +528,232 @@ def _extract_zip_preview(raw: bytes, file_name: str) -> str:
     return "\n".join(lines + extracted_blocks)
 
 
+def _extract_pdf_text_local(
+    raw: bytes, max_chars: int = MAX_INLINE_TEXT_CHARS
+) -> str | None:
+    """Extract text locally from a PDF using `pypdf` without shipping raw base64 bytes to vision."""
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        logger.debug("pypdf not installed; skipping local PDF extraction.")
+        return None
+
+    try:
+        reader = PdfReader(io.BytesIO(raw), strict=False)
+        if reader.is_encrypted:
+            try:
+                reader.decrypt("")
+            except Exception:
+                return None
+
+        num_pages = len(reader.pages)
+        if num_pages == 0:
+            return None
+
+        chunks: list[str] = []
+        total_chars = 0
+        non_ws_chars = 0
+        max_pages = min(num_pages, 200)
+
+        for idx in range(max_pages):
+            try:
+                page_txt = (reader.pages[idx].extract_text() or "").strip()
+            except Exception:
+                page_txt = ""
+            if not page_txt:
+                continue
+            non_ws_chars += len(re.sub(r"\s+", "", page_txt))
+            block = f"--- Page {idx + 1} of {num_pages} ---\n{page_txt}"
+            chunks.append(block)
+            total_chars += len(block)
+            if total_chars >= max_chars + 4_000:
+                break
+
+        # If virtually zero selectable text exists across pages, treat as scanned image PDF
+        if non_ws_chars < 25:
+            return None
+
+        if num_pages > max_pages and total_chars < max_chars:
+            chunks.append(f"\n[... {num_pages - max_pages} additional page(s) omitted ...]")
+        return "\n\n".join(chunks)
+    except Exception as exc:
+        logger.debug("Local pypdf extraction failed: %s", exc)
+        return None
+
+
+def _extract_docx_text_local(
+    raw: bytes, max_chars: int = MAX_INLINE_TEXT_CHARS
+) -> str | None:
+    """Extract paragraphs and tables locally from a `.docx` Word document using `python-docx`."""
+    try:
+        import docx
+
+        doc = docx.Document(io.BytesIO(raw))
+        parts: list[str] = []
+        total_chars = 0
+
+        for para in doc.paragraphs:
+            txt = (para.text or "").strip()
+            if txt:
+                parts.append(txt)
+                total_chars += len(txt) + 1
+                if total_chars >= max_chars + 4_000:
+                    break
+
+        if total_chars < max_chars + 4_000 and doc.tables:
+            for t_idx, table in enumerate(doc.tables[:40], 1):
+                t_rows: list[str] = []
+                for row in table.rows[:300]:
+                    cells: list[str] = []
+                    prev_cell_obj = None
+                    for cell in row.cells[:40]:
+                        if cell is prev_cell_obj:
+                            continue
+                        prev_cell_obj = cell
+                        cells.append(
+                            re.sub(r"\s+", " ", (cell.text or "").strip())
+                        )
+                    if any(cells):
+                        t_rows.append(" | ".join(cells))
+                if t_rows:
+                    t_block = f"--- Table {t_idx} ---\n" + "\n".join(t_rows)
+                    parts.append(t_block)
+                    total_chars += len(t_block)
+                    if total_chars >= max_chars + 4_000:
+                        break
+
+        joined = "\n".join(parts).strip()
+        if joined:
+            return joined
+    except Exception as exc:
+        logger.debug("python-docx extraction fallback: %s", exc)
+
+    # Fallback XML extraction for `.docx` via zipfile
+    return _extract_zip_xml_office_text_local(raw, ".docx", max_chars=max_chars)
+
+
+def _extract_xlsx_text_local(
+    raw: bytes, max_chars: int = MAX_INLINE_TEXT_CHARS
+) -> str | None:
+    """Extract worksheet tables locally from `.xlsx` / `.xlsm` workbooks using `openpyxl`."""
+    try:
+        import openpyxl
+    except ImportError:
+        logger.debug("openpyxl not installed; skipping local XLSX extraction.")
+        return None
+
+    wb = None
+    try:
+        wb = openpyxl.load_workbook(
+            io.BytesIO(raw), read_only=True, data_only=True
+        )
+        sections: list[str] = []
+        total_chars = 0
+
+        for sheet_name in wb.sheetnames[:25]:
+            ws = wb[sheet_name]
+            row_lines: list[str] = []
+            row_count = 0
+            for row in ws.iter_rows(values_only=True):
+                row_count += 1
+                if row_count > 2_000:
+                    row_lines.append("[... remaining rows omitted ...]")
+                    break
+                if not row:
+                    continue
+                trimmed = list(row[:60])
+                while trimmed and trimmed[-1] is None:
+                    trimmed.pop()
+                if not trimmed:
+                    continue
+                formatted_cells = [
+                    "" if v is None else str(v).replace("\t", " ").replace("\n", " ").strip()
+                    for v in trimmed
+                ]
+                if not any(formatted_cells):
+                    continue
+                line = "\t".join(formatted_cells)
+                row_lines.append(line)
+                total_chars += len(line) + 1
+                if total_chars >= max_chars + 4_000:
+                    break
+
+            if row_lines:
+                sections.append(f"--- Sheet: {sheet_name} ---\n" + "\n".join(row_lines))
+            if total_chars >= max_chars + 4_000:
+                break
+
+        joined = "\n\n".join(sections).strip()
+        return joined or None
+    except Exception as exc:
+        logger.debug("Local openpyxl extraction failed: %s", exc)
+        return None
+    finally:
+        if wb is not None:
+            try:
+                wb.close()
+            except Exception:
+                pass
+
+
+def _extract_zip_xml_office_text_local(
+    raw: bytes, ext: str, max_chars: int = MAX_INLINE_TEXT_CHARS
+) -> str | None:
+    """Extract readable text from ZIP-based XML Office/OpenDocument files (`.pptx`, `.odt`, `.ods`, `.odp`, `.docx`)."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            names = set(zf.namelist())
+            sections: list[str] = []
+            total_chars = 0
+
+            def _xml_bytes_to_text(xml_bytes: bytes) -> str:
+                root = ET.fromstring(xml_bytes)
+                lines: list[str] = []
+                buf: list[str] = []
+                for elem in root.iter():
+                    local = elem.tag.rsplit("}", 1)[-1] if "}" in elem.tag else elem.tag
+                    if elem.text and elem.text.strip():
+                        buf.append(elem.text.strip())
+                    if local in ("p", "tr", "table-row", "br", "h") and buf:
+                        lines.append(" ".join(buf))
+                        buf = []
+                if buf:
+                    lines.append(" ".join(buf))
+                return "\n".join(lines).strip()
+
+            if ext == ".pptx" or any(n.startswith("ppt/slides/slide") for n in names):
+                slide_files = sorted(
+                    (
+                        n
+                        for n in names
+                        if re.match(r"^ppt/slides/slide\d+\.xml$", n)
+                    ),
+                    key=lambda s: int(re.findall(r"\d+", s)[-1]),
+                )
+                for idx, sf in enumerate(slide_files[:150], 1):
+                    txt = _xml_bytes_to_text(zf.read(sf))
+                    if txt:
+                        blk = f"--- Slide {idx} ---\n{txt}"
+                        sections.append(blk)
+                        total_chars += len(blk)
+                        if total_chars >= max_chars + 4_000:
+                            break
+            elif "word/document.xml" in names:
+                txt = _xml_bytes_to_text(zf.read("word/document.xml"))
+                if txt:
+                    sections.append(txt)
+            elif "content.xml" in names:
+                txt = _xml_bytes_to_text(zf.read("content.xml"))
+                if txt:
+                    sections.append(txt)
+
+            joined = "\n\n".join(sections).strip()
+            return joined or None
+    except Exception as exc:
+        logger.debug("ZIP-XML Office extraction failed (%s): %s", ext, exc)
+        return None
+
+
 def parse_chat_file_payload(
     raw_bytes: bytes,
     file_name: str | None = None,
@@ -521,8 +763,8 @@ def parse_chat_file_payload(
 ) -> dict[str, Any]:
     """
     Convert raw bytes of a Telegram chat file into an Interactions-ready representation:
-      - `kind="text"`: UTF-8 text/JSON/CSV/code/markdown/log/SVG/ZIP contents ready to inline
-      - `kind="document"`: Native Gemini `DocumentContent` (`application/pdf`, Word, Excel, PowerPoint)
+      - `kind="text"`: UTF-8 text/JSON/CSV/code/markdown/log/SVG/ZIP OR locally extracted PDF/Word/Excel/PowerPoint/ODF text
+      - `kind="document"`: Fallback Gemini `DocumentContent` only for scanned image-only PDFs or legacy binary Office docs
       - `kind="audio"`: Native Gemini `AudioContent` (`audio/mp3`, `audio/wav`, `audio/ogg`, etc.)
       - `kind="binary"`: Unsupported raw binary summary (size + filename + MIME)
     """
@@ -534,7 +776,43 @@ def parse_chat_file_payload(
     eff_mime = raw_mime if raw_mime and raw_mime != "application/octet-stream" else (guessed_mime or raw_mime or "application/octet-stream")
     size_bytes = len(raw_bytes)
 
-    # 1. ZIP archives -> safe directory listing + inline text/code extraction
+    # 1. Rich binary documents (PDF, DOCX, XLSX, PPTX, ODT/ODS/ODP) -> extract locally first!
+    native_doc_mime = NATIVE_DOCUMENT_MIMES.get(ext) or (
+        eff_mime if eff_mime in NATIVE_DOCUMENT_MIME_SET else None
+    )
+    is_xlsm = ext == ".xlsm" or eff_mime == "application/vnd.ms-excel.sheet.macroenabled.12"
+    if native_doc_mime or is_xlsm:
+        local_doc_text: str | None = None
+        if ext == ".pdf" or native_doc_mime == "application/pdf":
+            local_doc_text = _extract_pdf_text_local(raw_bytes, max_chars=max_text_chars)
+        elif ext == ".docx" or native_doc_mime == NATIVE_DOCUMENT_MIMES[".docx"]:
+            local_doc_text = _extract_docx_text_local(raw_bytes, max_chars=max_text_chars)
+        elif ext in (".xlsx", ".xlsm") or native_doc_mime == NATIVE_DOCUMENT_MIMES[".xlsx"] or is_xlsm:
+            local_doc_text = _extract_xlsx_text_local(raw_bytes, max_chars=max_text_chars)
+        elif ext in (".pptx", ".odt", ".ods", ".odp") or native_doc_mime in (
+            NATIVE_DOCUMENT_MIMES[".pptx"],
+            NATIVE_DOCUMENT_MIMES[".odt"],
+            NATIVE_DOCUMENT_MIMES[".ods"],
+            NATIVE_DOCUMENT_MIMES[".odp"],
+        ):
+            local_doc_text = _extract_zip_xml_office_text_local(
+                raw_bytes, ext or ".pptx", max_chars=max_text_chars
+            )
+
+        if local_doc_text:
+            truncated = len(local_doc_text) > max_text_chars
+            return {
+                "kind": "text",
+                "file_name": fname,
+                "mime_type": native_doc_mime or eff_mime,
+                "size_bytes": size_bytes,
+                "total_chars": len(local_doc_text),
+                "truncated": truncated,
+                "extracted_locally": True,
+                "text": local_doc_text[:max_text_chars],
+            }
+
+    # 2. ZIP archives -> safe directory listing + inline text/code extraction
     if ext == ".zip" or eff_mime in ("application/zip", "application/x-zip-compressed"):
         try:
             zip_text = _extract_zip_preview(raw_bytes, fname)
@@ -549,11 +827,8 @@ def parse_chat_file_payload(
         except Exception as ze:
             logger.debug("ZIP preview fallback for %s: %s", fname, ze)
 
-    # 2. Native rich binary documents (PDF, DOCX/DOC/ODT, XLSX/XLS/ODS, PPTX/PPT/ODP)
-    native_doc_mime = NATIVE_DOCUMENT_MIMES.get(ext) or (
-        eff_mime if eff_mime in NATIVE_DOCUMENT_MIME_SET else None
-    )
-    if native_doc_mime and size_bytes <= 45 * 1024 * 1024:
+    # 3. Fallback native document block only for scanned image-only PDFs or legacy binary `.doc`/`.xls`/`.ppt`
+    if native_doc_mime and size_bytes <= 15 * 1024 * 1024:
         return {
             "kind": "document",
             "file_name": fname,
@@ -651,10 +926,11 @@ async def analyze_native_file_payload(
     prompt: str,
     parsed_file: dict[str, Any],
     *,
-    thinking_level: str = "high",
-    model: str = GEMINI_CHAT_MODEL,
+    thinking_level: str = "low",
+    model: str = GEMINI_LIGHT_MODEL,
+    max_output_tokens: int | None = 3072,
 ) -> str:
-    """Inspect a native `document` (PDF/Office) or `audio` block with `gemini-helium` for `read_chat_file`."""
+    """Inspect a fallback native `document` (e.g. scanned PDF) or `audio` block with `gemini-3.5-flash-lite`."""
     norm_model = _normalize_model_id(model)
     fname = parsed_file.get("file_name") or "attachment"
     block = parsed_file.get("content_block")
@@ -668,15 +944,18 @@ async def analyze_native_file_payload(
         },
         block,
     ]
+    gen_cfg: dict[str, Any] = {"thinking_level": thinking_level}
+    if max_output_tokens:
+        gen_cfg["max_output_tokens"] = int(max_output_tokens)
     _, _, text = await _create_chat_interaction_with_fallback(
         {
             "model": norm_model,
             "input": [{"type": "user_input", "content": content}],
             "store": False,
-            "generation_config": {"thinking_level": thinking_level},
+            "generation_config": gen_cfg,
         },
         start_model=norm_model,
-        base_timeout_sec=150.0,
+        base_timeout_sec=120.0,
         require_text_only=True,
     )
     return text
@@ -724,6 +1003,7 @@ async def _create_chat_interaction_with_fallback(
     require_text_or_tool: bool = True,
     require_text_only: bool = False,
     validator: Callable[[Any, str], Any] | None = None,
+    stateless_fallback_input: Any | None = None,
 ) -> tuple[Any, str, Any]:
     """
     Execute a chat/reasoning/vision/JSON interaction with automatic per-model retries and
@@ -736,6 +1016,7 @@ async def _create_chat_interaction_with_fallback(
     models_to_try = _get_chat_model_sequence(start_model or base_kwargs.get("model"))
     raw_gen_cfg = dict(base_kwargs.get("generation_config") or {})
     requested_thinking = raw_gen_cfg.get("thinking_level")
+    requested_max_tokens = raw_gen_cfg.get("max_output_tokens")
 
     last_err: BaseException | None = None
 
@@ -743,6 +1024,7 @@ async def _create_chat_interaction_with_fallback(
         current_thinking = _normalize_thinking_level_for_model(
             candidate_model, requested_thinking
         )
+        current_max_tokens = int(requested_max_tokens) if requested_max_tokens else None
         attempt_timeout = _timeout_for_chat_model(candidate_model, base_timeout_sec)
 
         for attempt in range(attempts_per_model):
@@ -752,10 +1034,22 @@ async def _create_chat_interaction_with_fallback(
 
             req_kwargs = dict(base_kwargs)
             req_kwargs["model"] = candidate_model
-            if raw_gen_cfg or current_thinking:
+            # If retrying or falling back to another model while using stateful `previous_interaction_id`,
+            # switch transparently to the full client-side `stateless_fallback_input` history.
+            if (
+                (model_idx > 0 or attempt > 0)
+                and "previous_interaction_id" in req_kwargs
+                and stateless_fallback_input is not None
+            ):
+                req_kwargs.pop("previous_interaction_id", None)
+                req_kwargs["input"] = stateless_fallback_input
+
+            if raw_gen_cfg or current_thinking or current_max_tokens:
                 gen_cfg = dict(raw_gen_cfg)
                 if current_thinking:
                     gen_cfg["thinking_level"] = current_thinking
+                if current_max_tokens:
+                    gen_cfg["max_output_tokens"] = current_max_tokens
                 req_kwargs["generation_config"] = gen_cfg
 
             try:
@@ -838,15 +1132,18 @@ async def _create_chat_interaction_with_fallback(
                         is_empty_or_incomplete
                         and getattr(err, "status", None) == "incomplete"
                     )
-                    if is_incomplete_pass and current_thinking in (
-                        "xhigh",
-                        "high",
-                        "medium",
-                        "low",
-                    ):
-                        current_thinking = _normalize_thinking_level_for_model(
-                            candidate_model, _step_down_thinking_level(current_thinking)
-                        )
+                    if is_incomplete_pass:
+                        if current_thinking in (
+                            "xhigh",
+                            "high",
+                            "medium",
+                            "low",
+                        ):
+                            current_thinking = _normalize_thinking_level_for_model(
+                                candidate_model, _step_down_thinking_level(current_thinking)
+                            )
+                        if current_max_tokens:
+                            current_max_tokens = min(16384, current_max_tokens * 2)
                     await asyncio.sleep(1.5 * (attempt + 1))
                 elif model_idx + 1 < len(models_to_try):
                     await asyncio.sleep(0.4)
@@ -859,21 +1156,26 @@ async def generate_text(
     prompt: str,
     *,
     system_instruction: str | None = None,
-    thinking_level: str = "high",
-    model: str = GEMINI_CHAT_MODEL,
+    thinking_level: str = "minimal",
+    model: str = GEMINI_TRANSLATION_MODEL,
+    max_output_tokens: int | None = 2048,
+    store: bool = False,
 ) -> str:
     """
-    Generate text asynchronously via the Interactions API (`gemini-helium` at `thinking_level="high"`,
-    with downward-only fallback to `gemini-3.5-flash-lite`). Used for translations and direct text prompts.
+    Generate text asynchronously via the Interactions API (defaulting to `gemini-3.5-flash-lite`
+    at `thinking_level="minimal"` for fast translations and lightweight direct text prompts).
     """
     norm_model = _normalize_model_id(model)
+    gen_cfg: dict[str, Any] = {
+        "thinking_level": thinking_level,
+    }
+    if max_output_tokens:
+        gen_cfg["max_output_tokens"] = int(max_output_tokens)
     kwargs: dict[str, Any] = {
         "model": norm_model,
         "input": prompt,
-        "store": False,
-        "generation_config": {
-            "thinking_level": thinking_level,
-        },
+        "store": store,
+        "generation_config": gen_cfg,
     }
     if system_instruction:
         kwargs["system_instruction"] = system_instruction
@@ -881,7 +1183,7 @@ async def generate_text(
     _, _, text = await _create_chat_interaction_with_fallback(
         kwargs,
         start_model=norm_model,
-        base_timeout_sec=120.0,
+        base_timeout_sec=90.0,
         require_text_only=True,
     )
     return text
@@ -891,10 +1193,11 @@ async def describe_images(
     prompt: str,
     images: list[tuple[bytes, str]],
     *,
-    thinking_level: str = "high",
+    thinking_level: str = "medium",
     model: str = GEMINI_CHAT_MODEL,
+    max_output_tokens: int | None = 2048,
 ) -> str:
-    """Inspect one or more chat images and answer `prompt` in text using `gemini-helium`."""
+    """Inspect one or more chat images and answer `prompt` in text."""
     norm_model = _normalize_model_id(model)
     content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
     for img_bytes, mime_type in images[:6]:
@@ -906,12 +1209,16 @@ async def describe_images(
             }
         )
 
+    gen_cfg: dict[str, Any] = {"thinking_level": thinking_level}
+    if max_output_tokens:
+        gen_cfg["max_output_tokens"] = int(max_output_tokens)
+
     _, _, text = await _create_chat_interaction_with_fallback(
         {
             "model": norm_model,
             "input": [{"type": "user_input", "content": content}],
             "store": False,
-            "generation_config": {"thinking_level": thinking_level},
+            "generation_config": gen_cfg,
         },
         start_model=norm_model,
         base_timeout_sec=120.0,
@@ -1004,21 +1311,26 @@ async def generate_json(
     system_instruction: str | None = None,
     use_web_grounding: bool = False,
     citations_out: list[dict[str, str]] | None = None,
-    thinking_level: str = "high",
-    model: str = GEMINI_CHAT_MODEL,
+    thinking_level: str = "low",
+    model: str = GEMINI_BACKGROUND_MODEL,
+    max_output_tokens: int | None = 4096,
+    store: bool = False,
 ) -> Any:
     """
-    Generate schema-constrained structured JSON asynchronously (`gemini-helium`
-    with optional Google Search + URL Context grounding and automatic retry/fallback).
+    Generate schema-constrained structured JSON asynchronously (defaulting to `gemini-3.5-flash-lite`
+    at `thinking_level="low"` without web grounding for background jobs, with optional grounding for URL subagents).
     """
     norm_model = _normalize_model_id(model)
+    gen_cfg: dict[str, Any] = {
+        "thinking_level": thinking_level,
+    }
+    if max_output_tokens:
+        gen_cfg["max_output_tokens"] = int(max_output_tokens)
     kwargs: dict[str, Any] = {
         "model": norm_model,
         "input": prompt,
-        "store": False,
-        "generation_config": {
-            "thinking_level": thinking_level,
-        },
+        "store": store,
+        "generation_config": gen_cfg,
         "response_format": {
             "type": "text",
             "mime_type": "application/json",
@@ -1302,11 +1614,11 @@ URL_EXPLORER_HOP_SCHEMA: dict[str, Any] = {
     "required": ["hop_findings", "is_complete", "next_urls", "next_hop_reason"],
 }
 
-URL_EXPLORER_SYSTEM_PROMPT = """You are an isolated **Chained Web & URL Context Subagent** running on `gemini-helium`.
+URL_EXPLORER_SYSTEM_PROMPT = """You are an isolated **Chained Web & URL Context Extraction Subagent** running on `gemini-3.5-flash-lite`.
 
 HOW YOUR MULTI-HOP CHAIN WORKS:
 1. In THIS hop, use `url_context` to read ONLY the explicit URL(s) listed under `URLS TO INSPECT IN THIS HOP` (you may also use `google_search` if a page is unreachable or needs a quick search lookup).
-2. Extract specific, concrete facts, code, diffs, numbers, commit SHAs, headings, and quotes directly relevant to `RESEARCH GOAL` into `hop_findings`.
+2. Extract specific, concrete facts, code, diffs, numbers, commit SHAs, headings, and quotes directly relevant to `RESEARCH GOAL` into `hop_findings` so the primary `gemini-helium` model can synthesize the final answer.
 3. Do NOT attempt to call `url_context` on unprovided sub-URLs inside the current hop! Instead, whenever answering `RESEARCH GOAL` requires following deeper links found on the page (or deterministic sub-URLs derived from the page), set `is_complete = false` and output up to 4 full `https://...` URLs in `next_urls`. The orchestrator will immediately spawn the next subagent hop with those `next_urls` explicitly placed in its prompt so `url_context` can read them cleanly!
 4. Once `RESEARCH GOAL` is thoroughly answered, set `is_complete = true` and `next_urls = []`.
 
@@ -1324,15 +1636,16 @@ async def explore_urls_chained(
     *,
     goal: str,
     seed_urls: list[str],
-    max_hops: int = 4,
+    max_hops: int = 3,
     max_urls_per_hop: int = 4,
-    max_total_urls: int = 12,
+    max_total_urls: int = 10,
     citations_out: list[dict[str, str]] | None = None,
-    thinking_level: str = "high",
-    model: str = GEMINI_CHAT_MODEL,
+    thinking_level: str = "low",
+    model: str = GEMINI_LIGHT_MODEL,
 ) -> dict[str, Any]:
     """
-    Run a bounded chain of isolated `gemini-helium` URL-Context subagents (`Hop 1 -> Hop 2 -> ...`).
+    Run a bounded chain of isolated `gemini-3.5-flash-lite` URL-Context crawler/extractor subagents
+    (`Hop 1 -> Hop 2 -> ...`) so `gemini-helium` is reserved strictly for final synthesis.
     Each hop places its target URLs explicitly in `user_input` so `url_context` is authorized to
     read deeper linked/derived sub-pages without carrying any private user/DB context.
     """
@@ -1340,9 +1653,9 @@ async def explore_urls_chained(
     if not clean_goal:
         return {"ok": False, "error": "Empty research goal."}
 
-    clamped_hops = min(5, max(1, int(max_hops or 4)))
-    clamped_per_hop = min(5, max(1, int(max_urls_per_hop or 4)))
-    clamped_total = min(16, max(1, int(max_total_urls or 12)))
+    clamped_hops = min(4, max(1, int(max_hops or 3)))
+    clamped_per_hop = min(4, max(1, int(max_urls_per_hop or 4)))
+    clamped_total = min(12, max(1, int(max_total_urls or 10)))
 
     visited_crawl_urls: set[str] = set()
     collected_citations: list[dict[str, str]] = []
@@ -1418,6 +1731,7 @@ async def explore_urls_chained(
                 citations_out=hop_model_citations,
                 thinking_level=thinking_level,
                 model=model,
+                max_output_tokens=3072,
             )
         except Exception as exc:
             logger.warning("URL explorer subagent hop %d failed: %s", hop_num, exc)
@@ -1495,14 +1809,17 @@ async def run_agentic_interaction(
     input_images: list[tuple[bytes, str]] | None = None,
     input_files: list[dict[str, Any]] | None = None,
     citations_out: list[dict[str, str]] | None = None,
-    thinking_level: str = "high",
+    thinking_level: str = DEFAULT_ASK_THINKING_LEVEL,
+    max_output_tokens: int | None = DEFAULT_ASK_MAX_OUTPUT_TOKENS,
     max_tool_rounds: int = 4,
     model: str = GEMINI_CHAT_MODEL,
+    store: bool = True,
 ) -> str:
     """
-    Execute an async multimodal-input (text + images + files/documents/audio) + built-in web grounding
-    (`google_search`, `url_context`) + custom function-calling interaction in stateless mode (`store=False`)
-    using `gemini-helium` (with retry & downward-only fallback to `gemini-3.5-flash-lite`).
+    Execute an async multimodal-input (text + images + locally-parsed files/audio) + built-in web
+    grounding (`google_search`, `url_context`) + custom function-calling interaction using
+    `gemini-helium` at `thinking_level="medium"` with `store=True` + `previous_interaction_id`
+    stateful implicit caching across tool rounds (plus automatic stateless fallback on retries).
     """
     if not get_gemini_client():
         raise RuntimeError("GEMINI_API_KEY is not configured.")
@@ -1546,6 +1863,9 @@ async def run_agentic_interaction(
 
     active_model = _normalize_model_id(model)
     seen_citation_urls: set[str] = set()
+    prev_interaction_id: str | None = None
+    prev_interaction_model: str | None = None
+    pending_function_results: list[dict[str, Any]] = []
 
     def _collect_citations(inter: Any) -> None:
         if citations_out is None:
@@ -1555,16 +1875,26 @@ async def run_agentic_interaction(
                 seen_citation_urls.add(cit["url"])
                 citations_out.append(cit)
 
+    gen_cfg: dict[str, Any] = {"thinking_level": thinking_level}
+    if max_output_tokens:
+        gen_cfg["max_output_tokens"] = int(max_output_tokens)
+
     for _round in range(max_tool_rounds):
+        use_stateful_turn = bool(
+            store
+            and prev_interaction_id
+            and pending_function_results
+            and prev_interaction_model == active_model
+        )
         req_kwargs: dict[str, Any] = {
             "model": active_model,
             "system_instruction": system_instruction,
-            "input": history,
-            "store": False,
-            "generation_config": {
-                "thinking_level": thinking_level,
-            },
+            "input": pending_function_results if use_stateful_turn else history,
+            "store": store,
+            "generation_config": dict(gen_cfg),
         }
+        if use_stateful_turn:
+            req_kwargs["previous_interaction_id"] = prev_interaction_id
         if tools:
             req_kwargs["tools"] = tools
 
@@ -1574,6 +1904,7 @@ async def run_agentic_interaction(
             base_timeout_sec=120.0,
             require_text_or_tool=True,
             require_text_only=False,
+            stateless_fallback_input=history if use_stateful_turn else None,
         )
         _collect_citations(interaction)
         steps = getattr(interaction, "steps", None) or []
@@ -1582,12 +1913,17 @@ async def run_agentic_interaction(
         if not function_calls:
             return text
 
+        inter_id = getattr(interaction, "id", None)
+        prev_interaction_id = str(inter_id) if (store and inter_id) else None
+        prev_interaction_model = active_model if prev_interaction_id else None
+
         for step in steps:
             if hasattr(step, "model_dump"):
                 history.append(step.model_dump(exclude_none=True))
             elif isinstance(step, dict):
                 history.append(step)
 
+        round_results: list[dict[str, Any]] = []
         for fc in function_calls:
             fn_name = getattr(fc, "name", "") or ""
             raw_args = getattr(fc, "arguments", None) or {}
@@ -1612,41 +1948,51 @@ async def run_agentic_interaction(
                 if isinstance(tool_res, str)
                 else json.dumps(tool_res, ensure_ascii=False, default=str)
             )
-            history.append(
-                {
-                    "type": "function_result",
-                    "name": fn_name,
-                    "call_id": getattr(fc, "id", ""),
-                    "result": [{"type": "text", "text": res_str}],
-                }
-            )
+            fr_item = {
+                "type": "function_result",
+                "name": fn_name,
+                "call_id": getattr(fc, "id", ""),
+                "result": [{"type": "text", "text": res_str}],
+            }
+            history.append(fr_item)
+            round_results.append(fr_item)
+
+        pending_function_results = round_results
 
     # All `max_tool_rounds` rounds made tool calls; run a dedicated final text synthesis turn
-    synthesis_history: list[dict[str, Any]] = [
-        *history,
-        {
-            "type": "user_input",
-            "content": [
-                {
-                    "type": "text",
-                    "text": (
-                        "You have completed your tool lookups. Using the context and tool "
-                        "results gathered above, write your final response to the user now "
-                        "without calling any more tools."
-                    ),
-                }
-            ],
-        },
-    ]
+    synth_prompt_step = {
+        "type": "user_input",
+        "content": [
+            {
+                "type": "text",
+                "text": (
+                    "You have completed your tool lookups. Using the context and tool "
+                    "results gathered above, write your final response to the user now "
+                    "without calling any more tools."
+                ),
+            }
+        ],
+    }
+    synthesis_history: list[dict[str, Any]] = [*history, synth_prompt_step]
+    use_stateful_synth = bool(
+        store
+        and prev_interaction_id
+        and pending_function_results
+        and prev_interaction_model == active_model
+    )
     synth_kwargs: dict[str, Any] = {
         "model": active_model,
         "system_instruction": system_instruction,
-        "input": synthesis_history,
-        "store": False,
-        "generation_config": {
-            "thinking_level": thinking_level,
-        },
+        "input": (
+            [*pending_function_results, synth_prompt_step]
+            if use_stateful_synth
+            else synthesis_history
+        ),
+        "store": store,
+        "generation_config": dict(gen_cfg),
     }
+    if use_stateful_synth:
+        synth_kwargs["previous_interaction_id"] = prev_interaction_id
     if tools:
         synth_kwargs["tools"] = tools
 
@@ -1656,6 +2002,7 @@ async def run_agentic_interaction(
         base_timeout_sec=120.0,
         require_text_or_tool=True,
         require_text_only=True,
+        stateless_fallback_input=synthesis_history if use_stateful_synth else None,
     )
     _collect_citations(synth_interaction)
     return final_text

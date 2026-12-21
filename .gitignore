@@ -19,3 +19,4 @@ dist-ssr/
 training-data/
 chat export*/
 chat-history/
+.bluesky_ingest_checkpoints.json

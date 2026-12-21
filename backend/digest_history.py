@@ -42,8 +42,13 @@ if ".railway.internal" in _active_db_url:
         os.environ["DATABASE_URL"] = _fallback_db_url
 
 from database import db
-from gemini_service import generate_json, get_gemini_client
+from gemini_service import (
+    GEMINI_BACKGROUND_MODEL,
+    generate_json,
+    get_gemini_client,
+)
 from memory_engine import (
+    BACKGROUND_THINKING_LEVEL,
     DIGESTION_RESPONSE_SCHEMA,
     DIGESTION_SYSTEM_PROMPT,
     KeywordIndexer,
@@ -1401,7 +1406,10 @@ async def run_wave_llm_digestion(
                 prompt,
                 DIGESTION_RESPONSE_SCHEMA,
                 system_instruction=DIGESTION_SYSTEM_PROMPT,
-                thinking_level="high",
+                use_web_grounding=False,
+                thinking_level=BACKGROUND_THINKING_LEVEL,
+                model=GEMINI_BACKGROUND_MODEL,
+                max_output_tokens=4096,
             )
             return slice_idx, all_ids, parsed if isinstance(parsed, dict) else None
         except Exception as e:

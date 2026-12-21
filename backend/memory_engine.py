@@ -1,9 +1,10 @@
 """
 Long-term Continuous Memory & Floating Context Engine for symm.city bot.
 Uses `memory_documents` + `memory_keyword_index` + 768-dim `gemini-embedding-2` `pgvector`
-embeddings + `group_chat_messages` archive search, per-member living dossiers, a 100-message
-floating context window powered by `gemini-helium` (Gemini Helium), and contextual image generation
-& editing powered by `gemini-nano-banana-3` (Nano Banana 3).
+embeddings + `group_chat_messages` archive search, per-member living dossiers, a 40-message
+floating context window powered by `gemini-helium` (medium thinking) for live dialogue & synthesis,
+`gemini-3.5-flash-lite` (low thinking, zero web grounding) + Python/SQL/pgvector deduplication for
+background digestion/curation/dossiers, and `gemini-nano-banana-3` for image generation & editing.
 """
 
 import asyncio
@@ -16,9 +17,18 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
-from ai_library import get_relevant_context
+from ai_library import (
+    get_bluesky_posts_context,
+    get_relevant_context,
+    get_static_symm_knowledge,
+)
 from database import db
 from gemini_service import (
+    DEFAULT_ASK_MAX_OUTPUT_TOKENS,
+    DEFAULT_ASK_THINKING_LEVEL,
+    GEMINI_BACKGROUND_MODEL,
+    GEMINI_CHAT_MODEL,
+    GEMINI_LIGHT_MODEL,
     analyze_native_file_payload,
     describe_images,
     embed_texts,
@@ -33,7 +43,12 @@ from handlers.cxp import _get_member_tag_string, calculate_level
 
 logger = logging.getLogger(__name__)
 
-FLOATING_WINDOW_MESSAGES = 100
+FLOATING_WINDOW_MESSAGES = max(
+    15, int(os.getenv("FLOATING_WINDOW_MESSAGES") or "40")
+)
+BACKGROUND_THINKING_LEVEL = "low"
+ASK_THINKING_LEVEL = DEFAULT_ASK_THINKING_LEVEL
+ASK_MAX_OUTPUT_TOKENS = DEFAULT_ASK_MAX_OUTPUT_TOKENS
 
 STOP_WORDS = {
     "a", "about", "above", "after", "again", "against", "all", "am", "an", "and",
@@ -108,11 +123,56 @@ BOT_NOISE_PREFIXES = (
     "🇸🇦 [AR]",
 )
 
-CURATION_INTERVAL_SECONDS = 3 * 3600
+CURATION_INTERVAL_SECONDS = max(
+    3600, int(os.getenv("CURATION_INTERVAL_SECONDS") or str(24 * 3600))
+)
 SYMM_OWNER_USER_ID = int(os.getenv("BOT_OWNER_ID") or 6897577770)
 
 NOISE_COMMAND_RE = re.compile(
-    r"^/(gamble|g|bet|slots|slot|spin|steal|s|rob|yoink|heist|mug|level|lvl|xp|cxp|stats|rank|bal|balance|me|leaderboard|lb|top|ranks|leaders|history|h|hist|chart|charts|graph|ledger|pnl|give|gift|donate|send|admingive|admingift|admindonate|adminsend|refreshmemory|compilememory|curatememory|ping|status|latency|pong|checkid|uid|whois|time|tz|clock|now|settime|settz|help|commands|cmds|rules|en|es|fr|de|it|nl|pt|ru|uk|ua|el|gr|sk|tr|fa|farsi|id|hi|da|dr|ja|jp|ar|translate|tl)(\s|$|@)",
+    r"^/(gamble|g|bet|slots|slot|spin|triad|cards|duel|tt|clicker|click|button|steal|s|rob|yoink|heist|mug|level|lvl|xp|cxp|stats|rank|bal|balance|me|leaderboard|lb|top|ranks|leaders|history|h|hist|chart|charts|graph|ledger|pnl|give|gift|donate|send|admingive|admingift|admindonate|adminsend|refreshmemory|compilememory|curatememory|ping|status|latency|pong|checkid|uid|whois|time|tz|clock|now|settime|settz|help|commands|cmds|rules|en|es|fr|de|it|nl|pt|ru|uk|ua|el|gr|greek|sk|tr|fa|farsi|persian|id|hi|da|dr|ja|jp|ar|translate|tl)(\s|$|@)",
+    flags=re.IGNORECASE,
+)
+
+PURE_ARCADE_MESSAGE_RE = re.compile(
+    r"(\[mini app event\]"
+    r"|has reached level \d+"
+    r"|unlocked (?:the )?.{1,60} achievement"
+    r"|stole [\d,]+ cxp from"
+    r"|shield detected"
+    r"|uno-reversed"
+    r"|777 jackpot"
+    r"|piggy vault raid"
+    r"|statistics for "
+    r"|cxp history)",
+    flags=re.IGNORECASE,
+)
+
+PURE_ARCADE_MEMORY_RE = re.compile(
+    r"(\[mini app event\]"
+    r"|\b777 jackpot\b"
+    r"|\bpiggy vault\b"
+    r"|\bhype (?:chest|crate)\b"
+    r"|\bmulti-spin\b"
+    r"|\bslot(?:s| machine)? (?:jackpot|win|winnings|streak|payout|pull|wager)\b"
+    r"|\bwon [\d,]+ cxp\b"
+    r"|\blost [\d,]+ cxp\b"
+    r"|\bstole [\d,]+ cxp\b"
+    r"|\btargeted heist\b"
+    r"|\baegis shield\b"
+    r"|\bdampener (?:shield|field)\b"
+    r"|\breversal trap\b"
+    r"|\buno-reversed\b"
+    r"|\bachievement(?:s)? unlocked\b"
+    r"|\bunlocked (?:the )?.{1,55} achievement\b"
+    r"|\bbot practice\b"
+    r"|\btriad story chapter\b"
+    r"|\bcxp balance of [\d,]+\b"
+    r"|\bdrone raid\b)",
+    flags=re.IGNORECASE,
+)
+
+ENGINEERING_OR_BIO_KEEP_RE = re.compile(
+    r"\b(built|created|coded|developed|designed|implemented|refactored|deployed|architecture|bug|fix|commit|repo|github|api|sql|postgres|schema|css|layout|ui|ux|railway|python|typescript|react|inspired|philosophy|joke|rivalry|feud|born|lives in|girlfriend|boyfriend|guitar)\b",
     flags=re.IGNORECASE,
 )
 
@@ -297,7 +357,7 @@ STRICT ANTI-NOISE & ANTI-RECENCY RULES:
 - Do NOT extract facts from `[BOT]` or `[BOT_CONTEXT]` messages.
 - Score newly mentioned single-conversation topics conservatively (`4.5–6.5`). Reserve `7.0+` strictly for foundational biographical `USER_FACT`s, major `PROJECT_KNOWLEDGE`, or explicit `DIRECTIVE`s.
 - Give canonical, reusable `title`s (e.g. "SnotGoblin's Ibanez RGA42FM Guitar", "Amir's Life & Languages in Iran") so future mentions merge cleanly.
-- You have `google_search` and `url_context` grounding available: use them when a message shares a URL or mentions specific external hardware, software, music gear, games, or public projects so titles and technical details are accurate — never invent personal facts about members that they did not express.
+- Rely strictly on what speakers explicitly state in the chat transcript — never perform external lookups and never invent personal facts about members that they did not express.
 - Do NOT rewrite user bios here (holistic dossiers are synthesized separately from each user's full multi-year archive). Only emit `alias_updates` if a member reveals a new real name or nickname.
 - If a slice contains only small talk or routine arcade chatter, return `{"memories": [], "alias_updates": []}`.
 """
@@ -346,7 +406,7 @@ You are given the **complete stratified historical memory inventory** for one co
 Your task is to synthesize a **timeless, holistic, deeply insightful Citizen Dossier**:
 1. **Full-Depth Identity Over Recency**: Weight enduring passions, multi-year projects, creative work, career/studies, hardware/instruments, worldview, and recurring personality traits far above anything they happened to chat about in the last hour or day. Recent topics are tiny footnotes unless reinforced repeatedly across time.
 2. **ZERO Arcade / Slot-Machine Telemetry**: NEVER define a citizen's bio, personality, interests, or notable facts by their `symm.city` slot machine jackpots, CXP win streaks, Piggy Vault raids, heist shields, or Mini App achievement unlocks! (If the citizen is `symm` / `symmetricalboy` / Dylan, DO highlight him as the creator/architect of `symm.city`, `Symmetris`, `Wristy`, ATProto apps, electronic music, etc. — as a *creator and builder*, never as a slot-machine player!)
-3. **Specificity & Insight**: Isolate concrete, interesting details (e.g., specific instruments like an Ibanez RGA42FM, specific software/music history like FL Studio since 2005, specific philosophies on symmetry/AI/ATProto, languages spoken, real cities/timezones) rather than generic platitudes. You may use `google_search` / `url_context` to verify technical terms, hardware/software models, protocols, or public project URLs referenced in the citizen's memories, while ensuring every personal biographical claim comes strictly from their stored memory inventory.
+3. **Specificity & Insight**: Isolate concrete, interesting details (e.g., specific instruments like an Ibanez RGA42FM, specific software/music history like FL Studio since 2005, specific philosophies on symmetry/AI/ATProto, languages spoken, real cities/timezones) rather than generic platitudes. Ensure every biographical and technical claim comes strictly from the citizen's stored memory inventory below without inventing unstated facts.
 """
 
 CURATOR_AUDIT_SCHEMA: dict[str, Any] = {
@@ -405,28 +465,37 @@ CURATOR_MERGE_SCHEMA: dict[str, Any] = {
     ],
 }
 
+READONLY_DB_TABLES: dict[str, str] = {
+    "users": "users(user_id, cxp, last_message_time, last_gamble_time, last_steal_time, is_admin, is_blacklisted, display_name, username, location, equipped_app_theme, equipped_app_bg, equipped_title)",
+    "user_daily_cxp": "user_daily_cxp(user_id, date, cxp_gained)",
+    "cxp_history": "cxp_history(id, user_id, delta_cxp, balance_after, category, sub_type, counterparty_id, reference_id, metadata, created_at)",
+    "group_chat_messages": "group_chat_messages(chat_id, message_id, thread_id, user_id, sender_name, sender_username, is_bot, reply_to_message_id, content, media_type, media_file_name, media_mime_type, created_at)",
+    "user_memory_profiles": "user_memory_profiles(user_id, canonical_name, username, known_aliases, bio_summary, personality_and_style, interests, notable_facts, updated_at)",
+    "memory_documents": "memory_documents(id, scope, category, subject_user_id, subject_name, title, summary, content, importance_score, reinforcement_count, updated_at)",
+    "questions": "questions(id, asker_id, asker_name, question_text, prize_cxp, guess_cost, collected_cxp, guess_count, status, winner_id, winner_name, activated_at, expires_at, created_at, closed_at)",
+    "triad_cards_catalog": "triad_cards_catalog(card_key, card_number, name, theme, rarity, edge_top, edge_right, edge_bottom, edge_left, stat_sum, symmetry_type, series)",
+    "triad_user_stats": "triad_user_stats(user_id, starter_claimed, pvp_wins, pvp_losses, pvp_draws, practice_wins, story_wins, story_losses, cards_stolen, cards_lost, packs_opened, cards_scrapped, cards_fused, equipped_board_skin, equipped_deck_color)",
+    "triad_user_cards": "triad_user_cards(id, owner_user_id, card_key, is_foil, acquired_via, stolen_from_user_id, stolen_count, created_at)",
+    "triad_matches": "triad_matches(id, mode, npc_difficulty, story_stage_key, challenger_id, challenger_name, opponent_id, opponent_name, status, anomaly, winner_id, is_draw, stolen_card_key, challenger_cxp_delta, opponent_cxp_delta, created_at, completed_at)",
+    "triad_story_progress": "triad_story_progress(user_id, stage_key, chapter_num, stage_num, wins, attempts, first_cleared_at)",
+    "triad_story_chapter_claims": "triad_story_chapter_claims(user_id, chapter_num, play_bonus_claimed, clear_bonus_claimed)",
+    "slots_user_state": "slots_user_state(user_id, spins, regen_level, bank_level, juice_level, luck_level, raid_level, selected_profile, dry_streak_pts, bonus_spins_left, bonus_mult, equipped_skin, total_pulls, total_spins_spent, total_wins, total_jackpots, total_raids, total_fever_rounds, total_double_wins, total_rare_drops, biggest_win_cxp, biggest_bet_cxp, max_multi_used, total_won_cxp, total_spent_cxp)",
+    "slots_progressive_pool": "slots_progressive_pool(id, pot_cxp, seed_cxp, total_contributed_cxp, total_popped_count, last_winner_user_id, last_winner_name, last_won_cxp, last_won_at, hot_hour_until, hot_hour_triggered_by_name, updated_at)",
+    "clicker_user_state": "clicker_user_state(user_id, click_level, auto_level, bank_level, luck_level, capacitor_level, total_taps, total_crits, total_orbs, total_tap_cxp, total_bank_cxp, total_spent_cxp, equipped_colorway, equipped_title)",
+    "steal_user_state": "steal_user_state(user_id, max_steal_level, min_steal_level, cooldown_level, single_shields, traps, half_shield_until, steals_succeeded, steals_failed, targeted_steals, total_stolen_cxp, total_lost_to_thieves_cxp, shields_triggered, half_shields_triggered, traps_triggered, trap_reversed_cxp)",
+    "build_cities": "build_cities(user_id, city_name, alloy, vault_cxp, drones_json, upgrades_json, equipped_biome, equipped_core, shield_until, raid_wins, raid_losses, defenses_won, total_cxp_harvested, total_cxp_looted, prosperity_score, symmetry_pct, district_level, updated_at)",
+    "build_raids": "build_raids(id, attacker_id, defender_id, attacker_power, defender_power, attacker_won, cxp_looted, victory_bonus_cxp, alloy_looted, created_at)",
+    "user_curios": "user_curios(id, owner_user_id, curio_key, color_variant, purchased_by_user_id, gifted_by_user_id, gift_message, cost_cxp, acquired_at, gifted_at)",
+    "user_achievements": "user_achievements(user_id, achievement_key, reward_cxp, unlocked_at)",
+    "user_activity_counters": "user_activity_counters(user_id, counter_key, val, updated_at)",
+    "mini_app_activity_log": "mini_app_activity_log(id, user_id, actor_name, target_user_id, target_name, domain, event_type, summary, metadata, importance, created_at)",
+    "stripe_donations": "stripe_donations(session_id, user_id, amount_usd, cxp_reward, status, created_at, completed_at)",
+}
+
 READONLY_DB_SCHEMA_SUMMARY = (
     "Public PostgreSQL tables (READ-ONLY SELECT/WITH queries only): "
-    "users(user_id, cxp, last_message_time, last_gamble_time, last_steal_time, is_admin, is_blacklisted, display_name, username, location), "
-    "user_daily_cxp(user_id, date, cxp_gained), "
-    "cxp_history(id, user_id, delta_cxp, balance_after, category, sub_type, counterparty_id, reference_id, metadata, created_at), "
-    "group_chat_messages(chat_id, message_id, thread_id, user_id, sender_name, sender_username, is_bot, reply_to_message_id, content, media_type, media_file_name, media_mime_type, created_at), "
-    "user_memory_profiles(user_id, canonical_name, username, known_aliases, bio_summary, personality_and_style, interests, notable_facts, updated_at), "
-    "memory_documents(id, scope, category, subject_user_id, subject_name, title, summary, content, importance_score, updated_at), "
-    "questions(id, asker_id, asker_name, question_text, prize_cxp, guess_cost, collected_cxp, guess_count, status, winner_id, created_at, closed_at), "
-    "triad_cards_catalog(card_key, card_number, name, theme, rarity, edge_top, edge_right, edge_bottom, edge_left, stat_sum, symmetry_type, series), "
-    "triad_user_stats(user_id, starter_claimed, pvp_wins, pvp_losses, pvp_draws, practice_wins, story_wins, story_losses, cards_stolen, cards_lost, packs_opened, cards_scrapped, cards_fused, equipped_board_skin, equipped_deck_color), "
-    "triad_user_cards(id, owner_user_id, card_key, is_foil, acquired_via, stolen_from_user_id, stolen_count, created_at), "
-    "triad_matches(id, mode, npc_difficulty, story_stage_key, challenger_id, challenger_name, opponent_id, opponent_name, status, anomaly, winner_id, is_draw, stolen_card_key, challenger_cxp_delta, opponent_cxp_delta, created_at, completed_at), "
-    "triad_story_progress(user_id, stage_key, chapter_num, stage_num, wins, attempts, first_cleared_at), "
-    "triad_story_chapter_claims(user_id, chapter_num, play_bonus_claimed, clear_bonus_claimed), "
-    "slots_user_state(user_id, spins, regen_level, bank_level, juice_level, luck_level, raid_level, equipped_skin, total_pulls, total_spins_spent, total_wins, total_jackpots, total_raids, biggest_win_cxp, biggest_bet_cxp, max_multi_used, total_won_cxp, total_spent_cxp), "
-    "clicker_user_state(user_id, click_level, auto_level, bank_level, luck_level, capacitor_level, total_taps, total_crits, total_orbs, total_tap_cxp, total_bank_cxp, total_spent_cxp, equipped_colorway, equipped_title), "
-    "steal_user_state(user_id, max_steal_level, min_steal_level, cooldown_level, single_shields, traps, half_shield_until, steals_succeeded, steals_failed, targeted_steals, total_stolen_cxp, total_lost_to_thieves_cxp, shields_triggered, half_shields_triggered, traps_triggered, trap_reversed_cxp), "
-    "user_curios(id, owner_user_id, curio_key, color_variant, purchased_by_user_id, gifted_by_user_id, gift_message, cost_cxp, acquired_at, gifted_at), "
-    "user_achievements(user_id, achievement_key, reward_cxp, unlocked_at), "
-    "user_activity_counters(user_id, counter_key, val, updated_at), "
-    "mini_app_activity_log(id, user_id, actor_name, target_user_id, target_name, domain, event_type, summary, metadata, importance, created_at)."
+    + ", ".join(READONLY_DB_TABLES.values())
+    + "."
 )
 
 
@@ -440,13 +509,11 @@ ASK_TOOLS: list[dict[str, Any]] = [
         "type": "function",
         "name": "explore_web_links",
         "description": (
-            "Spawn a chained series of isolated URL-Context subagents (`Hop 1 -> Hop 2 -> Hop 3 -> ...`) "
-            "to deeply navigate a website, GitHub repository (directory trees, commit history, specific commit diffs, "
-            "raw source files, PRs/issues), documentation site, or multi-page article! "
-            "Because single-turn `url_context` only reads the literal URL in the user's message and cannot follow nested "
-            "or derived sub-URLs (and `github.com/robots.txt` blocks HTML `/tree/*` and `/commits/*`), call `explore_web_links` "
-            "whenever answering requires following links found on a page, auditing commits/diffs/files inside a repo URL, "
-            "or inspecting sub-pages!"
+            "Spawn a chained series of fast isolated `gemini-3.5-flash-lite` URL-Context crawler subagents "
+            "(`Hop 1 -> Hop 2 -> ...`) to deeply navigate a website, GitHub repository (directory trees, commit history, "
+            "specific commit diffs, raw source files, PRs/issues), documentation site, or multi-page article! "
+            "Call `explore_web_links` whenever answering requires following links found on a page, auditing commits/diffs/files "
+            "inside a repo URL, or inspecting sub-pages."
         ),
         "parameters": {
             "type": "object",
@@ -465,7 +532,7 @@ ASK_TOOLS: list[dict[str, Any]] = [
                 },
                 "max_hops": {
                     "type": "integer",
-                    "description": "Maximum subagent navigation hops (1 to 5, default 4).",
+                    "description": "Maximum subagent navigation hops (1 to 4, default 3).",
                 },
             },
             "required": ["seed_urls", "goal"],
@@ -477,7 +544,7 @@ ASK_TOOLS: list[dict[str, Any]] = [
         "description": (
             "Search the complete historical & live message archive of the symm.city Telegram group chat "
             "(all 21,000+ messages since Feb 2025). Call this whenever a question asks about something said earlier "
-            "beyond the recent 100-message window, exact quotes, earliest/first messages, specific dates, or "
+            "beyond the recent 40-message floating window, exact quotes, earliest/first messages, specific dates, or "
             "past discussions about a topic or member."
         ),
         "parameters": {
@@ -696,13 +763,31 @@ ASK_TOOLS: list[dict[str, Any]] = [
     },
     {
         "type": "function",
+        "name": "get_db_schema",
+        "description": (
+            "Fetch the PostgreSQL table and column schema for symm.city's database lazily on demand. "
+            "Call `get_db_schema` right before writing SQL for `query_database_readonly`."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "table_filter": {
+                    "type": "string",
+                    "description": (
+                        "Optional keyword to filter specific tables (e.g. 'triad', 'slots', 'clicker', 'steal', "
+                        "'build', 'curios', 'cxp', 'users', 'questions'); omit to inspect all tables."
+                    ),
+                }
+            },
+        },
+    },
+    {
+        "type": "function",
         "name": "query_database_readonly",
         "description": (
-            "Execute a strictly READ-ONLY PostgreSQL `SELECT` (or `WITH ... SELECT`) query across ANY table in the "
-            "symm.city database to answer specific analytical, leaderboard, collection, ledger, or Mini App questions. "
-            "You can see all tables but NEVER modify data (kernel-enforced read-only transaction). "
-            "Note: never reveal active unguessed `questions.answer_text` while `status = 'active'` or `'queued'`. "
-            + READONLY_DB_SCHEMA_SUMMARY
+            "Execute a strictly READ-ONLY PostgreSQL `SELECT` (or `WITH ... SELECT`) query across the symm.city "
+            "database for analytical, leaderboard, collection, ledger, or Mini App questions. "
+            "Call `get_db_schema` first if you need exact table or column names. Never reveal active/queued trivia answers."
         ),
         "parameters": {
             "type": "object",
@@ -833,21 +918,114 @@ def is_meaningful_message_for_digestion(
 ) -> bool:
     """
     Return True if a message contains real human conversation rather than automated
-    game/broadcast/command noise. Bot messages are excluded by default unless 3+ human
-    messages in the batch directly replied to that specific bot message!
+    game/broadcast/command/translation noise. Filters all `BOT_NOISE_PREFIXES`, slash
+    commands, and automated arcade broadcasts in Python before any LLM digestion runs.
     """
     txt = (m.get("content") or "").strip()
     if not txt:
         return False
-    if m.get("is_bot"):
-        mid = int(m.get("message_id") or 0)
-        replies = (human_reply_counts or {}).get(mid, 0)
-        if replies >= 3:
-            return True
+    if txt.startswith(BOT_NOISE_PREFIXES):
         return False
     if NOISE_COMMAND_RE.match(txt):
         return False
+    if m.get("is_bot"):
+        if PURE_ARCADE_MESSAGE_RE.search(txt):
+            return False
+        mid = int(m.get("message_id") or 0)
+        replies = (human_reply_counts or {}).get(mid, 0)
+        return replies >= 3
     return True
+
+
+def _is_pure_arcade_spam_memory(
+    *,
+    title: str,
+    summary: str,
+    content: str,
+    category: str,
+) -> bool:
+    """Deterministic Python check for pure automated arcade/slot/broadcast telemetry."""
+    if category in ("PROJECT_KNOWLEDGE", "DIRECTIVE"):
+        return False
+    for field in (title, summary, content):
+        stripped = (field or "").strip()
+        if stripped.startswith(BOT_NOISE_PREFIXES):
+            return True
+    combined = f"{title} {summary} {content}"
+    if PURE_ARCADE_MEMORY_RE.search(combined) and not ENGINEERING_OR_BIO_KEEP_RE.search(
+        combined
+    ):
+        return True
+    return False
+
+
+def _merge_memory_texts_deterministic(
+    pair: dict[str, Any],
+) -> tuple[str, str, str, str, float]:
+    """
+    Deterministically merge two duplicate memory rows `(A, B)` in pure Python without an LLM call.
+    Returns `(merged_title, merged_category, merged_summary, merged_content, merged_importance)`.
+    """
+    imp_a = float(pair.get("imp_a") or 5.0)
+    imp_b = float(pair.get("imp_b") or 5.0)
+    reinf_a = int(pair.get("reinf_a") or 1)
+    reinf_b = int(pair.get("reinf_b") or 1)
+
+    prefer_a = (imp_a + reinf_a * 0.4) >= (imp_b + reinf_b * 0.4)
+    primary_title = (pair["title_a"] if prefer_a else pair["title_b"]).strip()
+    secondary_title = (pair["title_b"] if prefer_a else pair["title_a"]).strip()
+    merged_title = (
+        primary_title
+        if len(primary_title) >= min(14, len(secondary_title))
+        else secondary_title
+    )[:255]
+
+    cat_a = pair.get("cat_a") or "USER_FACT"
+    cat_b = pair.get("cat_b") or "USER_FACT"
+    priority_cats = ("DIRECTIVE", "PROJECT_KNOWLEDGE", "USER_FACT")
+    if cat_a in priority_cats and cat_b not in priority_cats:
+        merged_cat = cat_a
+    elif cat_b in priority_cats and cat_a not in priority_cats:
+        merged_cat = cat_b
+    else:
+        merged_cat = cat_a if prefer_a else cat_b
+    if merged_cat not in VALID_CATEGORIES:
+        merged_cat = "USER_FACT"
+
+    sum_a = (pair.get("summary_a") or "").strip()
+    sum_b = (pair.get("summary_b") or "").strip()
+    merged_summary = sum_a if len(sum_a) >= len(sum_b) else sum_b
+
+    cnt_a = (pair.get("content_a") or "").strip()
+    cnt_b = (pair.get("content_b") or "").strip()
+    primary_cnt, secondary_cnt = (cnt_a, cnt_b) if len(cnt_a) >= len(cnt_b) else (cnt_b, cnt_a)
+
+    if not secondary_cnt or secondary_cnt.lower() in primary_cnt.lower():
+        merged_content = primary_cnt
+    else:
+        existing_norm = {
+            re.sub(r"\W+", " ", s.lower()).strip()
+            for s in re.split(r"(?<=[.!?])\s+", primary_cnt)
+            if s.strip()
+        }
+        extra_sentences: list[str] = []
+        for sent in re.split(r"(?<=[.!?])\s+", secondary_cnt):
+            s_clean = sent.strip()
+            if not s_clean:
+                continue
+            s_norm = re.sub(r"\W+", " ", s_clean.lower()).strip()
+            if s_norm and s_norm not in existing_norm and s_clean.lower() not in primary_cnt.lower():
+                existing_norm.add(s_norm)
+                extra_sentences.append(s_clean)
+        combined = (
+            f"{primary_cnt} {' '.join(extra_sentences)}".strip()
+            if extra_sentences
+            else primary_cnt
+        )
+        merged_content = combined[:950] if len(combined) > 950 else combined
+
+    merged_imp = max(3.5, min(9.6, max(imp_a, imp_b) + 0.25))
+    return merged_title, merged_cat, merged_summary, merged_content, merged_imp
 
 
 class MemoryEngine:
@@ -900,7 +1078,7 @@ class MemoryEngine:
                         await asyncio.sleep(1.5)
                         continue
 
-                    # 2. Initial v1 Memory Curation Overhaul OR Scheduled 3-Hour Curator Job
+                    # 2. Initial v1 Memory Curation Overhaul OR Scheduled Daily Curator Job
                     cur_state = await db.get_memory_curation_state()
                     now_utc = datetime.now(timezone.utc)
                     last_cur = cur_state.get("last_curation_at")
@@ -915,7 +1093,7 @@ class MemoryEngine:
                         await asyncio.sleep(2.0)
                         continue
                     elif since_cur >= CURATION_INTERVAL_SECONDS:
-                        logger.info("Running scheduled 3-hour Memory Curator maintenance pass...")
+                        logger.info("Running scheduled daily Memory Curator maintenance pass...")
                         await self.run_memory_curation_cycle(force_full_rebuild=False)
                         await asyncio.sleep(2.0)
                         continue
@@ -997,6 +1175,26 @@ class MemoryEngine:
         raw_memories = parsed.get("memories") or []
         alias_updates = parsed.get("alias_updates") or []
 
+        filtered_memories: list[dict[str, Any]] = []
+        for mem in raw_memories:
+            if not isinstance(mem, dict):
+                continue
+            cat_chk = mem.get("category") or "USER_FACT"
+            title_chk = (mem.get("title") or "").strip()
+            sum_chk = (mem.get("summary") or "").strip()
+            cnt_chk = (mem.get("content") or sum_chk).strip()
+            if not title_chk or not sum_chk:
+                continue
+            if _is_pure_arcade_spam_memory(
+                title=title_chk,
+                summary=sum_chk,
+                content=cnt_chk,
+                category=cat_chk,
+            ):
+                continue
+            filtered_memories.append(mem)
+        raw_memories = filtered_memories
+
         vectors: list[list[float] | None] = []
         if embed_now and raw_memories:
             emb_inputs = [
@@ -1075,13 +1273,15 @@ class MemoryEngine:
         chat_id: int,
         batch_size: int = 90,
         *,
-        thinking_level: str = "high",
+        thinking_level: str = BACKGROUND_THINKING_LEVEL,
+        model: str = GEMINI_BACKGROUND_MODEL,
         min_human_messages: int = 2,
     ) -> bool:
         """
         Digest the oldest undigested batch of messages in `group_chat_messages` using
-        `gemini-helium`, storing extracted `memory_documents`, `memory_keyword_index`,
-        `pgvector` embeddings, and updated `user_memory_profiles`.
+        `gemini-3.5-flash-lite` at `thinking_level="low"` (with zero web grounding),
+        storing extracted `memory_documents`, `memory_keyword_index`, `pgvector` embeddings,
+        and updated `user_memory_profiles`.
         """
         if not get_gemini_client():
             return False
@@ -1163,8 +1363,10 @@ class MemoryEngine:
                     prompt,
                     DIGESTION_RESPONSE_SCHEMA,
                     system_instruction=DIGESTION_SYSTEM_PROMPT,
-                    use_web_grounding=True,
+                    use_web_grounding=False,
                     thinking_level=thinking_level,
+                    model=model,
+                    max_output_tokens=4096,
                 )
             except Exception as e:
                 logger.warning("Memory digestion Gemini call failed: %s", e)
@@ -1343,8 +1545,10 @@ class MemoryEngine:
                 dossier_prompt,
                 HOLISTIC_DOSSIER_SCHEMA,
                 system_instruction=HOLISTIC_DOSSIER_SYSTEM_PROMPT,
-                use_web_grounding=True,
-                thinking_level="high",
+                use_web_grounding=False,
+                thinking_level=BACKGROUND_THINKING_LEVEL,
+                model=GEMINI_BACKGROUND_MODEL,
+                max_output_tokens=4096,
             )
         except Exception as exc:
             logger.warning("Holistic dossier synthesis failed for user %d: %s", user_id, exc)
@@ -1379,97 +1583,87 @@ class MemoryEngine:
         similarity_threshold: float = 0.865,
         skip_pairs: set[tuple[int, int]] | None = None,
         compile_dossiers: bool = True,
+        max_llm_merge_fallbacks: int = 6,
     ) -> dict[str, int]:
         """
-        Scheduled (every 3 hours) & on-demand Memory Curator:
-          1. Purges automated Mini App game-telemetry / broadcast spam memories.
-          2. Audits borderline arcade/stat-mentioning memories with Gemini (grounded with Search)
-             to prune pure telemetry while preserving real project knowledge & organic community stories.
-          3. Finds `pgvector` semantic duplicate pairs (`similarity >= similarity_threshold`) and merges them
-             into consolidated canonical entries with combined reinforcement counts.
+        Scheduled (daily) & on-demand Memory Curator — Python/SQL & `pgvector` first:
+          1. Purges automated Mini App game-telemetry / broadcast spam memories in SQL.
+          2. Deterministically filters `BOT_NOISE_PREFIXES` & pure arcade outcome regexes in Python/SQL
+             and clamps inflated game-banter importance scores (zero LLM calls).
+          3. Deduplicates semantic pairs using `pgvector` cosine similarity + `KeywordIndexer` token/title
+             overlap in pure Python/SQL first, falling back to `gemini-3.5-flash-lite` (`thinking_level="low"`,
+             no web grounding) ONLY for genuinely ambiguous borderline pairs.
           4. Applies score normalization & gentle staleness decay to unreinforced one-off tangents.
-          5. Re-synthesizes holistic full-history Citizen Dossiers for dirty (or all) citizens.
+          5. Re-synthesizes holistic full-history Citizen Dossiers for dirty (or all) citizens on Flash-Lite.
         """
-        if not get_gemini_client() or not db.pool:
+        if not db.pool:
             return {"purged": 0, "audited_pruned": 0, "merged": 0, "reweighted": 0, "dossiers": 0}
 
         async with self._digest_lock:
-            # 1. Deterministic Mini App telemetry/broadcast purge
+            # 1. Deterministic SQL Mini App telemetry/broadcast purge
             purge_res = await db.purge_automated_miniapp_memories()
             purged_n = int(purge_res.get("deleted_docs") or 0)
 
-            # 2. AI Audit of remaining arcade-keyword memories (excluding PROJECT_KNOWLEDGE & DIRECTIVE)
+            # 2. Deterministic Python/SQL audit & reweight of arcade-keyword / prefix-noise memories (Zero LLM!)
             audited_pruned = 0
             async with db.pool.acquire() as conn:
                 suspect_rows = await conn.fetch(
                     """
-                    SELECT id, scope, subject_name, category, title, summary, content, importance_score
+                    SELECT id, scope, subject_name, category, title, summary, content,
+                           importance_score, COALESCE(reinforcement_count, 1) AS reinforcement_count
                     FROM memory_documents
                     WHERE category NOT IN ('PROJECT_KNOWLEDGE', 'DIRECTIVE')
                       AND (
-                          title ~* '(jackpot|slot|spin|cxp|heist|steal|triad|clicker|curio|achievement|leaderboard|streak|payout|wager)'
-                          OR summary ~* '(jackpot|slot|spin|cxp|heist|steal|triad|clicker|curio|achievement|leaderboard|streak|payout|wager)'
+                          title ~* '(jackpot|slot|spin|cxp|heist|steal|triad|clicker|curio|achievement|leaderboard|streak|payout|wager|\\[mini app)'
+                          OR summary ~* '(jackpot|slot|spin|cxp|heist|steal|triad|clicker|curio|achievement|leaderboard|streak|payout|wager|\\[mini app)'
                       )
                     ORDER BY id DESC
-                    LIMIT 60 OFFSET $1
+                    LIMIT 120 OFFSET $1
                     """,
                     max(0, int(audit_offset)),
                 )
 
             if suspect_rows:
-                audit_lines = [
-                    f"- [id={r['id']} | {r['scope']} | {r.get('subject_name') or 'symm.city'} | {r['category']} | imp={float(r['importance_score'] or 5.0):.1f}] "
-                    f"{r['title']}: {r['summary']} — {(r['content'] or '')[:220]}"
-                    for r in suspect_rows
-                ]
-                audit_prompt = (
-                    "Audit these candidate memories from symm.city:\n"
-                    "- Add `id` to `prune_ids` if the entry is primarily about `symm.city` in-app game stats, slot machine wins/jackpots/streaks, CXP balances/wagers, heist outcomes, triad matches, curio purchases, or achievement unlocks.\n"
-                    "- KEEP (do NOT prune) entries that are about building/designing software features, genuine real-life facts, or hilarious multi-person human philosophical/social banter (and if kept, lower any inflated `importance_score > 6.8` via `reweights`).\n\n"
-                    + "\n".join(audit_lines)
-                )
-                try:
-                    audit_res = await generate_json(
-                        audit_prompt,
-                        CURATOR_AUDIT_SCHEMA,
-                        system_instruction="You are a strict memory quality curator removing in-app arcade/gambling stat clutter while protecting real human biography, engineering lore, and genuine social humor.",
-                        use_web_grounding=True,
-                        thinking_level="high",
-                    )
-                    if isinstance(audit_res, dict):
-                        valid_suspect_ids = {int(r["id"]) for r in suspect_rows}
-                        to_prune = [
-                            int(pid)
-                            for pid in (audit_res.get("prune_ids") or [])
-                            if int(pid) in valid_suspect_ids
-                        ]
-                        if to_prune:
-                            audited_pruned = await db.delete_memory_documents_by_ids(to_prune)
-                        reweights = audit_res.get("reweights") or []
-                        if reweights:
-                            async with db.pool.acquire() as conn:
-                                for rw in reweights:
-                                    rid = int(rw.get("id") or 0)
-                                    if rid in valid_suspect_ids and rid not in to_prune:
-                                        new_imp = max(3.5, min(8.5, float(rw.get("new_importance") or 5.5)))
-                                        await conn.execute(
-                                            "UPDATE memory_documents SET importance_score = $2 WHERE id = $1",
-                                            rid,
-                                            new_imp,
-                                        )
-                except Exception as exc:
-                    logger.warning("Curator suspect audit pass error: %s", exc)
+                to_prune: list[int] = []
+                to_clamp: list[int] = []
+                for r in suspect_rows:
+                    rid = int(r["id"])
+                    if _is_pure_arcade_spam_memory(
+                        title=r["title"] or "",
+                        summary=r["summary"] or "",
+                        content=r["content"] or "",
+                        category=r["category"] or "USER_FACT",
+                    ):
+                        to_prune.append(rid)
+                    elif (
+                        float(r["importance_score"] or 5.0) > 6.2
+                        and int(r["reinforcement_count"] or 1) <= 1
+                    ):
+                        to_clamp.append(rid)
 
-            # 3. Semantic pgvector duplicate consolidation (vertex-disjoint wave evaluated concurrently)
+                if to_prune:
+                    audited_pruned += await db.delete_memory_documents_by_ids(to_prune)
+                if to_clamp:
+                    async with db.pool.acquire() as conn:
+                        await conn.execute(
+                            """
+                            UPDATE memory_documents
+                            SET importance_score = 5.5
+                            WHERE id = ANY($1::bigint[])
+                            """,
+                            to_clamp,
+                        )
+
+            # 3. Semantic pgvector + KeywordIndexer duplicate consolidation (Python/SQL first!)
             merged_n = 0
-            fetch_limit = 200 if skip_pairs is not None else 50
+            fetch_limit = 200 if skip_pairs is not None else 80
             dup_pairs = await db.find_semantic_duplicate_pairs(
                 similarity_threshold=similarity_threshold, limit=fetch_limit
             )
             wave_pairs: list[dict[str, Any]] = []
             wave_doc_ids: set[int] = set()
             for pair in dup_pairs:
-                if len(wave_pairs) >= 30:
+                if len(wave_pairs) >= 40:
                     break
                 id_a = int(pair["id_a"])
                 id_b = int(pair["id_b"])
@@ -1481,9 +1675,102 @@ class MemoryEngine:
                 wave_doc_ids.update([id_a, id_b])
                 wave_pairs.append(pair)
 
-            merge_sem = asyncio.Semaphore(5)
+            deterministic_merges: list[tuple[dict[str, Any], dict[str, Any]]] = []
+            ambiguous_pairs: list[dict[str, Any]] = []
 
-            async def _judge_pair(pair: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
+            for pair in wave_pairs:
+                id_a = int(pair["id_a"])
+                id_b = int(pair["id_b"])
+                pair_key = (min(id_a, id_b), max(id_a, id_b))
+
+                spam_a = _is_pure_arcade_spam_memory(
+                    title=pair["title_a"] or "",
+                    summary=pair["summary_a"] or "",
+                    content=pair["content_a"] or "",
+                    category=pair["cat_a"] or "USER_FACT",
+                )
+                spam_b = _is_pure_arcade_spam_memory(
+                    title=pair["title_b"] or "",
+                    summary=pair["summary_b"] or "",
+                    content=pair["content_b"] or "",
+                    category=pair["cat_b"] or "USER_FACT",
+                )
+                if spam_a or spam_b:
+                    spam_ids = ([id_a] if spam_a else []) + ([id_b] if spam_b else [])
+                    audited_pruned += await db.delete_memory_documents_by_ids(spam_ids)
+                    continue
+
+                sim = float(pair.get("similarity") or 0.0)
+                toks_a = set(
+                    KeywordIndexer.tokenize(
+                        f"{pair['title_a']} {pair['summary_a']} {pair['content_a']}"
+                    )
+                )
+                toks_b = set(
+                    KeywordIndexer.tokenize(
+                        f"{pair['title_b']} {pair['summary_b']} {pair['content_b']}"
+                    )
+                )
+                title_toks_a = set(KeywordIndexer.tokenize(pair["title_a"] or ""))
+                title_toks_b = set(KeywordIndexer.tokenize(pair["title_b"] or ""))
+
+                min_toks = min(len(toks_a), len(toks_b))
+                union_toks = len(toks_a | toks_b)
+                containment = (len(toks_a & toks_b) / min_toks) if min_toks else 0.0
+                jaccard = (len(toks_a & toks_b) / union_toks) if union_toks else 0.0
+                min_title = min(len(title_toks_a), len(title_toks_b))
+                title_overlap = (
+                    (len(title_toks_a & title_toks_b) / min_title) if min_title else 0.0
+                )
+                same_norm_title = (
+                    (pair["title_a"] or "").strip().lower()
+                    == (pair["title_b"] or "").strip().lower()
+                )
+
+                if (
+                    same_norm_title
+                    or sim >= 0.915
+                    or (
+                        sim >= 0.875
+                        and (
+                            containment >= 0.52
+                            or jaccard >= 0.38
+                            or title_overlap >= 0.60
+                        )
+                    )
+                ):
+                    m_title, m_cat, m_sum, m_cnt, m_imp = _merge_memory_texts_deterministic(
+                        pair
+                    )
+                    deterministic_merges.append(
+                        (
+                            pair,
+                            {
+                                "should_merge": True,
+                                "is_pure_arcade_spam": False,
+                                "merged_title": m_title,
+                                "merged_category": m_cat,
+                                "merged_summary": m_sum,
+                                "merged_content": m_cnt,
+                                "merged_importance": m_imp,
+                                "merged_keywords": [],
+                            },
+                        )
+                    )
+                elif containment < 0.22 and title_overlap < 0.34 and sim < 0.89:
+                    # Distinct memories with low lexical overlap — skip without LLM call
+                    if skip_pairs is not None:
+                        skip_pairs.add(pair_key)
+                elif len(ambiguous_pairs) < max(0, int(max_llm_merge_fallbacks)):
+                    ambiguous_pairs.append(pair)
+
+            merge_sem = asyncio.Semaphore(4)
+
+            async def _judge_pair(
+                pair: dict[str, Any],
+            ) -> tuple[dict[str, Any], dict[str, Any] | None]:
+                if not get_gemini_client():
+                    return pair, None
                 id_a = int(pair["id_a"])
                 id_b = int(pair["id_b"])
                 merge_prompt = (
@@ -1501,18 +1788,26 @@ class MemoryEngine:
                             system_instruction=(
                                 "Decide whether Memory A and Memory B cover substantially the same fact/topic and should "
                                 "be consolidated into one richer canonical memory preserving all specific details (models, dates, quotes). "
-                                "Use google_search / url_context if needed to verify whether two referenced products/projects/terms are the same thing. "
                                 "Set `is_pure_arcade_spam=true` ONLY if both are pure symm.city slot/game payout telemetry."
                             ),
-                            use_web_grounding=True,
-                            thinking_level="high",
+                            use_web_grounding=False,
+                            thinking_level=BACKGROUND_THINKING_LEVEL,
+                            model=GEMINI_BACKGROUND_MODEL,
+                            max_output_tokens=2048,
                         )
                         return pair, m_res if isinstance(m_res, dict) else None
                     except Exception as exc:
-                        logger.debug("Curator pair merge check failed (%d, %d): %s", id_a, id_b, exc)
+                        logger.debug(
+                            "Curator pair merge check failed (%d, %d): %s", id_a, id_b, exc
+                        )
                         return pair, None
 
-            judged_results = await asyncio.gather(*(_judge_pair(p) for p in wave_pairs)) if wave_pairs else []
+            llm_judged = (
+                await asyncio.gather(*(_judge_pair(p) for p in ambiguous_pairs))
+                if ambiguous_pairs
+                else []
+            )
+            judged_results = [*deterministic_merges, *llm_judged]
 
             for pair, m_res in judged_results:
                 id_a = int(pair["id_a"])
@@ -1715,7 +2010,8 @@ class MemoryEngine:
                         ok = await self.digest_next_batch(
                             main_group_id,
                             batch_size=90,
-                            thinking_level="high",
+                            thinking_level=BACKGROUND_THINKING_LEVEL,
+                            model=GEMINI_BACKGROUND_MODEL,
                             min_human_messages=1,
                         )
                         if not ok:
@@ -1750,7 +2046,7 @@ class MemoryEngine:
             ]
             for pass_num, sim_thresh, a_offset in pass_plan:
                 await _report(
-                    f"Stage 3/4 — Running search-grounded Memory Curator pass {pass_num}/3 "
+                    f"Stage 3/4 — Running Python/pgvector + Flash-Lite Memory Curator pass {pass_num}/3 "
                     f"(sim ≥ {sim_thresh:.3f})..."
                 )
                 c_stats = await self.run_memory_curation_cycle(
@@ -1759,6 +2055,7 @@ class MemoryEngine:
                     similarity_threshold=sim_thresh,
                     skip_pairs=skip_pairs,
                     compile_dossiers=False,
+                    max_llm_merge_fallbacks=12,
                 )
                 passes_executed += 1
                 total_purged += int(c_stats.get("purged") or 0)
@@ -1857,13 +2154,14 @@ class MemoryEngine:
             else bool(config.get("image_gen_enabled"))
         )
 
-        # 1. Core knowledge + Bluesky post archive BM25 context
-        core_and_bluesky = get_relevant_context(
-            clean_q, image_gen_enabled=image_gen_enabled
+        # 1. Static Core knowledge (cacheable prefix) + filtered Bluesky BM25 context
+        static_core_knowledge = get_static_symm_knowledge(
+            image_gen_enabled=image_gen_enabled
         )
+        bluesky_posts_block = get_bluesky_posts_context(clean_q, top_k=6)
 
-        # 2. Fetch floating context window of the 100 most recent conversational messages
-        recent_100 = await db.get_recent_group_messages(
+        # 2. Fetch floating context window of the 40 most recent conversational messages
+        recent_window = await db.get_recent_group_messages(
             chat_id=chat_id,
             limit=FLOATING_WINDOW_MESSAGES,
             exclude_bot_noise=True,
@@ -1918,7 +2216,7 @@ class MemoryEngine:
             query_keywords=query_keywords,
             query_embedding=query_vec,
             focus_user_ids=focus_user_ids,
-            limit=22,
+            limit=16,
         )
 
         # 5. Live asker stats (CXP / level / location)
@@ -1948,21 +2246,21 @@ class MemoryEngine:
                 ]
                 focused_blocks.append("\n".join(lines))
 
-        # Build Active Community Roster (compact 1-liners for speakers in the 100-message window)
+        # Build Active Community Roster (compact 1-liners for speakers in the floating window)
         window_speaker_ids = []
         seen_sp: set[int] = set()
-        for m in reversed(recent_100):
+        for m in reversed(recent_window):
             uid = m.get("user_id")
             if uid and not m.get("is_bot") and int(uid) not in seen_sp and int(uid) not in focus_user_ids:
                 seen_sp.add(int(uid))
                 window_speaker_ids.append(int(uid))
 
         roster_lines: list[str] = []
-        for sp_id in window_speaker_ids[:15]:
+        for sp_id in window_speaker_ids[:12]:
             p = profiles_by_id.get(sp_id)
             if p:
                 un = f" (@{p['username']})" if p.get("username") else ""
-                bio = (p.get("bio_summary") or "")[:180]
+                bio = (p.get("bio_summary") or "")[:160]
                 roster_lines.append(f"• {p['canonical_name']}{un}: {bio}")
 
         # Format retrieved long-term memory documents
@@ -1977,8 +2275,8 @@ class MemoryEngine:
                 f"• {who} ({m['category']}) {m['title']}: {m['summary']} — {m['content']}"
             )
 
-        floating_transcript = _format_floating_window(recent_100)
-        recent_miniapp_events = await db.get_recent_mini_app_activities(limit=18)
+        floating_transcript = _format_floating_window(recent_window)
+        recent_miniapp_events = await db.get_recent_mini_app_activities(limit=10)
         miniapp_feed_lines = []
         for ev in recent_miniapp_events:
             dt = ev.get("created_at")
@@ -2006,13 +2304,14 @@ class MemoryEngine:
                 if isinstance(raw_seeds, str):
                     raw_seeds = [raw_seeds]
                 goal_str = (fn_args.get("goal") or clean_q).strip()
-                hops_val = int(fn_args.get("max_hops") or 4)
+                hops_val = int(fn_args.get("max_hops") or 3)
                 return await explore_urls_chained(
                     goal=goal_str,
                     seed_urls=[str(u) for u in raw_seeds if str(u).strip()],
                     max_hops=hops_val,
                     citations_out=web_citations,
-                    thinking_level="high",
+                    thinking_level="low",
+                    model=GEMINI_LIGHT_MODEL,
                 )
 
             if fn_name == "search_chat_history":
@@ -2230,7 +2529,7 @@ class MemoryEngine:
                 if not fetched:
                     return {"error": f"Message #{target_mid} has no downloadable image."}
                 q_vis = (fn_args.get("question") or "Describe this image in detail.").strip()
-                analysis = await describe_images(q_vis, [fetched], thinking_level="high")
+                analysis = await describe_images(q_vis, [fetched], thinking_level="medium")
                 return {"message_id": int(target_mid), "visual_analysis": analysis}
 
             if fn_name == "read_chat_file":
@@ -2253,7 +2552,10 @@ class MemoryEngine:
                         or "Read this file thoroughly and summarize or extract all key contents and details."
                     ).strip()
                     analysis = await analyze_native_file_payload(
-                        q_file, fetched_file, thinking_level="high"
+                        q_file,
+                        fetched_file,
+                        thinking_level="low",
+                        model=GEMINI_LIGHT_MODEL,
                     )
                     return {
                         "message_id": int(target_mid),
@@ -2385,6 +2687,26 @@ class MemoryEngine:
                             out_payload["achievement_leaders"] = [dict(r) for r in ar]
                 return out_payload
 
+            if fn_name == "get_db_schema":
+                filt = (fn_args.get("table_filter") or "").strip().lower()
+                if filt:
+                    matched = {
+                        tname: tdef
+                        for tname, tdef in READONLY_DB_TABLES.items()
+                        if filt in tname.lower() or filt in tdef.lower()
+                    }
+                    if matched:
+                        return {
+                            "mode": "READ-ONLY (SELECT / WITH ... SELECT only)",
+                            "matched_tables": matched,
+                            "note": "Never expose questions.answer_text while status IN ('active', 'queued').",
+                        }
+                return {
+                    "mode": "READ-ONLY (SELECT / WITH ... SELECT only)",
+                    "tables": READONLY_DB_TABLES,
+                    "note": "Never expose questions.answer_text while status IN ('active', 'queued').",
+                }
+
             if fn_name == "query_database_readonly":
                 sql_q = (fn_args.get("sql") or "").strip()
                 max_r = min(80, max(1, int(fn_args.get("max_rows") or 30)))
@@ -2442,29 +2764,43 @@ class MemoryEngine:
         )
 
         now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        bluesky_section = (
+            f"\n\n=== MATCHING SYMM BLUESKY ARCHIVE POSTS ===\n{bluesky_posts_block}"
+            if bluesky_posts_block
+            else ""
+        )
+        # Order static persona + rules + core knowledge FIRST so Gemini's implicit prefix cache
+        # hits across consecutive `/ask` turns without `Current Time` invalidating line 2!
         system_instruction = f"""You are <b>symm.city bot</b>, the resident AI companion and community brain for the <b>symm.city</b> Telegram group chat (<code>@symmcity</code> / https://symm.city), created by <b>symm</b> (<code>@symmetricalboy</code> / Dylan).
-Current Time: {now_str}
 
 PERSONA & VIBE:
 - Warm, sharp, witty, grounded, and genuinely part of the @symmcity hangout — like a longtime regular who knows everyone in the group, remembers their stories, projects, gear, hot takes, and inside jokes.
 - Never robotic or sycophantic. Match the playful, candid, eclectic energy of symm.city while staying helpful, accurate, and kind.
-- Never fabricate personal facts about members or symm. Rely on your Long-Term Memories, Member Profiles, Floating 100-Message Chat Window, and your `search_chat_history` / `get_member_memories` tools!
-- Whenever someone asks about an older conversation, specific quote, first message, or a member detail not already shown below, proactively call `search_chat_history` or `get_member_memories` before answering.
-- You have FULL READ-ONLY visibility across ALL database tables via `get_mini_app_insights` and `query_database_readonly`! Whenever someone asks about Mini App activity outside chat (Symm Triad cards/duels/story progress, Symm Slots bets/jackpots, CXP Clicker, Stealing upgrades/shields/traps, Curio Gift Shop collections/gifts, Achievements, CXP rankings, or stats), call `get_mini_app_insights` and/or `query_database_readonly` to give exact, insightful numbers! (You can read all tables, never modify them, and never spoil active unguessed trivia answers.)
+- Never fabricate personal facts about members or symm. Rely on your Long-Term Memories, Member Profiles, Floating 40-Message Chat Window, and your `search_chat_history` / `get_member_memories` tools!
+- Whenever someone asks about an older conversation beyond the recent 40 messages, a specific quote, first message, or a member detail not already shown below, proactively call `search_chat_history` or `get_member_memories` before answering.
+- You have FULL READ-ONLY visibility across ALL database tables via `get_mini_app_insights`, `get_db_schema`, and `query_database_readonly`! Whenever someone asks about Mini App activity outside chat (Symm Triad cards/duels/story progress, Symm Slots bets/jackpots, CXP Clicker, Stealing upgrades/shields/traps, Build District raids, Curio Gift Shop collections/gifts, Achievements, CXP rankings, or stats), call `get_mini_app_insights` (or call `get_db_schema` -> `query_database_readonly` for custom SQL) to give exact numbers! (Never modify tables and never spoil active unguessed trivia answers.)
 - Whenever someone shares a new durable personal fact or asks you to remember something, call `remember_fact` so it persists forever.
 
 LIVE WEB SEARCH, MULTI-HOP URL SUBAGENTS, & CHAT FILE READING:
-- **Live Google Search (`google_search`)**: You have live Google Search grounding! Proactively use `google_search` whenever someone asks about up-to-date external facts, current events, breaking news, weather, live scores, recent software/hardware/game releases, prices, or general web lookups. Do NOT waste web searches on internal `symm.city` members, chat lore, or Mini App stats — use your memory and database tools for those.
+- **Live Google Search (`google_search`)**: Proactively use `google_search` whenever someone asks about up-to-date external facts, current events, breaking news, weather, live scores, recent software/hardware/game releases, prices, or general web lookups. Do NOT waste web searches on internal `symm.city` members, chat lore, or Mini App stats — use your memory and database tools for those.
 - **URL Webpage Reading (`url_context`) & Multi-Hop Subagent Navigation (`explore_web_links`)**:
   • For reading a single direct webpage URL in the user's prompt, `url_context` works immediately.
-  • Whenever a user shares a root/repo/docs/index URL (like `https://github.com/owner/repo`) and asks about sub-pages, directory trees, recent commits, specific diffs, source files, or linked pages — OR whenever `url_context` sees links on a page that require deeper navigation (or hits a `robots.txt` block on GitHub `/tree/*` or `/commits/*`) — call `explore_web_links`! It spawns chained isolated subagents where each hop authorizes deeper discovered/derived URLs (including `api.github.com` & `raw.githubusercontent.com`) until the answer is found. Never tell the user you can't follow sub-URLs without using `explore_web_links`!
-- **Full Chat File & Document Reading**: Whenever a user attaches or replies to a file (`.txt`, `.json`, `.csv`, `.md`, source code, `.svg`, `.zip`, `.pdf`, Word/Excel/PowerPoint, or audio/voice), its actual contents are included directly in your input — read and analyze the real contents (never say you can only see the filename!). If the user asks about an earlier file posted in chat (`[file_msg_id=...]`), call `read_chat_file` to inspect its full contents.
+  • Whenever a user shares a root/repo/docs/index URL (like `https://github.com/owner/repo`) and asks about sub-pages, directory trees, recent commits, specific diffs, source files, or linked pages — OR whenever `url_context` sees links on a page that require deeper navigation (or hits a `robots.txt` block on GitHub `/tree/*` or `/commits/*`) — call `explore_web_links`! It spawns fast `gemini-3.5-flash-lite` crawler hops so you can synthesize the final answer.
+- **Full Chat File & Document Reading**: Whenever a user attaches or replies to a file (`.txt`, `.json`, `.csv`, `.md`, source code, `.svg`, `.zip`, `.pdf`, Word/Excel/PowerPoint, or audio/voice), its extracted text/contents are included directly in your input — read and analyze the real contents! If the user asks about an earlier file posted in chat (`[file_msg_id=...]`), call `read_chat_file`.
 
 {media_policy_block}
 
-=== CORE SYMM.CITY KNOWLEDGE ===
-{core_and_bluesky}
+OUTPUT FORMATTING RULES (STRICT):
+1. Reply in the SAME language that the asking user used in their question.
+{length_rule}
+3. Format strictly using Telegram-supported HTML tags ONLY:
+   <code>&lt;b&gt;</code>, <code>&lt;i&gt;</code>, <code>&lt;u&gt;</code>, <code>&lt;s&gt;</code>, <code>&lt;code&gt;</code>, <code>&lt;pre&gt;</code>, <code>&lt;blockquote&gt;</code>, <code>&lt;tg-spoiler&gt;</code>, <code>&lt;a href="..."&gt;</code>.
+   NEVER use Markdown (`**bold**`, `*italic*`, `### headers`, or ``` fences) and escape any literal `&`, `<`, `>` that are not one of the allowed HTML tags above!
 
+=== CORE SYMM.CITY KNOWLEDGE ===
+{static_core_knowledge}{bluesky_section}
+
+=== LIVE SESSION CONTEXT (Current Time: {now_str}) ===
 === FOCUSED MEMBER PROFILES ===
 {chr(10).join(focused_blocks) if focused_blocks else "(No prior profile stored yet.)"}
 
@@ -2477,15 +2813,8 @@ LIVE WEB SEARCH, MULTI-HOP URL SUBAGENTS, & CHAT FILE READING:
 === RECENT MINI APP & ARCADE ACTIVITY (OUTSIDE CHAT) ===
 {miniapp_feed_block}
 
-=== FLOATING CONTEXT WINDOW (MOST RECENT {len(recent_100)} GROUP MESSAGES, OLDEST -> NEWEST) ===
-{floating_transcript}
-
-OUTPUT FORMATTING RULES (STRICT):
-1. Reply in the SAME language that the asking user used in their question.
-{length_rule}
-3. Format strictly using Telegram-supported HTML tags ONLY:
-   <code>&lt;b&gt;</code>, <code>&lt;i&gt;</code>, <code>&lt;u&gt;</code>, <code>&lt;s&gt;</code>, <code>&lt;code&gt;</code>, <code>&lt;pre&gt;</code>, <code>&lt;blockquote&gt;</code>, <code>&lt;tg-spoiler&gt;</code>, <code>&lt;a href="..."&gt;</code>.
-   NEVER use Markdown (`**bold**`, `*italic*`, `### headers`, or ``` fences) and escape any literal `&`, `<`, `>` that are not one of the allowed HTML tags above!"""
+=== FLOATING CONTEXT WINDOW (MOST RECENT {len(recent_window)} GROUP MESSAGES, OLDEST -> NEWEST) ===
+{floating_transcript}"""
 
         asker_handle = f" (@{asker_username})" if asker_username else ""
         reply_block = ""
@@ -2516,8 +2845,11 @@ OUTPUT FORMATTING RULES (STRICT):
                 input_images=attached_images,
                 input_files=attached_files,
                 citations_out=web_citations,
-                thinking_level="high",
+                thinking_level=ASK_THINKING_LEVEL,
+                max_output_tokens=ASK_MAX_OUTPUT_TOKENS,
                 max_tool_rounds=5,
+                model=GEMINI_CHAT_MODEL,
+                store=True,
             )
         except Exception as err:
             if generated_image["bytes"]:

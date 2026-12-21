@@ -2,8 +2,12 @@ import asyncio
 import html
 import io
 import logging
+import math
+import os
+import random
 import re
-from datetime import datetime
+import time
+from datetime import datetime, timezone
 from PIL import Image
 from telegram import LinkPreviewOptions, Update
 from telegram.constants import ChatAction, MessageLimit, ParseMode
@@ -18,17 +22,241 @@ from handlers.cxp import (
     AI_CHAT_CXP,
     AI_CHAT_DAILY_CAP,
     AI_RATE_LIMIT_CACHE,
+    MemoryCache,
     _announce_level_up,
     _extract_message_content_and_media,
+    _get_member_tag_string,
     award_chat_message_cxp_if_eligible,
     calculate_level,
     extract_file_attachment_info,
     extract_image_file_id,
     extract_message_hidden_urls,
 )
-from memory_engine import memory_engine
+from memory_engine import SYMM_OWNER_USER_ID, memory_engine
 
 logger = logging.getLogger(__name__)
+
+# Hard pre-Gemini API gates (distinct from CXP reward cooldowns!)
+AI_API_COOLDOWN_SECONDS = max(
+    0.0, float(os.getenv("AI_API_COOLDOWN_SECONDS") or "15")
+)
+AI_API_DAILY_CAP = max(5, int(os.getenv("AI_API_DAILY_CAP") or "60"))
+
+_AI_API_LAST_CALL_CACHE = MemoryCache(5000)
+_AI_API_ROAST_WARN_CACHE = MemoryCache(5000)
+_AI_API_DAILY_USAGE_CACHE = MemoryCache(5000)
+_INFLIGHT_AI_USERS: set[int] = set()
+
+_COOLDOWN_ROAST_TEMPLATES: tuple[str, ...] = (
+    "⏳ Easy on the trigger, <b>{name}</b> — let my circuits cool for <code>{rem}s</code>! Go smash <code>/clicker</code> or spin <code>/slots</code> while I catch my breath.",
+    "⏳ Symmetry requires pacing, <b>{name}</b>! Give me <code>{rem}s</code> before the next prompt (you're sitting at <code>{cxp:,} CXP</code>, Level {lvl}).",
+    "⏳ Whoa there <b>{name}</b>, you're firing faster than a 10× Symm Slots multi-spin! Wait <code>{rem}s</code> and hit me again.",
+    "⏳ Cooldown shield active! Wait <code>{rem}s</code>, <b>{name}</b> — even Level {lvl} citizens obey the laws of thermal symmetry.",
+    "⏳ Hold your horses, <b>{name}</b>! <code>{rem}s</code> left on your AI cooldown. Perfect window to check <code>/steal</code> or <code>/triad</code>.",
+    "⏳ Brain buffer recharging (<code>{rem}s</code> remaining), <b>{name}</b>. Don't worry, your <code>{cxp:,} CXP</code> isn't going anywhere!",
+)
+
+_INFLIGHT_ROAST_TEMPLATES: tuple[str, ...] = (
+    "⚡ Hang tight <b>{name}</b> — I'm still cooking your previous answer! Let that one land first.",
+    "⚡ One timeline at a time, <b>{name}</b>! Still finishing your in-flight request.",
+)
+
+_DAILY_CAP_ROAST_TEMPLATES: tuple[str, ...] = (
+    "🌙 You've maxed out your <code>{cap}</code> AI turns for today (UTC), <b>{name}</b>! The arcade (<code>/slots</code>, <code>/triad</code>, <code>/clicker</code>, <code>/steal</code>) is still 100% open.",
+    "🌙 Daily AI quota reached (<code>{cap}/{cap}</code> turns today), <b>{name}</b>! Save some mysteries for tomorrow's UTC reset — Mini App games are free all night.",
+)
+
+_PING_PREROUTE_TEMPLATES: tuple[str, ...] = (
+    "🏓 <b>Pong!</b> Locked in on <code>{mode}</code> and feeling exquisitely symmetrical, <b>{name}</b> (Level {lvl} • <code>{cxp:,} CXP</code>). What's on your mind?",
+    "⚡ Systems green on <code>{mode}</code>! All 256 Triad cards shuffled and vaults armed. Whatcha need, <b>{name}</b>?",
+    "🌆 Awake, symmetrical, and humming on <code>{mode}</code>, <b>{name}</b>! Drop a real question whenever you're ready.",
+    "🤖 Present and accounted for (<code>{mode}</code>)! You're at <b>Level {lvl}</b> (<code>{cxp:,} CXP</code>), <b>{name}</b> — hit me with a question or hop into <code>/triad</code>.",
+)
+
+_STATS_PREROUTE_TEMPLATES: tuple[str, ...] = (
+    "📊 <b>{name}</b> — you're ranked <b>{rank}</b> at <b>Level {lvl}</b> (<i>{title}</i>) with <code>{cxp:,} CXP</code>! Just <code>{needed:,} CXP</code> to Level {next_lvl}{spins_note}.",
+    "✨ Quick ledger check for <b>{name}</b>: <b>{rank}</b> • <b>Level {lvl}</b> (<i>{title}</i>) • <code>{cxp:,} / {next_cxp:,} CXP</code>{spins_note}!",
+    "🏙️ Citizen readout — <b>{name}</b>: <code>{cxp:,} CXP</code> | <b>Level {lvl}</b> (<i>{title}</i>) | Rank <b>{rank}</b> (<code>{needed:,} CXP</code> until Level {next_lvl}){spins_note}.",
+)
+
+_BROKE_STATS_TEMPLATES: tuple[str, ...] = (
+    "💸 <b>{name}</b> — your vault is currently sitting at <code>{cxp:,} CXP</code> (<b>Level {lvl}</b>, Rank <b>{rank}</b>){spins_note}. Did Symm Slots clean you out, or is it time for a <code>/steal</code> comeback?",
+    "🪙 Pocket lint check for <b>{name}</b>: <code>{cxp:,} CXP</code> (<b>Level {lvl}</b> • Rank <b>{rank}</b>){spins_note}. Tap <code>/clicker</code> or claim free spins in <code>/slots</code> to rebuild the empire!",
+)
+
+_TRIVIAL_PING_RE = re.compile(
+    r"^(?:__bare_ping__|ping|pong|latency|status|test|testing(?:\s+1\s*2\s*3)?|u\s+up|you\s+up|u\s+there|you\s+there|are\s+you\s+(?:up|awake|alive|online|there|working)|awake|alive|online|working|bot)\s*[?!.]*$",
+    flags=re.IGNORECASE,
+)
+
+_TRIVIAL_MY_STATS_RE = re.compile(
+    r"^(?:what(?:'s|s|\s+is)\s+my\s+(?:cxp|xp|level|lvl|rank|balance|bal|stats)|how\s+much\s+cxp\s+(?:do\s+i\s+have|have\s+i\s+got)|what\s+level\s+am\s+i|where\s+am\s+i\s+ranked|my\s+(?:cxp|xp|level|lvl|rank|balance|bal|stats)|cxp|balance|bal|stats|rank|level)\s*[?!.]*$",
+    flags=re.IGNORECASE,
+)
+
+_TRIVIAL_LEADERBOARD_RE = re.compile(
+    r"^(?:leaderboard|lb|top\s*(?:cxp|3|5|10|players)?|who(?:'s|s|\s+is)\s+(?:#?1|number\s*1|first|winning|on\s+top|richest))\s*[?!.]*$",
+    flags=re.IGNORECASE,
+)
+
+_TRIVIAL_COOLDOWN_CHECK_RE = re.compile(
+    r"^(?:my\s+cooldowns?|cooldowns?|steal\s+cooldown|can\s+i\s+steal(?:\s+yet|\s+now)?|when\s+can\s+i\s+steal|my\s+spins|spins|how\s+many\s+spins(?:\s+do\s+i\s+have)?)\s*[?!.]*$",
+    flags=re.IGNORECASE,
+)
+
+
+def _should_send_api_gate_notice(user_id: int, window_sec: float = 8.0) -> bool:
+    """Throttle cooldown/cap notices so rapid command mashing sends at most 1 reply per window."""
+    now_m = time.monotonic()
+    until = _AI_API_ROAST_WARN_CACHE.get(user_id)
+    if until is not None and now_m < float(until):
+        return False
+    _AI_API_ROAST_WARN_CACHE.put(user_id, now_m + max(3.0, window_sec))
+    return True
+
+
+async def _try_deterministic_preroute(
+    *,
+    question: str,
+    asker_id: int,
+    asker_name: str,
+    reply_ctx: dict | None,
+    has_direct_media: bool,
+) -> str | None:
+    """
+    Zero-API procedural pre-router (SQL + template pool) for trivial pings, bare `@bot` mentions,
+    self stats/CXP/rank checks, quick top-5 leaderboards, and steal/spin cooldown checks.
+    Returns Telegram HTML string if handled deterministically, or `None` to route to `gemini-helium`.
+    """
+    if has_direct_media:
+        return None
+
+    q = (question or "").strip()
+    if len(q) > 64 or "http://" in q.lower() or "https://" in q.lower():
+        return None
+
+    # If replying to another user's message, always preserve full conversational context for Gemini
+    if reply_ctx and not reply_ctx.get("is_self_bot"):
+        return None
+    if reply_ctx and reply_ctx.get("is_self_bot") and q.lower() != "__bare_ping__":
+        # Only intercept replies to the bot if they are unmistakable 1-phrase stat/ping/cooldown checks
+        if not (
+            _TRIVIAL_PING_RE.match(q)
+            or _TRIVIAL_MY_STATS_RE.match(q)
+            or _TRIVIAL_COOLDOWN_CHECK_RE.match(q)
+        ):
+            return None
+
+    safe_name = html.escape(asker_name or "Citizen")
+
+    # 1. Bare mention / trivial ping / alive check
+    if not q or _TRIVIAL_PING_RE.match(q):
+        u_row = await db.get_user(asker_id)
+        cxp = int((u_row.get("cxp") if u_row else 0) or 0)
+        lvl = calculate_level(cxp)
+        mode = (
+            "Webhook"
+            if (os.environ.get("RAILWAY_PUBLIC_DOMAIN") or os.environ.get("PUBLIC_DOMAIN"))
+            else "Long Polling"
+        )
+        tpl = random.choice(_PING_PREROUTE_TEMPLATES)
+        return tpl.format(name=safe_name, mode=mode, lvl=lvl, cxp=cxp)
+
+    # 2. Personal stats / CXP / level / rank check
+    if _TRIVIAL_MY_STATS_RE.match(q):
+        u_row = await db.get_user(asker_id)
+        cxp = int((u_row.get("cxp") if u_row else 0) or 0)
+        lvl = calculate_level(cxp)
+        title = html.escape(_get_member_tag_string(lvl) or "Citizen")
+        is_bl = bool(u_row and u_row.get("is_blacklisted"))
+        rank_str = "Unranked" if is_bl else f"#{await db.get_user_rank(cxp)}"
+        next_cxp = 250 * (lvl + 1) * lvl
+        needed = max(0, next_cxp - cxp)
+        spins_note = ""
+        if db.pool:
+            try:
+                async with db.pool.acquire() as conn:
+                    sp = await conn.fetchval(
+                        "SELECT spins FROM slots_user_state WHERE user_id = $1", asker_id
+                    )
+                    if sp is not None:
+                        spins_note = f" • 🎰 <code>{int(sp)}</code> spins ready"
+            except Exception:
+                pass
+        pool = _BROKE_STATS_TEMPLATES if cxp < 250 else _STATS_PREROUTE_TEMPLATES
+        tpl = random.choice(pool)
+        return tpl.format(
+            name=safe_name,
+            rank=rank_str,
+            lvl=lvl,
+            next_lvl=lvl + 1,
+            title=title,
+            cxp=cxp,
+            next_cxp=next_cxp,
+            needed=needed,
+            spins_note=spins_note,
+        )
+
+    # 3. Quick Top 5 Leaderboard check
+    if _TRIVIAL_LEADERBOARD_RE.match(q):
+        top_rows = await db.get_leaderboard(limit=5)
+        if not top_rows:
+            return "🏆 The <b>symm.city</b> leaderboard is empty right now — start chatting to claim <code>#1</code>!"
+        medals = ("🥇", "🥈", "🥉", "4️⃣", "5️⃣")
+        lines = ["🏆 <b>symm.city Top 5 CXP Leaders</b>"]
+        for idx, row in enumerate(top_rows[:5]):
+            r_cxp = int(row.get("cxp") or 0)
+            r_lvl = calculate_level(int(row.get("total_cxp", r_cxp) or 0))
+            r_name = html.escape(
+                row.get("display_name")
+                or (f"@{row['username']}" if row.get("username") else f"User {row.get('user_id')}")
+            )
+            lines.append(
+                f"{medals[idx]} <b>{r_name}</b> — Level {r_lvl} (<code>{r_cxp:,} CXP</code>)"
+            )
+        lines.append("\n<i>Run <code>/lb</code> for the full Top 10 podium graphic!</i>")
+        return "\n".join(lines)
+
+    # 4. Steal cooldown & Symm Slots spin check
+    if _TRIVIAL_COOLDOWN_CHECK_RE.match(q) and db.pool:
+        try:
+            async with db.pool.acquire() as conn:
+                st_row = await conn.fetchrow(
+                    "SELECT cooldown_level, single_shields, traps FROM steal_user_state WHERE user_id = $1",
+                    asker_id,
+                )
+                cd_lvl = min(6, max(0, int((st_row["cooldown_level"] if st_row else 0) or 0)))
+                cd_sec = (60 - 5 * cd_lvl) * 60
+                elapsed = await conn.fetchval(
+                    "SELECT EXTRACT(EPOCH FROM (LOCALTIMESTAMP - last_steal_time)) FROM users WHERE user_id = $1",
+                    asker_id,
+                )
+                spins = await conn.fetchval(
+                    "SELECT spins FROM slots_user_state WHERE user_id = $1",
+                    asker_id,
+                )
+
+            if elapsed is None or float(elapsed) >= cd_sec:
+                steal_line = "🥷 <b>Heist Status:</b> READY right now (<code>/steal</code>)!"
+            else:
+                rem_s = max(1, int(cd_sec - float(elapsed)))
+                mins, secs = divmod(rem_s, 60)
+                steal_line = (
+                    f"⏳ <b>Heist Cooldown:</b> <code>{mins}m {secs:02d}s</code> left — "
+                    f"cool those sticky fingers, <b>{safe_name}</b>!"
+                )
+            spins_val = 30 if spins is None else int(spins)
+            shields = int((st_row["single_shields"] if st_row else 0) or 0)
+            traps = int((st_row["traps"] if st_row else 0) or 0)
+            return (
+                f"{steal_line}\n"
+                f"🎰 <b>Symm Slots Spins:</b> <code>{spins_val}</code> • "
+                f"🛡️ Shields: <code>{shields}</code> • 🪤 Traps: <code>{traps}</code>"
+            )
+        except Exception as cd_err:
+            logger.debug("Pre-router cooldown lookup skipped: %s", cd_err)
+
+    return None
 
 
 def _normalize_image_sync(raw: bytes) -> tuple[bytes, str]:
@@ -239,17 +467,111 @@ async def _run_ask_flow(
     is_command: bool = False,
 ):
     """Shared execution flow for `/ask`, `/?`, `@bot` mentions, and direct replies to the bot."""
+    is_forum = bool(getattr(update.effective_chat, "is_forum", False))
+    thread_id = update.message.message_thread_id
+    send_thread_id = thread_id if is_forum else None
+    action_thread_id = (thread_id or 1) if is_forum else None
+    chat_id = update.effective_chat.id
+
+    asker_id, asker_name, asker_username = await _resolve_asker_identity(update)
+    msg_fid = extract_image_file_id(update.message)
+    reply_fid = reply_ctx.get("image_file_id") if reply_ctx else None
+    msg_file_info = extract_file_attachment_info(update.message)
+    reply_file_info = reply_ctx.get("file_attachment") if reply_ctx else None
+    has_direct_media = bool(msg_fid or reply_fid or msg_file_info or reply_file_info)
+
+    # 1. Zero-API Deterministic Pre-Router for trivial pings, bare mentions, stats, & cooldown checks
+    prerouted_html = await _try_deterministic_preroute(
+        question=question,
+        asker_id=asker_id,
+        asker_name=asker_name,
+        reply_ctx=reply_ctx,
+        has_direct_media=has_direct_media,
+    )
+    if prerouted_html:
+        await context.bot.send_message(
+            chat_id=chat_id,
+            message_thread_id=send_thread_id,
+            text=prerouted_html,
+            parse_mode=ParseMode.HTML,
+            link_preview_options=LinkPreviewOptions(is_disabled=True),
+            reply_to_message_id=update.message.message_id,
+        )
+        return
+
     if not get_gemini_client():
         await update.message.reply_text(
             "The AI agent is currently offline. (API key not configured).",
         )
         return
 
-    is_forum = bool(getattr(update.effective_chat, "is_forum", False))
-    thread_id = update.message.message_thread_id
-    send_thread_id = thread_id if is_forum else None
-    action_thread_id = (thread_id or 1) if is_forum else None
-    chat_id = update.effective_chat.id
+    # 2. Enforce real pre-Gemini API gates (blacklist, concurrent in-flight lock, cooldown, & daily cap)
+    asker_user_row = await db.get_user(asker_id) if asker_id > 0 else None
+    if asker_user_row and asker_user_row.get("is_blacklisted"):
+        return
+
+    asker_cxp_val = int((asker_user_row.get("cxp") if asker_user_row else 0) or 0)
+    asker_lvl_val = calculate_level(asker_cxp_val)
+    safe_asker_html = html.escape(asker_name or "Citizen")
+    is_owner = bool(asker_id > 0 and asker_id == SYMM_OWNER_USER_ID)
+
+    if asker_id in _INFLIGHT_AI_USERS:
+        if _should_send_api_gate_notice(asker_id, window_sec=6.0):
+            roast = random.choice(_INFLIGHT_ROAST_TEMPLATES).format(name=safe_asker_html)
+            await context.bot.send_message(
+                chat_id=chat_id,
+                message_thread_id=send_thread_id,
+                text=roast,
+                parse_mode=ParseMode.HTML,
+                reply_to_message_id=update.message.message_id,
+            )
+        return
+
+    now_mono = time.monotonic()
+    last_api_mono = _AI_API_LAST_CALL_CACHE.get(asker_id)
+    if (
+        not is_owner
+        and AI_API_COOLDOWN_SECONDS > 0
+        and last_api_mono is not None
+        and (now_mono - float(last_api_mono)) < AI_API_COOLDOWN_SECONDS
+    ):
+        rem_sec = max(1, math.ceil(AI_API_COOLDOWN_SECONDS - (now_mono - float(last_api_mono))))
+        if _should_send_api_gate_notice(asker_id, window_sec=min(10.0, float(rem_sec))):
+            roast = random.choice(_COOLDOWN_ROAST_TEMPLATES).format(
+                name=safe_asker_html,
+                rem=rem_sec,
+                cxp=asker_cxp_val,
+                lvl=asker_lvl_val,
+            )
+            await context.bot.send_message(
+                chat_id=chat_id,
+                message_thread_id=send_thread_id,
+                text=roast,
+                parse_mode=ParseMode.HTML,
+                reply_to_message_id=update.message.message_id,
+            )
+        return
+
+    utc_today_key = (asker_id, datetime.now(timezone.utc).date().isoformat())
+    used_today = int(_AI_API_DAILY_USAGE_CACHE.get(utc_today_key) or 0)
+    if not is_owner and used_today >= AI_API_DAILY_CAP:
+        if _should_send_api_gate_notice(asker_id, window_sec=30.0):
+            roast = random.choice(_DAILY_CAP_ROAST_TEMPLATES).format(
+                name=safe_asker_html,
+                cap=AI_API_DAILY_CAP,
+            )
+            await context.bot.send_message(
+                chat_id=chat_id,
+                message_thread_id=send_thread_id,
+                text=roast,
+                parse_mode=ParseMode.HTML,
+                reply_to_message_id=update.message.message_id,
+            )
+        return
+
+    _INFLIGHT_AI_USERS.add(asker_id)
+    _AI_API_LAST_CALL_CACHE.put(asker_id, now_mono)
+    _AI_API_DAILY_USAGE_CACHE.put(utc_today_key, used_today + 1)
 
     # Maintain a live Telegram chat action indicator ("typing..." -> "sending photo..." during image gen/edit).
     # In non-forum supergroups, `action_thread_id` MUST be `None` so the indicator stays visible on reply chains.
@@ -295,20 +617,16 @@ async def _run_ask_flow(
             action_task.cancel()
 
     try:
-        asker_id, asker_name, asker_username = await _resolve_asker_identity(update)
-
         # Gather any directly attached image on the message and/or replied-to message
         attached_images: list[tuple[bytes, str]] = []
         seen_fids: set[str] = set()
 
-        msg_fid = extract_image_file_id(update.message)
         if msg_fid:
             seen_fids.add(msg_fid)
             dl = await _download_telegram_image(context.bot, msg_fid)
             if dl:
                 attached_images.append(dl)
 
-        reply_fid = reply_ctx.get("image_file_id") if reply_ctx else None
         if reply_fid and reply_fid not in seen_fids:
             seen_fids.add(reply_fid)
             dl = await _download_telegram_image(context.bot, reply_fid)
@@ -319,14 +637,12 @@ async def _run_ask_flow(
         attached_files: list[dict] = []
         seen_doc_fids: set[str] = set()
 
-        msg_file_info = extract_file_attachment_info(update.message)
         if msg_file_info and msg_file_info["file_id"] not in seen_doc_fids:
             seen_doc_fids.add(msg_file_info["file_id"])
             dl_file = await _download_telegram_file(context.bot, msg_file_info)
             if dl_file:
                 attached_files.append(dl_file)
 
-        reply_file_info = reply_ctx.get("file_attachment") if reply_ctx else None
         if reply_file_info and reply_file_info["file_id"] not in seen_doc_fids:
             seen_doc_fids.add(reply_file_info["file_id"])
             dl_file = await _download_telegram_file(context.bot, reply_file_info)
@@ -621,6 +937,7 @@ async def _run_ask_flow(
             reply_to_message_id=update.message.message_id,
         )
     finally:
+        _INFLIGHT_AI_USERS.discard(asker_id)
         _stop_action_pulse()
 
 
@@ -726,6 +1043,10 @@ async def reply_to_bot_cmd(update: Update, context: CallbackContext):
     if not content and not msg_file_info:
         return
 
+    reply_ctx = _extract_reply_context(update, bot_id=bot_id)
+    has_direct_img = bool(
+        extract_image_file_id(msg) or (reply_ctx and reply_ctx.get("image_file_id"))
+    )
     cleaned_question = raw_body or content
     if is_bot_mentioned and bot_username:
         cleaned_question = re.sub(
@@ -737,10 +1058,11 @@ async def reply_to_bot_cmd(update: Update, context: CallbackContext):
         ).strip()
     if not cleaned_question and msg_file_info:
         cleaned_question = f"Read the attached file `{msg_file_info['file_name']}` and summarize or explain what's inside!"
+    elif not cleaned_question and has_direct_img:
+        cleaned_question = "Take a look at this image and tell me what you notice!"
     elif not cleaned_question:
-        cleaned_question = content
+        cleaned_question = "__BARE_PING__"
 
-    reply_ctx = _extract_reply_context(update, bot_id=bot_id)
     await _run_ask_flow(
         update,
         context,
@@ -816,7 +1138,7 @@ async def refresh_memory_cmd(update: Update, context: CallbackContext):
         message_thread_id=send_thread_id,
         text=(
             "🧠 <b>Memory Compiler &amp; Exhaustive Dossier Refresh Started</b>\n"
-            "<i>Initializing full pipeline on <code>gemini-4-helium</code> (High Thinking + Google Search grounding)...</i>"
+            "<i>Initializing pipeline (Python/SQL + pgvector curation &amp; <code>gemini-3.5-flash-lite</code> low thinking)...</i>"
         ),
         parse_mode=ParseMode.HTML,
         reply_to_message_id=update.message.message_id,
@@ -860,13 +1182,13 @@ async def refresh_memory_cmd(update: Update, context: CallbackContext):
         f"• <b>Chat Digestion:</b> <code>{stats['undigested_msgs_processed']:,}</code> message(s) across "
         f"<code>{stats['chat_batches_digested']}</code> batch(es)\n"
         f"• <b>Embeddings Backfilled:</b> <code>{stats['embeddings_backfilled']:,}</code>\n"
-        f"• <b>Curation Sweeps:</b> <code>{stats['curation_passes']}</code> grounded pass(es)\n"
+        f"• <b>Curation Sweeps:</b> <code>{stats['curation_passes']}</code> pass(es)\n"
         f"• <b>Telemetry &amp; Audit Pruned:</b> <code>{stats['purged'] + stats['audited_pruned']:,}</code>\n"
         f"• <b>Semantic Duplicates Consolidated:</b> <code>{stats['merged']:,}</code> "
         f"(<code>{stats['initial_docs']:,}</code> → <code>{stats['final_docs']:,}</code> canonical memories)\n"
         f"• <b>Scores Reweighted / Decayed:</b> <code>{stats['reweighted']:,}</code>\n"
         f"• <b>Citizen Dossiers Recompiled:</b> <code>{stats['dossiers_compiled']} / {stats['total_citizens']}</code> citizens\n\n"
-        "<i>Next automatic background curator sweep scheduled in 3 hours.</i>"
+        "<i>Next automatic background curator sweep scheduled in 24 hours.</i>"
     )
     try:
         await context.bot.edit_message_text(
