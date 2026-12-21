@@ -655,26 +655,29 @@ export function BuildGameView({
 
             {/* Passive CXP Vault Harvest Bar */}
             <div className="build-vault-bar-wrap">
-              <div className="row-between">
-                <span className="tiny-hint">
-                  City CXP Vault: <strong>{Math.floor(liveVaultCxp).toLocaleString()}</strong> /{' '}
-                  {city.vault_cap_cxp.toLocaleString()} CXP ({vaultFillPct}%)
-                </span>
-                {harvestBurst !== null && (
-                  <span className="build-harvest-burst">
-                    +{harvestBurst.toLocaleString()} CXP Banked!
+              <div className="build-vault-meter-col">
+                <div className="row-between">
+                  <span className="tiny-hint">
+                    City CXP Vault:{' '}
+                    <strong>{Math.floor(liveVaultCxp).toLocaleString()}</strong> /{' '}
+                    {city.vault_cap_cxp.toLocaleString()} CXP ({vaultFillPct}%)
                   </span>
-                )}
-              </div>
-              <div className="build-vault-track">
-                <div
-                  className="build-vault-fill"
-                  style={{ width: `${vaultFillPct}%` }}
-                />
+                  {harvestBurst !== null && (
+                    <span className="build-harvest-burst">
+                      +{harvestBurst.toLocaleString()} CXP Banked!
+                    </span>
+                  )}
+                </div>
+                <div className="build-vault-track">
+                  <div
+                    className="build-vault-fill"
+                    style={{ width: `${vaultFillPct}%` }}
+                  />
+                </div>
               </div>
               <button
                 type="button"
-                className="btn-primary btn-wide btn-with-icon"
+                className="btn-primary btn-wide btn-with-icon build-harvest-btn"
                 disabled={busy || liveVaultCxp < 1}
                 onClick={() => void handleHarvest()}
               >
@@ -682,7 +685,7 @@ export function BuildGameView({
                 <span>
                   {liveVaultCxp >= 1
                     ? `Harvest +${Math.floor(liveVaultCxp).toLocaleString()} CXP`
-                    : 'Vault Accruing Passive CXP...'}
+                    : 'Vault Accruing...'}
                 </span>
               </button>
             </div>
