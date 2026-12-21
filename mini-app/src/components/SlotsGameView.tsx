@@ -1934,24 +1934,15 @@ export function SlotsGameView({
               onNavigateSubTab('play')
             }}
           >
-            <span className="menu-card-icon-orb slots-hub-play-orb" aria-hidden="true">
+            <span className="menu-card-icon-orb" aria-hidden="true">
               <CyberIcon
                 name="nav-slots"
-                size={36}
+                size={32}
                 color="var(--menu-card-accent)"
                 secondaryColor="var(--menu-card-accent)"
               />
             </span>
-            <span className="slots-hub-play-copy">
-              <span className="menu-card-title slots-hub-play-title">Play</span>
-              <span className="slots-hub-play-meta">
-                {inFever
-                  ? `FEVER ACTIVE (${state.bonus_mode.spins_left} free spins!)`
-                  : state.daily_drop_available
-                    ? `${state.spins}/${state.bank_capacity} Spins • Daily Drop Ready`
-                    : `${state.spins}/${state.bank_capacity} Spins • Pot ${state.community.pot_cxp.toLocaleString()} CXP`}
-              </span>
-            </span>
+            <span className="menu-card-title">Play</span>
             <span className="menu-card-arrow" aria-hidden="true">
               →
             </span>

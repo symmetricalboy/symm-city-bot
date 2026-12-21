@@ -2038,24 +2038,9 @@ export function App() {
                     <CyberIcon name="menu" size={22} />
                   </button>
                 )}
-                <button
-                  type="button"
-                  className="hud-title-btn"
-                  onClick={() => {
-                    triggerHaptic('select')
-                    if (appView === 'slots') {
-                      if (slotsTab !== 'hub') {
-                        setSlotsTab('hub')
-                      } else {
-                        navigateTo('home')
-                      }
-                    } else {
-                      navigateTo('home')
-                    }
-                  }}
-                >
+                <span className="hud-title-btn">
                   {appView === 'slots' ? 'Slots' : 'symm.city'}
-                </button>
+                </span>
               </div>
 
               <div className="hud-stats">

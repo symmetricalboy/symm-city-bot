@@ -9540,12 +9540,8 @@ html[data-motion-paused='true'] .symm-pixel-wordmark::after {
   font-size: 1.12rem;
   font-weight: 900;
   letter-spacing: -0.02em;
-  cursor: pointer;
   white-space: nowrap;
-}
-
-.hud-title-btn:hover {
-  color: var(--accent);
+  user-select: none;
 }
 
 /* 3. Unified Slide-Out Navigation Drawer (Mobile & Desktop) */
@@ -12458,87 +12454,38 @@ html[data-motion-paused='true'] .bg-preview-stage > div {
 .slots-hub-shell {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: var(--hub-gap, 0.65rem);
   inline-size: 100%;
   margin-inline: auto;
   margin-block: auto;
-  padding-block: 0.25rem;
+  padding-block: 0;
 }
 
 .slots-hub-play-card {
-  display: grid !important;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.95rem;
-  block-size: auto !important;
-  min-block-size: 5.5rem;
-  padding-block: 1rem !important;
-  padding-inline: 1.1rem !important;
-  text-align: start;
-  border-color: rgba(244, 114, 182, 0.55) !important;
-  background:
-    radial-gradient(
-      circle at 12% 50%,
-      rgba(244, 114, 182, 0.22),
-      transparent 55%
-    ),
-    var(--card-bg, rgba(15, 23, 42, 0.78)) !important;
-  box-shadow:
-    0 12px 28px rgba(0, 0, 0, 0.38),
-    0 0 22px rgba(244, 114, 182, 0.16);
-}
-
-.slots-hub-play-orb {
-  inline-size: 3.6rem !important;
-  block-size: 3.6rem !important;
-  flex-shrink: 0;
-}
-
-.slots-hub-play-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 0.22rem;
-  min-inline-size: 0;
-}
-
-.slots-hub-play-title {
-  font-size: 1.35rem !important;
-  letter-spacing: 0.02em;
-}
-
-.slots-hub-play-meta {
-  font-size: 0.82rem;
-  color: var(--text-muted, #94a3b8);
-  line-height: 1.25;
+  block-size: var(--menu-card-h, 4.55rem);
 }
 
 .slots-hub-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.65rem;
+  gap: var(--hub-gap, 0.65rem);
 }
 
-/* Mobile-first: clean vertical tiles so 2-column labels never squish or wrap mid-word */
+/* Mobile: exact same height as Home & Games cards, horizontal orb + single-line label */
 .slots-hub-sub-card {
-  display: flex !important;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  block-size: auto !important;
-  min-block-size: 6rem;
-  padding-block: 0.9rem !important;
-  padding-inline: 0.65rem !important;
-  text-align: center;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.55rem;
+  block-size: var(--menu-card-h, 4.55rem);
+  padding-inline: 0.65rem;
 }
 
 .main-scroll-area .slots-hub-sub-card .menu-card-icon-orb {
-  inline-size: 2.85rem;
-  block-size: 2.85rem;
+  inline-size: calc(var(--menu-card-h, 4.55rem) * 0.62);
+  block-size: calc(var(--menu-card-h, 4.55rem) * 0.62);
 }
 
 .slots-hub-sub-card .menu-card-title {
-  font-size: 0.95rem;
+  font-size: 0.92rem;
   line-height: 1.2;
   white-space: nowrap;
   overflow-wrap: normal;
@@ -12549,62 +12496,27 @@ html[data-motion-paused='true'] .bg-preview-stage > div {
   display: none;
 }
 
-/* Tablet & Desktop: full-width container matches Home/Games, horizontal sub-cards fit on one crisp line */
+/* Tablet & Desktop: full Home/Games proportions on every button */
 @media (min-width: 640px) {
-  .slots-hub-shell {
-    gap: 1rem;
-  }
-
-  .slots-hub-grid {
-    gap: 0.85rem;
-  }
-
-  .slots-hub-play-card {
-    min-block-size: 7.25rem;
-    padding-block: 1.3rem !important;
-    padding-inline: 1.45rem !important;
-    gap: 1.2rem;
-  }
-
-  .slots-hub-play-orb {
-    inline-size: 4.5rem !important;
-    block-size: 4.5rem !important;
-  }
-
-  .slots-hub-play-title {
-    font-size: 1.6rem !important;
-  }
-
-  .slots-hub-play-meta {
-    font-size: 0.9rem;
-  }
-
   .slots-hub-sub-card {
-    display: grid !important;
     grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    justify-content: initial;
-    gap: 0.85rem;
-    min-block-size: 5.25rem;
-    padding-block: 0.9rem !important;
-    padding-inline: 1.1rem !important;
-    text-align: left;
+    gap: 0.95rem;
+    padding-inline: 1.15rem;
   }
 
   .main-scroll-area .slots-hub-sub-card .menu-card-icon-orb {
-    inline-size: 3.15rem;
-    block-size: 3.15rem;
+    inline-size: calc(var(--menu-card-h, 4.55rem) * 0.68);
+    block-size: calc(var(--menu-card-h, 4.55rem) * 0.68);
   }
 
   .slots-hub-sub-card .menu-card-title {
-    font-size: 1.08rem;
+    font-size: 1.15rem;
   }
 
   .main-scroll-area .slots-hub-sub-card .menu-card-arrow {
     display: grid;
-    inline-size: 2.2rem;
-    block-size: 2.2rem;
-    font-size: 1.35rem;
+    inline-size: calc(var(--menu-card-h, 4.55rem) * 0.48);
+    block-size: calc(var(--menu-card-h, 4.55rem) * 0.48);
   }
 }
 
