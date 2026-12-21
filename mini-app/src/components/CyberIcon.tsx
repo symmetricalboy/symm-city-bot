@@ -226,7 +226,7 @@ function renderVectorGlyph(
       )
     case 'back':
       return (
-        <path d="M15 5l-7 7 7 7M8.5 12H20" stroke={c1} strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M11 5.5L4 12l7 6.5M4.5 12H21" stroke={c1} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
       )
     case 'close':
       return (

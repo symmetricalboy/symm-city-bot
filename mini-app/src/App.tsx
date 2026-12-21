@@ -2020,7 +2020,7 @@ export function App() {
                       setSlotsTab('hub')
                     }}
                   >
-                    <CyberIcon name="back" size={22} />
+                    <CyberIcon name="back" size={24} />
                   </button>
                 ) : (
                   <button

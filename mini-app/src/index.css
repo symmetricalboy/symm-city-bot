@@ -12451,25 +12451,29 @@ html[data-motion-paused='true'] .bg-preview-stage > div {
 /* =========================================================================
  * SLOTS LANDING HUB, CUSTOMIZE CATEGORIES & HOW TO PLAY
  * ========================================================================= */
+.main-scroll-area.main-scroll-centered-hub > .bento-stage {
+  inline-size: 100%;
+}
+
 .slots-hub-shell {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  inline-size: min(100%, 440px);
+  inline-size: 100%;
   margin-inline: auto;
   margin-block: auto;
-  padding-block: 0.35rem;
+  padding-block: 0.25rem;
 }
 
 .slots-hub-play-card {
-  display: flex !important;
-  flex-direction: row !important;
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: flex-start;
-  gap: 0.9rem;
-  padding-block: 1.15rem !important;
+  gap: 0.95rem;
+  block-size: auto !important;
+  min-block-size: 5.5rem;
+  padding-block: 1rem !important;
   padding-inline: 1.1rem !important;
-  min-block-size: 96px;
   text-align: start;
   border-color: rgba(244, 114, 182, 0.55) !important;
   background:
@@ -12478,33 +12482,32 @@ html[data-motion-paused='true'] .bg-preview-stage > div {
       rgba(244, 114, 182, 0.22),
       transparent 55%
     ),
-    var(--panel-bg, rgba(15, 23, 42, 0.78)) !important;
+    var(--card-bg, rgba(15, 23, 42, 0.78)) !important;
   box-shadow:
     0 12px 28px rgba(0, 0, 0, 0.38),
     0 0 22px rgba(244, 114, 182, 0.16);
 }
 
 .slots-hub-play-orb {
-  inline-size: 58px !important;
-  block-size: 58px !important;
+  inline-size: 3.6rem !important;
+  block-size: 3.6rem !important;
   flex-shrink: 0;
 }
 
 .slots-hub-play-copy {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
-  flex: 1;
+  gap: 0.22rem;
   min-inline-size: 0;
 }
 
 .slots-hub-play-title {
-  font-size: 1.28rem !important;
-  letter-spacing: 0.04em;
+  font-size: 1.35rem !important;
+  letter-spacing: 0.02em;
 }
 
 .slots-hub-play-meta {
-  font-size: 0.78rem;
+  font-size: 0.82rem;
   color: var(--text-muted, #94a3b8);
   line-height: 1.25;
 }
@@ -12515,14 +12518,94 @@ html[data-motion-paused='true'] .bg-preview-stage > div {
   gap: 0.65rem;
 }
 
+/* Mobile-first: clean vertical tiles so 2-column labels never squish or wrap mid-word */
 .slots-hub-sub-card {
-  min-block-size: 108px;
-  padding-block: 0.85rem !important;
-  padding-inline: 0.75rem !important;
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  block-size: auto !important;
+  min-block-size: 6rem;
+  padding-block: 0.9rem !important;
+  padding-inline: 0.65rem !important;
+  text-align: center;
+}
+
+.main-scroll-area .slots-hub-sub-card .menu-card-icon-orb {
+  inline-size: 2.85rem;
+  block-size: 2.85rem;
 }
 
 .slots-hub-sub-card .menu-card-title {
-  font-size: 0.92rem;
+  font-size: 0.95rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+
+.main-scroll-area .slots-hub-sub-card .menu-card-arrow {
+  display: none;
+}
+
+/* Tablet & Desktop: full-width container matches Home/Games, horizontal sub-cards fit on one crisp line */
+@media (min-width: 640px) {
+  .slots-hub-shell {
+    gap: 1rem;
+  }
+
+  .slots-hub-grid {
+    gap: 0.85rem;
+  }
+
+  .slots-hub-play-card {
+    min-block-size: 7.25rem;
+    padding-block: 1.3rem !important;
+    padding-inline: 1.45rem !important;
+    gap: 1.2rem;
+  }
+
+  .slots-hub-play-orb {
+    inline-size: 4.5rem !important;
+    block-size: 4.5rem !important;
+  }
+
+  .slots-hub-play-title {
+    font-size: 1.6rem !important;
+  }
+
+  .slots-hub-play-meta {
+    font-size: 0.9rem;
+  }
+
+  .slots-hub-sub-card {
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    justify-content: initial;
+    gap: 0.85rem;
+    min-block-size: 5.25rem;
+    padding-block: 0.9rem !important;
+    padding-inline: 1.1rem !important;
+    text-align: left;
+  }
+
+  .main-scroll-area .slots-hub-sub-card .menu-card-icon-orb {
+    inline-size: 3.15rem;
+    block-size: 3.15rem;
+  }
+
+  .slots-hub-sub-card .menu-card-title {
+    font-size: 1.08rem;
+  }
+
+  .main-scroll-area .slots-hub-sub-card .menu-card-arrow {
+    display: grid;
+    inline-size: 2.2rem;
+    block-size: 2.2rem;
+    font-size: 1.35rem;
+  }
 }
 
 /* Customize category segmented tabs */
